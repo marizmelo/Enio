@@ -71,7 +71,8 @@ export type Widget =
       /** What was asked, when known: what Try again asks again. */
       request?: string | null;
       /** `saved:<name>` for a script the person saved, offered again;
-       *  `open` for an app the model went to open unasked. */
+       *  `open` for an app the model went to open unasked; `reminder`
+       *  for one the harness compiled from the request (reminders.ts). */
       source?: string | null;
     }
   /**

@@ -486,6 +486,7 @@ src/
   mentions.ts     /skill and @mention parsing
   notes.ts        the managed note store: transforms, comment anchors
   note-home.ts    which notes a "write a note" means; what a note may say
+  reminders.ts    a reminder read off the request and compiled to a script
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
   tasks.ts        scheduler
@@ -653,6 +654,21 @@ MCP server. People reach for MCP when they needed a skill.
   so in this failure's own words. Replay several phrasings of a request on
   the model before changing either check: one phrasing passing is how the
   first fix looked finished (DECISIONS.md has the set that was used).
+- A reminder is not clicked through and not scripted by the model. Once
+  the operator did propose a plan for "set a reminder to call Tom at 5pm"
+  it was a guess at the Reminders window: File > New Reminder, the time
+  typed into the title, a click on a Save button the app does not have.
+  The card looked right and the plan failed on its third step. Reminders
+  takes a name, a date and a list directly, so `reminders.ts` reads those
+  off the words by grammar and compiles one step; the harness proposes it
+  with no model round, and `propose_plan` has a `reminder` step for the
+  phrasings the grammar leaves to the model. The date is built from
+  numbers, never `date "…"` (read in the machine's own format, another
+  day on another Mac). What the grammar is not sure of is not read: a
+  when left unread in the title was a reminder named "Call Tom at five"
+  with no time, and a repeating one made as a single one would look set
+  and fire once. The tests pin every reading against a fixed clock; add a
+  case there before widening the grammar.
 - Page text for the model is never `textContent`. That is a subtree's text
   nodes end to end, so a minified `<li>ANC</li><li>30-hour battery</li>`
   read "ANC30-hour battery" and two stacked spans read "Lucid AirGrand

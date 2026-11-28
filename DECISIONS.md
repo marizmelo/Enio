@@ -6606,7 +6606,82 @@ chance to narrate, and a slower failure).
 **Still open:** the plans themselves are the model's and are not checked
 here: "save the reminder" clicks a Save button Reminders does not have,
 and one alarm plan goes through Calendar. They fail visibly when run,
-on the step that is wrong. "What reminders do I have?" is routed to the
+on the step that is wrong. (Reminders are closed in the next entry.) "What reminders do I have?" is routed to the
 planner, which answers with a redirect to the operator instead of a
 reading. "Go on" after a plan ran is still sometimes answered with a
 claim that the rest was done.
+
+### A reminder is read off the request and compiled, not planned (November 2026)
+
+The entry above got a plan card where there had been prose. The plan on
+the card was the model's guess at the Reminders window: File > New
+Reminder, "Call Tom at 5 PM" typed as the text, a click on "Save". There
+is no Save button, and the time was in the name. A card that looks right
+over a plan that fails on its third step is not much better than prose.
+
+**What was built.**
+- *`reminders.ts`.* A reminder is three facts: what, when, which list.
+  They are read off the person's words by a closed grammar, and one
+  AppleScript step is compiled from them: `make new reminder with
+  properties {name:…, remind me date:…}`. Reminders' own dictionary was
+  read for this (`sdef`): `remind me date` for a time, `allday due date`
+  for a day alone, a list by name.
+- *The harness proposes it.* A message that opens as a reminder request
+  ("remind me to…", "set a reminder…", "add … to my reminders") and
+  reads completely ends the turn on a plan of that one step, with no
+  model round. It is a plan like any other: the card says what was read
+  ("Remind: Call Tom, Sat 28 Nov at 17:00"), the sheet shows the script,
+  nothing runs until it is approved. Its source is `reminder`, so a
+  script saved from it is not offered again for the same words on
+  another day: it holds one date.
+- *A `reminder` step in `propose_plan`*, for what the grammar leaves to
+  the model, compiled by the same code. The time is read wherever the
+  model put it; at this size it writes it into the text as often as into
+  `when`.
+- *The date is built from numbers.* `date "…"` is read in the machine's
+  own format, so the same text is another day on another Mac. Day set to
+  1, then year, month, day, then seconds since midnight: no step passes
+  through a date that does not exist.
+
+**What is not read is not guessed.** An hour left unread in the name was
+"Call Tom at five" with no time set; "at 25:00", "at five or six", "next
+week" and "later" all return nothing and the request goes to the model as
+before. A repeating reminder cannot be made this way, and made as a
+single one it would look set and fire once: the step refuses it with the
+sentence to tell the person.
+
+**Conventions, shown on the card for the person to change:** an hour with
+no am or pm is the afternoon for one to seven and the morning for eight
+to twelve; morning, afternoon, evening and tonight are 09:00, 14:00,
+18:00 and 20:00; an hour already gone is tomorrow's, or next week's on a
+weekday that is today; "today at 9" said in the afternoon is not read.
+
+**Measured.** The four generated scripts compile (`osacompile`, which did
+not start Reminders). None has been run: that would write to the owner's
+reminders. Through the router on the 4B: the three clear phrasings are
+proposed by the harness 6 of 6 with the right reading. Left to the
+model: an alarm request becomes a `reminder` step ("Wake up, tomorrow
+7am") 5 of 5, where it had been a click-path through Calendar; "don't
+let me forget to call Tom at 5pm" 3 of 5 (the others a question back or
+prose); "every Monday" is refused by the step and answered with one
+honest sentence 3 of 3; "stretch every hour" ends on the floor 3 of 3.
+
+**Rejected:**
+- *Teaching the operator to click through Reminders correctly.* The
+  window differs by macOS version and the model has no way to see it
+  before proposing.
+- *Letting the model write the AppleScript.* The reason plans exist: it
+  reliably gets AppleScript wrong, and a date is the part most likely to
+  be.
+- *Asking the model for the date.* A classification it is good at in
+  principle, and a wrong answer is a reminder at the wrong time that
+  nothing flags. The grammar is narrower and its misses cost nothing.
+- *Running it without the card when the reading is unambiguous.* Nothing
+  that changes the machine runs unapproved, and "at 5" is a convention,
+  not a fact.
+
+**Still open:** no script has been run against Reminders, so the first
+real run is the owner's. A repeating reminder is refused, not made. A
+list that does not exist fails at run time with Reminders' own error.
+English only. "I should call the bank on Friday, make sure I remember"
+goes to the planner, which narrates.
