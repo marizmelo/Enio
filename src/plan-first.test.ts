@@ -670,6 +670,10 @@ describe("a saved script is offered for its request without a model", () => {
 
 describe("asked to do something, the operator proposes it or says plainly that it did not", { skip: notMac }, () => {
   const plan = (summary: string) => ({ tool: { name: "propose_plan", args: { summary, steps: [{ summary: "add it", script: 'tell application "Reminders" to make new reminder' }] } } });
+  // A reminder the harness does not write itself (a repeating one), so
+  // the request reaches the model, as "set a reminder to call Tom at 5pm"
+  // did when this was first seen.
+  const EVERY_WEEKDAY = "remind me every weekday to call Tom at 5pm";
   // Watched on the model, five times in five, word for word.
   const PROMISE =
     "I will set a reminder to call Tom at 5 PM. Before doing so, I need to confirm the exact time and ensure the reminder is created correctly. " +
@@ -678,7 +682,7 @@ describe("asked to do something, the operator proposes it or says plainly that i
   test("a promise with no call behind it is sent back, and ends on the plan", async () => {
     machine(true);
     const chat = conversation();
-    const out = await chat("set a reminder to call Tom at 5pm", [{ content: PROMISE }, plan("Set a reminder to call Tom at 5 PM")]);
+    const out = await chat(EVERY_WEEKDAY, [{ content: PROMISE }, plan("Set a reminder to call Tom at 5 PM")]);
     assert.equal(out.asked.length, 2, "one round to make the call");
     assert.match(out.asked[1]!, /You called nothing for that, so nothing is proposed and nothing has run\. Call propose_plan now/);
     assert.deepEqual(out.widgets.map((w) => w.type), ["plan"]);
@@ -695,8 +699,8 @@ describe("asked to do something, the operator proposes it or says plainly that i
     // imperative, on the single word "ccoli", and on a tool call written
     // out as a sentence. None of them says "I will".
     for (const [asked, said] of [
-      ["remind me to buy milk tomorrow morning", "check your reminders for existing ones about milk, then add a new reminder for tomorrow morning to buy milk"],
-      ["add milk to my reminders list", "ccoli"],
+      ["remind me every morning to buy milk", "check your reminders for existing ones about milk, then add a new reminder for tomorrow morning to buy milk"],
+      ["add milk to the shopping list in Notes", "ccoli"],
       ["create a new note in Notes that says buy milk", "read_skill with name computer-control to get full instructions before acting on the note task"],
     ] as const) {
       machine(true);
@@ -710,7 +714,7 @@ describe("asked to do something, the operator proposes it or says plainly that i
   test("twice, and the reply says nothing was proposed, in words for this failure", async () => {
     machine(true);
     const chat = conversation();
-    const out = await chat("set a reminder to call Tom at 5pm", [{ content: PROMISE }, { content: "I will now open Reminders and add it." }]);
+    const out = await chat(EVERY_WEEKDAY, [{ content: PROMISE }, { content: "I will now open Reminders and add it." }]);
     assert.equal(out.reply, "I did not manage to write the steps for that, so nothing is proposed and nothing has run. Ask again, or tell me the app and the steps and I will propose exactly those.");
     assert.equal(out.widgets.length, 0);
     assert.equal(chat.waiting().length, 0);
@@ -726,7 +730,7 @@ describe("asked to do something, the operator proposes it or says plainly that i
     assert.equal(again.waiting().length, 0);
     // So is a call written out as a sentence, though a reading ran earlier in the turn.
     const third = conversation();
-    const written = await third("add milk to my reminders list", [
+    const written = await third("add milk to the shopping list in Notes", [
       { tool: { name: "mac_recipe", args: { recipe: "running_apps" } } },
       { content: "I will now add milk to the list." },
       { content: 'propose_plan summary="Add milk" app="Reminders" steps=[{ "summary": "add", "type_text": "milk" }]' },
@@ -738,7 +742,7 @@ describe("asked to do something, the operator proposes it or says plainly that i
   test("a question back, a reading, and one plain sentence that it cannot be done are left standing", async () => {
     machine(true);
     const asks = conversation();
-    const question = await asks("add milk to my reminders list", [{ content: "Which list should it go in?" }]);
+    const question = await asks("add milk to the shopping list in Notes", [{ content: "Which list should it go in?" }]);
     assert.equal(question.reply, "Which list should it go in?");
     assert.equal(question.asked.length, 1, "not sent back");
 
@@ -779,6 +783,84 @@ describe("asked to do something, the operator proposes it or says plainly that i
     }
     for (const said of ["can you control Spotify?", "what apps are open right now?", "go on", "yes", "try again on chrome", "how do I set a reminder?", "is Notes open?"]) {
       assert.equal(asksToAct(said), false, said);
+    }
+  });
+});
+
+describe("a reminder is proposed from the request itself, as one step that tells Reminders directly", { skip: notMac }, () => {
+  test("no model is asked: what and when are read off the words, and the card holds the script", async () => {
+    machine(true);
+    for (const overrides of [{}, { specialist: "operator" }]) {
+      const chat = conversation();
+      const out = await chat("set a reminder to call Tom tomorrow at 9am", [], overrides);
+      assert.equal(out.asked.length, 0, "the harness wrote this plan");
+      assert.match(out.reply, /^Here is what I would do\. Nothing has run yet\.\n\nAdd a reminder in Reminders\n1\. Remind: Call Tom, \w{3} \d{1,2} \w{3}(?: \d{4})? at 09:00\n\nIt is waiting for you/);
+      const [waiting] = chat.waiting();
+      assert.equal(waiting!.source, "reminder");
+      assert.equal(waiting!.request, "set a reminder to call Tom tomorrow at 9am");
+      assert.equal(waiting!.steps.length, 1);
+      assert.match(waiting!.steps[0]!.script, /set time of theDate to 32400\ntell application "Reminders"\n\tmake new reminder with properties \{name:"Call Tom", remind me date:theDate\}\nend tell$/);
+      assert.deepEqual(out.widgets.map((w) => [w.type, w.id, w.source]), [["plan", waiting!.id, "reminder"]]);
+      // Proposed, like any plan: nothing was told to Reminders.
+      assert.deepEqual(opened(), []);
+    }
+  });
+
+  test("Try again asks the model for another way, which can use the reminder step", async () => {
+    machine(true);
+    const chat = conversation();
+    const first = await chat("remind me to buy milk tomorrow morning", [], {});
+    assert.equal(plans.retryPlan(first.widgets[0]!.id!).ok, true);
+    const again = await chat("remind me to buy milk tomorrow morning", [
+      { tool: { name: "propose_plan", args: { summary: "Remind to buy milk", steps: [{ summary: "remind", reminder: "Buy milk", when: "tomorrow 9am" }] } } },
+    ]);
+    assert.equal(again.asked.length, 1, "the model, this time");
+    const [waiting] = chat.waiting();
+    assert.equal(waiting!.source, null);
+    assert.match(waiting!.steps[0]!.summary, /^Remind: Buy milk, .* at 09:00$/);
+    assert.match(waiting!.steps[0]!.script, /make new reminder with properties \{name:"Buy milk", remind me date:theDate\}/);
+  });
+
+  test("the model's reminder step is compiled the same wherever it put the time, and refused when the time cannot be read", async () => {
+    machine(true);
+    const sid = store.startSession();
+    setPlanSession(sid);
+    const propose = registry.byName.get("propose_plan")!;
+    const run = async (step: Record<string, unknown>) => {
+      const out = await propose.run({ summary: "A reminder", steps: [{ summary: "remind", ...step }] } as never);
+      return typeof out === "string" ? out : out.text;
+    };
+    const stored = () => plans.listPendingPlans().filter((p) => p.sessionId === sid);
+    // The time in the text, with no "when": read out of it, and out of the name.
+    assert.match(await run({ reminder: "Call Tom tomorrow at 9am" }), /^Proposed, not run\./);
+    assert.match(stored()[0]!.steps[0]!.script, /\{name:"Call Tom", remind me date:theDate\}/);
+    assert.match(stored()[0]!.steps[0]!.summary, /^Remind: Call Tom, .* at 09:00$/);
+    // No time at all, and a list.
+    assert.match(await run({ reminder: "buy stamps", list: "Errands" }), /^Proposed, not run\./);
+    assert.ok(stored().some((p) => p.steps[0]!.script === 'tell application "Reminders"\n\ttell list "Errands" to make new reminder with properties {name:"Buy stamps"}\nend tell'));
+    // A when that is not read is said, with how to write one.
+    const before = stored().length;
+    const refused = await run({ reminder: "Call Tom", when: "whenever you can" });
+    assert.match(refused, /^Cannot propose "remind": the reminder's time could not be read \("whenever you can"\)\. Write "when" like "today 5pm"/);
+    // A repeating one is not made as a single one that looks repeating.
+    for (const step of [{ reminder: "Call Tom every Monday at 9" }, { reminder: "Take the bins out", when: "every Monday" }, { reminder: "Stretch", when: "hourly" }]) {
+      assert.match(await run(step), /^Cannot propose "remind": a repeating reminder cannot be made from here, only a single one\. Tell the user that/);
+    }
+    assert.equal(stored().length, before, "nothing stored for a reminder at a time that was not read");
+    for (const p of stored()) plans.settlePlan(p.id, "declined", "test");
+  });
+
+  test("a reminder the grammar is not sure of, a step of an automation, and a run nobody is watching all go to the model", async () => {
+    machine(true);
+    for (const [said, overrides] of [
+      ["remind me every Monday to take the bins out", { specialist: "operator" }],
+      ["set a reminder to call Tom tomorrow at 9am", { specialist: "operator", assembled: true }],
+      ["set a reminder to call Tom tomorrow at 9am", { specialist: "operator", unattended: true }],
+    ] as const) {
+      const chat = conversation();
+      const out = await chat(said, [{ content: "Which day should it start?" }], overrides);
+      assert.equal(out.asked.length, 1, said);
+      assert.equal(chat.waiting().length, 0, said);
     }
   });
 });

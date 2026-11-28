@@ -245,6 +245,43 @@ Steps run in order and stop at the first failure, so a half-finished plan is
 visible as a half-finished plan rather than an error with no account of what
 already happened.
 
+## Reminders
+
+"Set a reminder to call Tom at 5pm", "remind me to buy milk tomorrow
+morning", "add milk to my reminders list": Enio reads what to be reminded of
+and when from your words and proposes a plan of one step. That step tells
+the Reminders app directly, with no window to click through, and the card
+shows what was read:
+
+```
+Add a reminder in Reminders
+1. Remind: Call Tom, Sat 28 Nov at 17:00
+```
+
+Check the date before you run it. **Review** shows the script, and **Edit**
+lets you change it.
+
+How a time is read:
+
+- **A time with no day** is today, or tomorrow if that hour has passed.
+- **An hour with no am or pm**: one to seven is the afternoon, eight to
+  twelve the morning. "At 5" is 17:00; "at 9" is 09:00.
+- **"Morning", "afternoon", "evening", "tonight"** are 09:00, 14:00, 18:00
+  and 20:00.
+- **A day with no time** ("on December 3", "tomorrow") is due that day, with
+  no alert at an hour you did not choose.
+- **"On Friday"** is the coming Friday. Also read: "in 20 minutes", "in 2
+  days", "half past five", "quarter to nine", "the 3rd of January".
+- **A list**: "add pay rent to my Bills list in Reminders". The step fails
+  when you run it if there is no list of that name.
+
+What is not read is not guessed. A repeating reminder ("every Monday") cannot
+be made this way, and Enio says so. A time it is not sure of ("next week",
+"at five or six") sends the request to the operator agent to plan as before.
+English phrasings only.
+
+The first run asks macOS for permission to control Reminders.
+
 ## Turning a plan into a saved script
 
 This is the part worth understanding, because it is the only thing in the
