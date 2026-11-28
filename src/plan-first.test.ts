@@ -48,7 +48,7 @@ const notMac = process.platform !== "darwin";
 const plans = await import("./plans.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
-const { runTurn, openAsked } = await import("./agent.js");
+const { runTurn, openAsked, promisesActionWithoutActing, asksToAct } = await import("./agent.js");
 const { buildDesktopTools, setPlanSession, planReply } = await import("./tools/desktop.js");
 const { SPECIALISTS } = await import("./specialists.js");
 after(() => {
@@ -642,12 +642,17 @@ describe("a saved script is offered for its request without a model", () => {
 
       // Try again: set aside, and the same words now go to the model.
       assert.equal(plans.retryPlan(plan!.id).ok, true);
-      const again = await chat("Please play the morning playlist in music", [{ content: "I can write a new plan for that." }], { specialist: "operator" });
+      const again = await chat(
+        "Please play the morning playlist in music",
+        [{ tool: { name: "propose_plan", args: { summary: "Play it another way", steps: [{ summary: "play", script: 'tell application "Music" to play' }] } } }],
+        { specialist: "operator" },
+      );
       assert.equal(again.asked.length, 1);
       assert.match(again.asked[0]!, /Please play the morning playlist in music/);
       assert.match(again.asked[0]!, /\(You proposed this plan before and I set it aside: 1\. Play the morning playlist Propose a different way to do it\.\)/);
-      assert.equal(chat.waiting().length, 0, "the script is not offered a second time for a request it was set aside for");
+      assert.deepEqual(chat.waiting().map((w) => w.source), [null], "the model's new plan, and the script is not offered a second time");
       assert.equal(existsSync(ranLog), false);
+      plans.settlePlan(chat.waiting()[0]!.id, "declined", "test");
 
       // Another conversation has set nothing aside: offered there.
       const elsewhere = conversation();
@@ -659,6 +664,121 @@ describe("a saved script is offered for its request without a model", () => {
       assert.equal(named.waiting().length, 0);
     } finally {
       plans.forgetRecipe("morning_music");
+    }
+  });
+});
+
+describe("asked to do something, the operator proposes it or says plainly that it did not", { skip: notMac }, () => {
+  const plan = (summary: string) => ({ tool: { name: "propose_plan", args: { summary, steps: [{ summary: "add it", script: 'tell application "Reminders" to make new reminder' }] } } });
+  // Watched on the model, five times in five, word for word.
+  const PROMISE =
+    "I will set a reminder to call Tom at 5 PM. Before doing so, I need to confirm the exact time and ensure the reminder is created correctly. " +
+    "I will check your current reminders to avoid duplication.\n\nFirst, I will check what reminders you currently have.";
+
+  test("a promise with no call behind it is sent back, and ends on the plan", async () => {
+    machine(true);
+    const chat = conversation();
+    const out = await chat("set a reminder to call Tom at 5pm", [{ content: PROMISE }, plan("Set a reminder to call Tom at 5 PM")]);
+    assert.equal(out.asked.length, 2, "one round to make the call");
+    assert.match(out.asked[1]!, /You called nothing for that, so nothing is proposed and nothing has run\. Call propose_plan now/);
+    assert.deepEqual(out.widgets.map((w) => w.type), ["plan"]);
+    assert.match(out.reply, /^Here is what I would do\. Nothing has run yet\./);
+    assert.ok(!out.reply.includes("I will check"), "the promise is gone from the reply");
+    assert.equal(chat.waiting().length, 1);
+    // And from the thread: the next turn does not read it as an example.
+    assert.ok(!chat.thread().some((m) => m.content.includes("First, I will check")));
+    assert.deepEqual(opened(), []);
+  });
+
+  test("so is a reply that is not a promise at all, when something was asked for and nothing was called", async () => {
+    // The same request in other words ended on a plan described in the
+    // imperative, on the single word "ccoli", and on a tool call written
+    // out as a sentence. None of them says "I will".
+    for (const [asked, said] of [
+      ["remind me to buy milk tomorrow morning", "check your reminders for existing ones about milk, then add a new reminder for tomorrow morning to buy milk"],
+      ["add milk to my reminders list", "ccoli"],
+      ["create a new note in Notes that says buy milk", "read_skill with name computer-control to get full instructions before acting on the note task"],
+    ] as const) {
+      machine(true);
+      const chat = conversation();
+      const out = await chat(asked, [{ content: said }, plan("Do it")]);
+      assert.deepEqual(out.widgets.map((w) => w.type), ["plan"], asked);
+      assert.equal(out.asked.length, 2, asked);
+    }
+  });
+
+  test("twice, and the reply says nothing was proposed, in words for this failure", async () => {
+    machine(true);
+    const chat = conversation();
+    const out = await chat("set a reminder to call Tom at 5pm", [{ content: PROMISE }, { content: "I will now open Reminders and add it." }]);
+    assert.equal(out.reply, "I did not manage to write the steps for that, so nothing is proposed and nothing has run. Ask again, or tell me the app and the steps and I will propose exactly those.");
+    assert.equal(out.widgets.length, 0);
+    assert.equal(chat.waiting().length, 0);
+    assert.deepEqual(opened(), []);
+    // A plan the tool refused, followed by the plan as JSON in the reply, is the same.
+    const again = conversation();
+    const json = await again("turn on dark mode", [
+      { content: "Enio does not have the capability to change the system dark mode." },
+      { tool: { name: "propose_plan", args: { summary: "Dark mode", steps: [{ summary: "Open System Settings" }] } } },
+      { content: '{"summary": "Set the Mac to dark mode", "steps": [{"action": "open", "app": "System Settings"}]}' },
+    ]);
+    assert.match(json.reply, /^I did not manage to write the steps for that/);
+    assert.equal(again.waiting().length, 0);
+    // So is a call written out as a sentence, though a reading ran earlier in the turn.
+    const third = conversation();
+    const written = await third("add milk to my reminders list", [
+      { tool: { name: "mac_recipe", args: { recipe: "running_apps" } } },
+      { content: "I will now add milk to the list." },
+      { content: 'propose_plan summary="Add milk" app="Reminders" steps=[{ "summary": "add", "type_text": "milk" }]' },
+    ]);
+    assert.match(written.reply, /^I did not manage to write the steps for that/);
+    assert.equal(third.waiting().length, 0);
+  });
+
+  test("a question back, a reading, and one plain sentence that it cannot be done are left standing", async () => {
+    machine(true);
+    const asks = conversation();
+    const question = await asks("add milk to my reminders list", [{ content: "Which list should it go in?" }]);
+    assert.equal(question.reply, "Which list should it go in?");
+    assert.equal(question.asked.length, 1, "not sent back");
+
+    // Sent back, and the retry says it cannot: that sentence stands.
+    const cannot = conversation();
+    const said = await cannot("play some jazz", [{ content: "Sure, playing jazz for you." }, { content: "I cannot play music on this Mac from here." }]);
+    assert.equal(said.reply, "I cannot play music on this Mac from here.");
+  });
+
+  test("a message that asks for nothing to be done is answered, with no second round", async () => {
+    machine(true);
+    for (const asked of ["can you control Spotify?", "what can you do on this Mac?", "go on"]) {
+      const chat = conversation();
+      const out = await chat(asked, [{ content: "Yes: I can open apps and propose steps in them." }]);
+      assert.equal(out.asked.length, 1, asked);
+      assert.equal(out.reply, "Yes: I can open apps and propose steps in them.", asked);
+    }
+  });
+
+  test("the two checks, on the words", () => {
+    for (const reply of [PROMISE, "I'll open Reminders and add it for you.", "I am going to create the note now.", "To do that, I need to open the Music app first.", "Sure. I'll now type the list into a new note."]) {
+      assert.equal(promisesActionWithoutActing(reply), true, reply.slice(0, 50));
+    }
+    // What happens after the person acts is not a promise left hanging.
+    for (const reply of [
+      "Run it and I will carry on with the rest.",
+      "Once you approve the plan, I will type the list.",
+      "If you want, I will add a second reminder for tomorrow.",
+      "Which list should it go in? Say the name and I will set it there.",
+      "I will need the name of the playlist.",
+      "You have 3 reminders: call Tom, buy milk, pay rent.",
+      "Desktop control is off, so I cannot change apps on this Mac.",
+    ]) {
+      assert.equal(promisesActionWithoutActing(reply), false, reply);
+    }
+    for (const said of ["set a reminder to call Tom at 5pm", "remind me to buy milk", "Please turn on dark mode", "can you open Spotify?", "Enio, set an alarm for 7am", "add milk to my reminders list"]) {
+      assert.equal(asksToAct(said), true, said);
+    }
+    for (const said of ["can you control Spotify?", "what apps are open right now?", "go on", "yes", "try again on chrome", "how do I set a reminder?", "is Notes open?"]) {
+      assert.equal(asksToAct(said), false, said);
     }
   });
 });

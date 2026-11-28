@@ -6216,10 +6216,9 @@ is gone; the sheet's "Change it in the editor" opens the editor.
 
 **Still open:** the editor cannot run a plan, by design, so changing one
 is Edit, Use in chat, Review, Run. A plan proposed inside an automation
-step still has no card. "Set a reminder to call Tom at 5pm" still ends on
-prose with no plan behind it (5 of 5): a plan described in a reply and
-not proposed is the next thing to close, and it needs its own replay
-because the check has to tell a described plan from an answer. The App-level wiring (restoring cards,
+step still has no card. "Set a reminder to call Tom at 5pm" ended on
+prose with no plan behind it (5 of 5); that is closed in its own entry
+below. The App-level wiring (restoring cards,
 the outcome appended to the thread, Try again re-sending) was driven
 through a stand-in for `App.jsx`, not the app itself.
 
@@ -6543,3 +6542,71 @@ carries one and falls back to the deltas. The ↗ under a reply still starts
 by having the local model package the task, which takes a turn before
 anything can be sent. A provider not on the list needs a row, not a
 setting: a free-form base URL would send a key wherever it was typed.
+
+### Asked to do something, the operator proposes it or says it did not (November 2026)
+
+"Set a reminder to call Tom at 5pm" came back, five times in five, as "I
+will set a reminder to call Tom at 5 PM… I will check your current
+reminders to avoid duplication. First, I will check what reminders you
+currently have." No tool was called and there was no card. No check
+fired: nothing was claimed as done, and the check for an announced
+lookup belongs to the agents that read.
+
+**First fix, and why it was not one.** A check on the reply for a
+first-person promise to act on the machine (`promisesActionWithoutActing`),
+operator only, sends the turn back to make the call. The reminder then
+ended on a plan 5 of 5. Replayed with the request in other words, the
+same failure had other faces, none of them a promise: "remind me to buy
+milk tomorrow morning" → "check your reminders for existing ones about
+milk, then add a new reminder…"; "add milk to my reminders list" →
+"ccoli"; a note request → "read_skill with name computer-control to get
+full instructions…"; "create a new note in Notes that says buy milk" →
+the request echoed back. One phrasing passing looked like the fix.
+
+**What ships.** Both checks. The second is read off the other side
+(`asksToAct`): the message opens by asking for something to be done, from
+a closed list of verbs with or without a polite lead, and the operator
+called no tool at all. A question back is left alone. The correction
+names the one call, closes the door the model had taken ("do not check
+or confirm anything first"), and keeps one honest exit ("only if no
+steps on this Mac could do it, say that in one sentence").
+
+**Measured on the 4B**, operator pinned, three passes each:
+- Five phrasings of a reminder: 15 of 15 end on a plan. An alarm, "play
+  some jazz" and "create a new note in Notes…": 9 of 9.
+- Through the router, four reminder phrasings twice: 8 of 8 reach the
+  operator and end on a plan.
+- Left alone, as they should be: "can you control Spotify?" (a question
+  back), "what can you do on this Mac?" (an answer), reading mail and
+  listing open apps (a recipe, then the answer). No second round on any.
+- Not fixed by it: "turn on dark mode" ends on the honest floor 3 of 3.
+  Its retry proposes a step with an app and no action, which the replay's
+  stand-in for `propose_plan` refuses; the real tool repairs an "open …"
+  step of that shape, so the app may do better than this number.
+- "Write a note…" with the operator pinned: 3 plans and 3 floors of 6.
+  In the app that request is asked "where?" first and does not arrive
+  this way.
+
+**The retry is judged on what it did.** A plan proposed ends the turn.
+Otherwise the reply stands only if a reading ran after the correction, or
+it is a question, or one plain sentence that it cannot be done. Seen
+failing the first version of that test: a recipe read before the
+promise, then the retry's `propose_plan summary="…" steps=[…]` written
+out as its reply, which stood because "a tool ran". The floor is this
+failure's own sentence. It had been falling through to the reading
+agents' ("I answered that without looking anything up"), said to someone
+who had asked for a reminder.
+
+**Rejected:** a longer verb list in the promise check (the failures were
+not promises); asking the model whether the request is an action (the
+judgement this model size gets wrong, and the closed list of openers
+costs nothing when it misses); a second corrective round (one more
+chance to narrate, and a slower failure).
+
+**Still open:** the plans themselves are the model's and are not checked
+here: "save the reminder" clicks a Save button Reminders does not have,
+and one alarm plan goes through Calendar. They fail visibly when run,
+on the step that is wrong. "What reminders do I have?" is routed to the
+planner, which answers with a redirect to the operator instead of a
+reading. "Go on" after a plan ran is still sometimes answered with a
+claim that the rest was done.

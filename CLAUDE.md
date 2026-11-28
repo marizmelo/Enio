@@ -636,6 +636,23 @@ MCP server. People reach for MCP when they needed a skill.
   is. When replaying an operator turn, load the bundled skills: without
   `computer-control` the model redirects to the mail agent and the turn
   does not reproduce.
+- The operator said what it would do and proposed nothing: "set a reminder
+  to call Tom at 5pm" got "I will set a reminder… First, I will check what
+  reminders you currently have", five times in five, with no call and no
+  card. Nothing caught it, because nothing was claimed as done ("I will
+  now" is the fabrication check's only future form) and the announced-
+  lookup check is the reading agents'. A check on the promise fixed that
+  sentence and nothing else: the same request in other words ended on a
+  plan described in the imperative, on the word "ccoli", and on a tool
+  call written out as a sentence. What those share is not in the reply.
+  The person asked for something to be done (`asksToAct`, a closed list of
+  how such a message opens) and no tool was called; that is what sends
+  the turn back for the call, and "can you control Spotify?" is still
+  just answered. A retry is judged on what it did after the correction,
+  not on a reading that came before, and when it fails too the reply says
+  so in this failure's own words. Replay several phrasings of a request on
+  the model before changing either check: one phrasing passing is how the
+  first fix looked finished (DECISIONS.md has the set that was used).
 - Page text for the model is never `textContent`. That is a subtree's text
   nodes end to end, so a minified `<li>ANC</li><li>30-hour battery</li>`
   read "ANC30-hour battery" and two stacked spans read "Lucid AirGrand
