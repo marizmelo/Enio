@@ -40,8 +40,13 @@ video) are honest signposts, not features.
 once a conversation is underway — opens a canvas where abilities chain into
 one flow:
 describe what you want — *"research a topic and write a document about it"* —
-and a draft graph appears, ready to edit. Drag steps in from the palette,
-rewire the connections, click a step to edit its guidance, then run.
+and a draft graph appears, ready to edit. Add steps from the list on the
+left, rewire the connections, click a step to edit its guidance, then run.
+
+The list holds every kind of step, grouped by what it is for: **Think**,
+**Find**, **Make**, **Mail and calendar**, **This computer**, **Remember**.
+A step that cannot be added yet is still listed, dimmed, with a word for
+why: **set up** (hover for what it needs) or **soon**.
 
 The design rule that makes this work at this model size: **the model never
 owns the graph.** Composing is classification into the closed list of
@@ -66,6 +71,20 @@ rather than discovered at step three.
 
 If a step fails, everything downstream of it is skipped and the partial
 results are kept; running again is a fresh run.
+
+**Change it by describing the change.** Above the canvas is a box: "add a
+step that gives me the three main points", "make the document step write it
+in Portuguese", "remove the summarising step". Press **See the change** and
+nothing changes yet — you get the steps side by side, each one marked
+**kept**, **changed**, **added** or **removed**, and a changed step shown as
+it is now above what it would become. **Approve changes** puts it on the
+canvas (it runs nothing); **Discard** leaves the canvas as it was; and after
+approving, **Revert last change** takes it back. A step your request did not
+mention cannot change: Enio lists edits to the steps you have and the editor
+applies them, it does not rewrite the automation. A new step is connected
+only where it fits — to a step that produces what it takes — and when it fits
+nowhere the row says so, for you to connect by hand. Whose account a step
+uses is still set on the step, from its Account menu, never by asking.
 
 **Run first, save after.** A canvas runs without a name — press Run and watch
 it work. Save unlocks once a run has executed, because an automation earns its

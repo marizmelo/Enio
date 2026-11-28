@@ -35,25 +35,14 @@ import {
 } from "./model-download.js";
 import { switchModel } from "./runtime.js";
 import { autoRunEnabled, setAutoRun, setDesktopControl } from "./automation.js";
-import { revisePlan } from "./revise.js";
 import {
-  approvePlan,
   forgetRecipe,
-  getPlan,
-  listPendingPlans,
   listSavedRecipes,
   normalizeRecipeName,
-  opensAnAppOnly,
-  planSteps,
   PLAN_KINDS,
-  recordPlanOutcome,
-  replacePlanSteps,
-  retryPlan,
-  runAppleScript,
   runScript,
   type PlanKind,
   saveRecipe,
-  settlePlan,
 } from "./plans.js";
 
 /** Built-in names, so a saved recipe cannot shadow one. */
@@ -67,10 +56,13 @@ import {
   listConversations,
   startSession,
 } from "./memory/store.js";
-import { ABILITIES, abilityAvailability } from "./abilities.js";
+import { ABILITIES, ABILITY_CATEGORIES, abilityAvailability } from "./abilities.js";
+import { RESTORED_LINE, notAboutTheCanvas } from "./note-home.js";
 import {
   adoptRun,
   composePipeline,
+  revisePipeline,
+  validatePipeline,
   exportPipelineSkill,
   extractArtifacts,
   hasSuccessfulRun,
@@ -481,9 +473,11 @@ async function handle(
       // The launcher's tile list. Availability is derived per request from
       // the live registry, so a tile flips to available the moment its
       // backing configuration exists -- nothing stored, nothing stale.
+      abilityCategories: ABILITY_CATEGORIES,
       abilities: ABILITIES.map((a) => ({
         id: a.id,
         title: a.title,
+        category: a.category,
         description: a.description,
         icon: a.icon,
         promptTemplate: a.promptTemplate,
@@ -770,14 +764,6 @@ async function handle(
     return;
   }
 
-  // The cards a client needs to re-draw after a restart: the approval widget
-  // otherwise only ever travelled over the live stream, so a pending plan
-  // proposed before a restart had no surface left to decide it from.
-  if (req.method === "GET" && url.pathname === "/plans/pending") {
-    sendJson(res, 200, { plans: listPendingPlans() });
-    return;
-  }
-
   /**
    * Recipes: the closed list the model chooses from, managed by a person.
    *
@@ -899,203 +885,6 @@ async function handle(
     }
     setAutoRun(on);
     sendJson(res, 200, { autoRun: autoRunEnabled() });
-    return;
-  }
-
-  /**
-   * Run one step of a pending plan, without settling it.
-   *
-   * Approving a whole plan to find out whether its third step works is a bad
-   * trade when the steps have side effects, and it is worse now that a step
-   * can be Python. Testing is the same consent as approving, scoped to one
-   * step the user is looking at: it runs what is in the editor, which may not
-   * be what was proposed, and the plan stays pending either way.
-   */
-  const testMatch = url.pathname.match(/^\/plans\/([0-9a-f-]{8,})\/test$/);
-  if (testMatch && req.method === "POST") {
-    const plan = getPlan(testMatch[1]!);
-    if (!plan) {
-      sendJson(res, 404, { error: { message: "No such plan." } });
-      return;
-    }
-    if (!desktopEnabled()) {
-      sendJson(res, 409, {
-        error: { message: "Desktop control is off. Start enio with ENIO_DESKTOP=1." },
-      });
-      return;
-    }
-    let body: { index?: unknown; script?: unknown; kind?: unknown } = {};
-    try {
-      body = JSON.parse((await readBody(req)) || "{}");
-    } catch {
-      /* an empty body just means "the step as stored" */
-    }
-    const steps = planSteps(plan);
-    const index = Number(body.index ?? 0);
-    const stored = steps[index];
-    if (!stored) {
-      sendJson(res, 400, { error: { message: `No step ${index + 1} in this plan.` } });
-      return;
-    }
-    const script = typeof body.script === "string" && body.script.trim() ? body.script : stored.script;
-    const kind = PLAN_KINDS.includes(body.kind as PlanKind)
-      ? (body.kind as PlanKind)
-      : (stored.kind ?? "applescript");
-    const out = await runScript(script, kind);
-    sendJson(res, 200, { ok: out.ok, output: out.output });
-    return;
-  }
-
-  /**
-   * Revise a pending plan by describing the change.
-   *
-   * Returns the revised steps rather than storing them: the user reads them
-   * in the same editor they could have typed, and nothing is committed until
-   * they approve. A bad revision costs a glance, not an action -- which is
-   * what makes it safe to let the model rewrite its own proposal at all.
-   */
-  const reviseMatch = url.pathname.match(/^\/plans\/([0-9a-f-]{8,})\/revise$/);
-  if (reviseMatch && req.method === "POST") {
-    const plan = getPlan(reviseMatch[1]!);
-    if (!plan) {
-      sendJson(res, 404, { error: { message: "No such plan." } });
-      return;
-    }
-    let body: { instruction?: unknown; steps?: unknown } = {};
-    try {
-      body = JSON.parse((await readBody(req)) || "{}");
-    } catch {
-      /* an empty body is caught by the instruction check below */
-    }
-    // Revise what is on screen, including edits not yet approved -- otherwise
-    // "now make it Python" would silently discard the line just typed.
-    const base = Array.isArray(body.steps) && body.steps.length > 0
-      ? (body.steps as Array<Record<string, unknown>>).map((st) => ({
-          summary: String(st?.summary ?? ""),
-          script: String(st?.script ?? ""),
-          kind: PLAN_KINDS.includes(st?.kind as PlanKind)
-            ? (st.kind as PlanKind)
-            : ("applescript" as PlanKind),
-        }))
-      : planSteps(plan);
-
-    const out = await revisePlan(base, String(body.instruction ?? ""), plan.summary);
-    if (!out.ok) {
-      sendJson(res, 400, { error: { message: out.reason ?? "Could not revise that." } });
-      return;
-    }
-    sendJson(res, 200, { steps: out.steps });
-    return;
-  }
-
-  const planMatch = url.pathname.match(/^\/plans\/([0-9a-f-]{8,})\/(approve|save|decline)$/);
-  if (planMatch && req.method === "POST") {
-    const [, id, action] = planMatch;
-    const plan = getPlan(id!);
-    if (!plan) {
-      sendJson(res, 404, { error: { message: "No such plan." } });
-      return;
-    }
-    if (plan.status !== "pending") {
-      // Re-approving a plan would run it twice, which for anything with a side
-      // effect is the difference between one email and two.
-      sendJson(res, 409, { error: { message: `This plan was already ${plan.status}.` } });
-      return;
-    }
-
-    if (action === "decline") {
-      settlePlan(plan.id, "declined");
-      sendJson(res, 200, { status: "declined" });
-      return;
-    }
-
-    // The flag gates execution, not just proposal. A plan proposed while
-    // ENIO_DESKTOP was on must not run after the user turns it off — the plan
-    // stays pending rather than settling, so re-enabling the flag revives it.
-    //
-    // One plan runs without it: opening an app the model went to open
-    // unasked. That open ran with no flag and no question before it was
-    // made a plan, so asking first cannot be what makes it need the flag.
-    // Only as stored, though -- an edited step is whatever was typed.
-    // Judged by what would run, not by the label the plan was stored
-    // with: the steps can have been edited and stored since (a save that
-    // failed on its name keeps the edit), and the label does not change.
-    const opensOnly = opensAnAppOnly(plan);
-    if (!desktopEnabled() && !opensOnly) {
-      sendJson(res, 409, {
-        error: {
-          message:
-            "Desktop control is switched off, so this plan cannot run. " +
-            "Start enio with ENIO_DESKTOP=1 to approve it.",
-        },
-      });
-      return;
-    }
-
-    // Both approve and save may carry edited steps: what the user reads in the
-    // sheet is what they are consenting to, so if they changed it, the changed
-    // text is the plan. Stored before running so the record, the approval and
-    // the execution are the same thing rather than three versions of it.
-    let body: { name?: unknown; safe?: unknown; steps?: unknown } = {};
-    try {
-      body = JSON.parse((await readBody(req)) || "{}");
-    } catch {
-      /* no body is the ordinary case: approve exactly what was proposed */
-    }
-
-    // The name is checked before anything is stored or run: execution is
-    // one-shot, and a refusal here must leave the plan as it was. Checked
-    // after the edit was written, a bad name left the edited steps in a
-    // plan nobody had run.
-    let saveAs: string | undefined;
-    if (action === "save") {
-      const name = normalizeRecipeName(String(body.name ?? ""));
-      if (!name) {
-        sendJson(res, 400, { error: { message: "Name is too short." } });
-        return;
-      }
-      saveAs = name;
-    }
-
-    if (Array.isArray(body.steps) && body.steps.length > 0) {
-      const edited = (body.steps as Array<Record<string, unknown>>)
-        .map((st) => ({
-          summary: String(st?.summary ?? "").trim(),
-          script: String(st?.script ?? ""),
-          kind: PLAN_KINDS.includes(st?.kind as PlanKind)
-            ? (st.kind as PlanKind)
-            : ("applescript" as PlanKind),
-        }))
-        .filter((st) => st.script.trim());
-      if (edited.length === 0) {
-        sendJson(res, 400, { error: { message: "Every step was emptied." } });
-        return;
-      }
-      if (!desktopEnabled() && JSON.stringify(edited.map((st) => st.script)) !== JSON.stringify(planSteps(plan).map((st) => st.script))) {
-        sendJson(res, 409, {
-          error: { message: "Desktop control is switched off, so this step can only run as it was written. Start enio with ENIO_DESKTOP=1 to run a changed one." },
-        });
-        return;
-      }
-      replacePlanSteps(plan.id, edited);
-      plan.payload = JSON.stringify(edited);
-    }
-
-    const outcome = await approvePlan(plan, { saveAs, safe: body.safe === true });
-    // What ran, said in the conversation it was proposed in (plans.ts).
-    sendJson(res, 200, { ...outcome, reply: recordPlanOutcome(plan, outcome), sessionId: plan.sessionId });
-    return;
-  }
-
-  // Try again: the plan is set aside and the request it was written for
-  // comes back, for the client to ask again as an ordinary turn. Nothing
-  // is generated here -- a plan is written by a turn, with every guard a
-  // turn has, and the person sees it asked.
-  const retryMatch = url.pathname.match(/^\/plans\/([0-9a-f-]{8,})\/retry$/);
-  if (retryMatch && req.method === "POST") {
-    const retried = retryPlan(retryMatch[1]!);
-    if (retried.ok) sendJson(res, 200, { status: "declined", request: retried.request });
-    else sendJson(res, /No such/.test(retried.reason) ? 404 : 409, { error: { message: retried.reason } });
     return;
   }
 
@@ -1357,6 +1146,31 @@ async function handle(
     // Stores nothing: the draft goes straight to the canvas, where a bad
     // compose costs a glance and an edit rather than an action.
     sendJson(res, composed.ok ? 200 : 422, composed);
+    return;
+  }
+
+  if (url.pathname === "/pipelines/revise" && req.method === "POST") {
+    // An automation changed by describing the change. Stores nothing and
+    // runs nothing: the client shows the proposal beside what it has, and
+    // the person takes it or leaves it (revisePipeline).
+    let body: { nodes?: unknown; edges?: unknown; instruction?: unknown } = {};
+    try {
+      body = JSON.parse((await readBody(req)) || "{}");
+    } catch {
+      sendJson(res, 400, { ok: false, reason: "Body must be JSON." });
+      return;
+    }
+    const nodes = Array.isArray(body.nodes) ? (body.nodes as PipelineNode[]) : [];
+    const edges = Array.isArray(body.edges) ? (body.edges as PipelineEdge[]) : [];
+    // What is on the canvas has to be an automation before it can be
+    // revised into one: the same check a save makes.
+    const valid = validatePipeline(nodes, edges);
+    if (!valid.ok) {
+      sendJson(res, 422, { ok: false, reason: valid.reason });
+      return;
+    }
+    const revised = await revisePipeline({ nodes, edges }, String(body.instruction ?? ""), registry, mentionContext(registry).servers);
+    sendJson(res, revised.ok ? 200 : 422, revised);
     return;
   }
 
@@ -1694,7 +1508,17 @@ async function handle(
     typeof payload?.canvas_path === "string" && payload.canvas_path.trim()
       ? payload.canvas_path.trim()
       : null;
-  const mentions = parseMentions(String(lastUser.content ?? ""), ctx);
+  // "@canvas" on a message that is not about the open file (note-home.ts).
+  let said = String(lastUser.content ?? "");
+  if (ctx.canvasPath) {
+    const before = [...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string" && m.content && !RESTORED_LINE.test(m.content));
+    const untagged = notAboutTheCanvas(said, String(before?.content ?? ""));
+    if (untagged !== null) {
+      said = untagged;
+      ctx.canvasPath = null;
+    }
+  }
+  const mentions = parseMentions(said, ctx);
   const prompt = mentions.text;
   const overrides = {
     specialist: mentions.specialist,

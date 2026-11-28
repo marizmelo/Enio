@@ -40,6 +40,19 @@ export const savePipelineAsSkill = (id) =>
   call(`/pipelines/${id}/skill`, { method: "POST" }).then((d) => d.skill);
 export const composePipeline = (prompt) =>
   call("/pipelines/compose", { method: "POST", body: JSON.stringify({ prompt }) });
+/** An automation changed by describing the change. Returns the proposed
+ *  graph ({ nodes, edges }) and stores nothing; a refusal is thrown with
+ *  the server's reason, like every other call here. */
+export const revisePipelineGraph = (graph, instruction) =>
+  call("/pipelines/revise", { method: "POST", body: JSON.stringify({ ...graph, instruction }) });
+/** A plan's steps changed by describing the change. Returns the proposed
+ *  steps and stores nothing. */
+export const revisePlanSteps = (id, steps, instruction) =>
+  call(`/plans/${id}/revise`, { method: "POST", body: JSON.stringify({ instruction, steps }) }).then((d) => d.steps);
+/** Run one step of a waiting plan as it stands in the editor. The plan
+ *  stays waiting. */
+export const testPlanStep = (id, index, script, kind) =>
+  call(`/plans/${id}/test`, { method: "POST", body: JSON.stringify({ index, script, kind }) });
 /** Mine the trace history for repeated tool sequences; returns unsaved
  *  drafts. Deliberately a POST the user triggers — it embeds real work. */
 export const suggestPipelines = () =>

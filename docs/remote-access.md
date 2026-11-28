@@ -25,6 +25,8 @@ Auth is enforced even on loopback, deliberately. A web page you have open *can* 
 
 What the key can do is what the app can do, and that includes the outbox: whoever holds it can list the messages Enio has written (`GET /outbox`), edit one, and send one (`POST /outbox/<id>/send`) when sending is switched on with `ENIO_EMAIL_SEND=1`. No route writes a new message — one can only come from a turn — but a waiting message is one request away from being sent, so treat the key as you would the mailbox's own password.
 
+It also includes a cloud model's key, in one direction. A key saved under Connections → Cloud models is never returned by any route: `GET /cloud` says only whether one is held. But whoever holds Enio's key can replace or remove it (`POST /cloud/key`), switch on a key exported in Enio's environment (`POST /cloud/env`), and send text to the provider with it (`POST /cloud/send`, or a hand-off run), which is billed to that key. Rotating Enio's key does not rotate the provider's.
+
 `/ping` is the one unauthenticated route. It returns `{"ok":true}` and nothing else — no tool count, no model, no version — so clients can check liveness before they have a key.
 
 ---

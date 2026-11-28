@@ -259,6 +259,220 @@ test("composer: valid JSON composes; an invented ability is a refusal", async ()
   }
 });
 
+test("an automation is revised by edits the model lists, and a step it does not list cannot change", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const registry = await buildRegistry();
+  const current = {
+    nodes: [
+      { id: "n1", abilityId: "web-search", prompt: "find it", position: { x: 10, y: 20 }, note: "mine" },
+      { id: "n2", abilityId: "create-document", prompt: "write it up", position: { x: 300, y: 20 } },
+    ],
+    edges: [{ from: "n1", to: "n2" }],
+  };
+  // What the model is shown, and what it is asked.
+  const seen: string[] = [];
+  const answer = (content: string) => {
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { messages: Array<{ role: string; content: string }> };
+      seen.push(body.messages.map((m) => m.content).join("\n---\n"));
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`, { status: 200 });
+    }) as typeof fetch;
+  };
+  try {
+    // One step edited, one added at the end. The step no edit names comes
+    // back as the very object it was, canvas place and note with it.
+    answer('{"changes": [{"op": "edit", "id": "n2", "prompt": "write it up in Portuguese"}, {"op": "add", "ability": "prompt", "prompt": "give me the three main points", "after": "n2"}]}');
+    const out = await pipelines.revisePipeline(current, "write it in Portuguese and add the three main points", registry, []);
+    assert.ok(out.ok, out.reason);
+    assert.deepEqual(out.nodes, [
+      { id: "n1", abilityId: "web-search", prompt: "find it", position: { x: 10, y: 20 }, note: "mine" },
+      { id: "n2", abilityId: "create-document", prompt: "write it up in Portuguese", position: { x: 300, y: 20 } },
+      { id: "n3", abilityId: "prompt", prompt: "give me the three main points" },
+    ]);
+    assert.equal(out.nodes![0], current.nodes[0], "not rewritten: the same step");
+    assert.deepEqual(out.edges, [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }]);
+    assert.match(seen.at(-1)!, /Steps: \[\{"id":"n1","ability":"web-search","prompt":"find it"\}/);
+    assert.match(seen.at(-1)!, /Request: write it in Portuguese and add the three main points/);
+    assert.match(seen.at(-1)!, /A step you do not list stays exactly as it is/);
+    assert.doesNotMatch(seen.at(-1)!.split("Steps: ").at(-1)!, /position|"note"/, "where a step sits is not the model's to read or write");
+    // Nothing was stored: the caller's graph is as it was.
+    assert.equal(current.nodes.length, 2);
+    assert.equal(current.nodes[1]!.prompt, "write it up");
+
+    // Refused whole, never coerced: a step or an ability that is not
+    // there, an edit that is no edit, every step removed, no JSON.
+    answer('{"changes": [{"op": "edit", "id": "n9", "prompt": "x"}]}');
+    const ghost = await pipelines.revisePipeline(current, "change step nine", registry, []);
+    assert.ok(!ghost.ok && /named a step or an ability that does not exist/.test(ghost.reason ?? ""), ghost.reason);
+    answer('{"changes": [{"op": "add", "ability": "summon-demons", "prompt": "x"}]}');
+    assert.equal((await pipelines.revisePipeline(current, "do magic", registry, [])).ok, false);
+    answer('{"changes": [{"op": "replace-all", "nodes": []}]}');
+    assert.equal((await pipelines.revisePipeline(current, "start over", registry, [])).ok, false);
+    answer('{"changes": [{"op": "remove", "id": "n1"}, {"op": "remove", "id": "n2"}]}');
+    const emptied = await pipelines.revisePipeline(current, "remove everything", registry, []);
+    assert.ok(!emptied.ok && /every step/.test(emptied.reason ?? ""));
+    answer("I would rather not.");
+    assert.equal((await pipelines.revisePipeline(current, "anything", registry, [])).ok, false);
+
+    // A request these edits cannot do is said to be no change, with what
+    // can be asked.
+    for (const nothing of ['{"changes": []}', '{"changes": [{"op": "edit", "id": "n1", "prompt": "find it"}]}', '{"changes": [{"op": "edit", "id": "n1"}]}']) {
+      answer(nothing);
+      const out2 = await pipelines.revisePipeline(current, "make it nicer somehow", registry, []);
+      assert.ok(!out2.ok && /did not come out as a change/.test(out2.reason ?? ""), nothing);
+      assert.match(out2.reason ?? "", /whose account a step uses is set on the step itself/);
+    }
+
+    // An automation built by hand may be longer than the composer makes
+    // them: a change that does not grow it is not refused for its size.
+    const long = {
+      nodes: Array.from({ length: 9 }, (_, i) => ({ id: `n${i + 1}`, abilityId: "prompt", prompt: `step ${i + 1}` })),
+      edges: Array.from({ length: 8 }, (_, i) => ({ from: `n${i + 1}`, to: `n${i + 2}` })),
+    };
+    answer('{"changes": [{"op": "edit", "id": "n1", "prompt": "shorter"}]}');
+    assert.equal((await pipelines.revisePipeline(long, "make step one shorter", registry, [])).ok, true);
+    answer('{"changes": [{"op": "remove", "id": "n9"}]}');
+    assert.equal((await pipelines.revisePipeline(long, "remove the last step", registry, [])).ok, true);
+    answer('{"changes": [{"op": "add", "ability": "prompt", "prompt": "one more"}]}');
+    const grown = await pipelines.revisePipeline(long, "add one more", registry, []);
+    assert.ok(!grown.ok && /more than eight steps/.test(grown.reason ?? ""));
+    // An answer in no shape that can be applied is said to be that, not
+    // blamed on a step that does not exist.
+    answer('{"changes": "edit n1"}');
+    const shapeless = await pipelines.revisePipeline(current, "reword it", registry, []);
+    assert.ok(!shapeless.ok && /did not come back in a form that can be applied/.test(shapeless.reason ?? ""), shapeless.reason);
+    // Null where a place could be is no place, as the model writes it.
+    answer('{"changes": [{"op": "add", "ability": "prompt", "prompt": "three points", "after": null, "before": null}]}');
+    assert.equal((await pipelines.revisePipeline(current, "add the three main points", registry, [])).ok, true);
+
+    const asked = seen.length;
+    // Whose account a step uses cannot be set by asking: said without a
+    // model round, with where it is set.
+    for (const text of ["use my work account", "send it from Enio's account instead", "switch accounts"]) {
+      const refused = await pipelines.revisePipeline(current, text, registry, []);
+      assert.ok(!refused.ok && /choose from its Account menu/.test(refused.reason ?? ""), text);
+    }
+    assert.equal(seen.length, asked, "none reached the model");
+    // A request that only mentions an account is an ordinary request.
+    answer('{"changes": [{"op": "add", "ability": "prompt", "prompt": "check the balance"}]}');
+    assert.equal((await pipelines.revisePipeline(current, "add a step that checks my bank account balance", registry, [])).ok, true);
+    answer('{"changes": [{"op": "add", "ability": "prompt", "prompt": "tell the accountant"}]}');
+    assert.equal((await pipelines.revisePipeline(current, "add a note for my accountant", registry, [])).ok, true);
+    const asked2 = seen.length;
+    assert.deepEqual(await pipelines.revisePipeline(current, "   ", registry, []), { ok: false, reason: "Say what to change." });
+    assert.equal((await pipelines.revisePipeline({ nodes: [], edges: [] }, "add a step", registry, [])).ok, false);
+    assert.equal(seen.length, asked2, "neither reached the model");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("edits applied to an automation: the wiring follows the step, and nothing else moves", () => {
+  const n = (id: string, abilityId: string, prompt: string, extra: Record<string, unknown> = {}) => ({ id, abilityId, prompt, ...extra });
+  const chain = {
+    nodes: [n("n1", "web-search", "find it"), n("n2", "prompt", "summarise", { note: "keep" }), n("n3", "create-document", "write it", { account: "user" })],
+    edges: [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }],
+  };
+  const apply = (changes: Parameters<typeof pipelines.applyChanges>[1], from = chain) => {
+    const out = pipelines.applyChanges(from, changes);
+    assert.ok(out.ok, JSON.stringify(out));
+    return { ids: out.nodes.map((x) => x.id), edges: out.edges.map((e) => `${e.from}>${e.to}`), nodes: out.nodes };
+  };
+
+  // Nothing listed: nothing changed, and the very same steps.
+  const none = apply([]);
+  assert.deepEqual(none.nodes, chain.nodes);
+  assert.equal(none.nodes[1], chain.nodes[1]);
+
+  // An edit that says what the step already says is no edit: the same step.
+  assert.equal(apply([{ op: "edit", id: "n1", prompt: "find it" }]).nodes[0], chain.nodes[0]);
+
+  // An edit touches one step and no wire.
+  const edited = apply([{ op: "edit", id: "n1", prompt: "find chili" }]);
+  assert.deepEqual(edited.edges, ["n1>n2", "n2>n3"]);
+  assert.equal(edited.nodes[0]!.prompt, "find chili");
+  assert.equal(edited.nodes[1], chain.nodes[1]);
+  assert.equal(edited.nodes[2], chain.nodes[2]);
+
+  // Added at the end, with no place named: after the last step.
+  assert.deepEqual(apply([{ op: "add", ability: "prompt", prompt: "three points" }]), {
+    ids: ["n1", "n2", "n3", "n4"],
+    edges: ["n1>n2", "n2>n3", "n3>n4"],
+    nodes: [...chain.nodes, n("n4", "prompt", "three points")],
+  });
+  // After a step in the middle: it takes that step's place in front of what it fed.
+  const mid = apply([{ op: "add", ability: "prompt", prompt: "pick the best", after: "n1" }]);
+  assert.deepEqual([mid.ids, mid.edges], [["n1", "n4", "n2", "n3"], ["n2>n3", "n4>n2", "n1>n4"]]);
+  // Before a step: it takes that step's place behind what fed it.
+  const front = apply([{ op: "add", ability: "prompt", prompt: "pick the best", before: "n3" }]);
+  assert.deepEqual([front.ids, front.edges.sort()], [["n1", "n2", "n4", "n3"], ["n1>n2", "n2>n4", "n4>n3"]]);
+  // Before the first step: nothing feeds it, so it only feeds.
+  const first = apply([{ op: "add", ability: "prompt", prompt: "ask which cuisine", before: "n1" }]);
+  assert.deepEqual(first.ids, ["n4", "n1", "n2", "n3"]);
+  assert.ok(first.edges.includes("n1>n2") && first.edges.includes("n2>n3"));
+
+  // Removed from the middle: its neighbours are joined across the gap,
+  // and the ids of what is left do not move.
+  const cut = apply([{ op: "remove", id: "n2" }]);
+  assert.deepEqual([cut.ids, cut.edges], [["n1", "n3"], ["n1>n3"]]);
+  assert.equal(cut.nodes[1], chain.nodes[2], "the step that stayed kept its account and everything else");
+  // The first step removed: what is left is left as it was.
+  assert.deepEqual(apply([{ op: "remove", id: "n1" }]).ids, ["n2", "n3"]);
+
+  // Another ability under the same id is another step: the account it
+  // was set to does not come with it, and a wire that no longer fits goes.
+  const swapped = apply([{ op: "edit", id: "n3", ability: "prompt", prompt: "just say it" }]);
+  assert.deepEqual(swapped.nodes[2], n("n3", "prompt", "just say it"));
+  assert.deepEqual(swapped.edges, ["n1>n2", "n2>n3"]);
+
+  // A connection is made only where the earlier step produces something
+  // the later one takes. A document does not feed a web search, so that
+  // step is added and left unwired for the person to place -- never wired
+  // wrongly, which a hand-drawn connection would also be refused.
+  const unfit = apply([{ op: "add", ability: "web-search", prompt: "look it up", after: "n3" }]);
+  assert.deepEqual([unfit.ids, unfit.edges], [["n1", "n2", "n3", "n4"], ["n1>n2", "n2>n3"]]);
+  // Removing the step between two that do not fit each other joins nothing.
+  const gap = apply([{ op: "remove", id: "n2" }], {
+    nodes: [n("n1", "create-document", "write"), n("n2", "prompt", "shorten"), n("n3", "web-search", "check it")],
+    edges: [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }],
+  });
+  assert.deepEqual([gap.ids, gap.edges], [["n1", "n3"], []]);
+
+  // Two steps both asked for after the same step come out in the order
+  // they were asked for, as a chain. Placed one by one behind that step
+  // they came out reversed.
+  const two = apply([
+    { op: "add", ability: "prompt", prompt: "translate it", after: "n3" },
+    { op: "add", ability: "prompt", prompt: "shorten it", after: "n3" },
+  ]);
+  assert.deepEqual(two.nodes.slice(3).map((x) => x.prompt), ["translate it", "shorten it"]);
+  assert.deepEqual(two.edges, ["n1>n2", "n2>n3", "n3>n4", "n4>n5"]);
+  // The same thing said by naming the step added a line above.
+  const named = apply([
+    { op: "add", ability: "prompt", prompt: "translate it", after: "n3" },
+    { op: "add", ability: "prompt", prompt: "shorten it", after: "n4" },
+  ]);
+  assert.deepEqual([named.ids, named.edges], [["n1", "n2", "n3", "n4", "n5"], ["n1>n2", "n2>n3", "n3>n4", "n4>n5"]]);
+  // A place that names no step, here or added above, is not guessed at.
+  const lost = pipelines.applyChanges(chain, [{ op: "add", ability: "prompt", prompt: "x", after: "n9" }]);
+  assert.ok(!lost.ok && /next to "n9", which is not a step here/.test(lost.reason));
+
+  // Several at once, in order; an edit to a step removed a moment ago is nothing.
+  const many = apply([
+    { op: "remove", id: "n2" },
+    { op: "edit", id: "n2", prompt: "gone" },
+    { op: "edit", id: "n1", prompt: "find chili" },
+    { op: "add", ability: "prompt", prompt: "three points" },
+  ]);
+  assert.deepEqual([many.ids, many.edges], [["n1", "n3", "n4"], ["n1>n3", "n3>n4"]]);
+  // A new id never collides with one that is there.
+  const taken = apply([{ op: "add", ability: "prompt", prompt: "x" }], { nodes: [n("n1", "prompt", "a"), n("n3", "prompt", "b")], edges: [] });
+  assert.deepEqual(taken.ids.length, new Set(taken.ids).size);
+  // The caller's automation is never written to.
+  assert.deepEqual(chain.nodes.map((x) => x.id), ["n1", "n2", "n3"]);
+  assert.equal(chain.edges.length, 2);
+});
+
 test("executor: a two-node chain hands node 1's document to node 2, with the right specialists", async () => {
   const { buildRegistry } = await import("./tools/index.js");
   const { writeFileSync } = await import("node:fs");

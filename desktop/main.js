@@ -1519,6 +1519,7 @@ const AI_PROVIDERS = [
   { id: "chatgpt", name: "ChatGPT", appName: "ChatGPT", web: "https://chatgpt.com/" },
   { id: "codex", name: "Codex", appName: null, web: "https://chatgpt.com/codex" },
   { id: "gemini", name: "Gemini", appName: null, web: "https://gemini.google.com/app" },
+  { id: "copilot", name: "Copilot", appName: null, web: "https://github.com/copilot" },
 ];
 
 const aiAppInstalled = (p) =>

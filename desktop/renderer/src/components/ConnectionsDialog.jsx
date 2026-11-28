@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2, Plug, Plus, Trash2 } from "lucide-react";
 import {
   Dialog,
@@ -15,6 +15,7 @@ import {
   setMcpServerDisabled,
 } from "@/lib/mcp";
 import { AccountsPanel } from "@/components/AccountsPanel";
+import { CloudModelsPanel } from "@/components/CloudModelsPanel";
 
 /**
  * MCP connections: the same ~/.enio/mcp.json the CLI edits, with the reload
@@ -41,13 +42,22 @@ export function ConnectionsDialog({ open, onOpenChange, onChanged, initialView =
     listMcpServers().then(setServers).catch(() => setServers([]));
   }, []);
 
+  // "cloud" is the list, opened at its Cloud models section: the hand-off
+  // button sends people here to save a key, and the section is below the
+  // accounts.
+  const cloudRef = useRef(null);
   useEffect(() => {
     if (open) {
       refresh();
       setError("");
       setAdding(false);
-      setView(initialView);
+      setView(initialView === "cloud" ? "list" : initialView);
+      if (initialView === "cloud") {
+        const timer = setTimeout(() => cloudRef.current?.scrollIntoView({ block: "start" }), 150);
+        return () => clearTimeout(timer);
+      }
     }
+    return undefined;
   }, [open, refresh, initialView]);
 
   /** Runs a mutation that returns the new list; connection changes also
@@ -107,8 +117,9 @@ export function ConnectionsDialog({ open, onOpenChange, onChanged, initialView =
             <>
               <DialogTitle>Connections</DialogTitle>
               <DialogDescription>
-                Your accounts and MCP servers — what you let Enio reach beyond this machine. Changes
-                take effect immediately, with no restart. Enio's own account lives under Settings.
+                Your accounts, cloud models and MCP servers — what you let Enio reach beyond this
+                machine. Changes take effect immediately, with no restart. Enio's own account lives
+                under Settings.
               </DialogDescription>
             </>
           )}
@@ -137,6 +148,13 @@ export function ConnectionsDialog({ open, onOpenChange, onChanged, initialView =
               onView={(v) => setView(v === "add" ? "add-account" : "list")}
               onError={setError}
             />
+          </section>
+
+          <section className="space-y-2" ref={cloudRef}>
+            <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              Cloud models
+            </h3>
+            <CloudModelsPanel onError={setError} />
           </section>
 
           <section className="space-y-2">

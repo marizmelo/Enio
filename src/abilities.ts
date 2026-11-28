@@ -40,6 +40,22 @@ export type PortType = (typeof PORT_TYPES)[number];
 
 export type Availability = "available" | "setup" | "future";
 
+/**
+ * What an ability is for, as a person would sort it. The editor's list of
+ * steps is grouped by these: flat, it was nineteen rows in the order they
+ * happened to be written, and the one wanted was found by reading them all.
+ * Closed and ordered, so the window draws the groups without knowing them.
+ */
+export const ABILITY_CATEGORIES = [
+  { id: "think", title: "Think" },
+  { id: "find", title: "Find" },
+  { id: "make", title: "Make" },
+  { id: "mail", title: "Mail and calendar" },
+  { id: "computer", title: "This computer" },
+  { id: "remember", title: "Remember" },
+] as const;
+export type AbilityCategory = (typeof ABILITY_CATEGORIES)[number]["id"];
+
 export interface AbilitySetup {
   summary: string;
   steps: string[];
@@ -51,6 +67,7 @@ export interface Ability {
   /** Closed-list id; what the pipeline composer's enum is built from. */
   id: string;
   title: string;
+  category: AbilityCategory;
   description: string;
   /** A lucide icon name; the client maps names to components statically. */
   icon: string;
@@ -87,6 +104,7 @@ export const ABILITIES: Ability[] = [
     // tool-bearing steps.
     id: "prompt",
     title: "Prompt",
+    category: "think",
     description: "A plain instruction — shape, summarize or decide from what the previous steps produced.",
     icon: "pencil-line",
     specialist: "generalist",
@@ -98,6 +116,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "chat",
     title: "Chat",
+    category: "think",
     description: "Talk it through — questions, reasoning, writing.",
     icon: "message-circle",
     specialist: "generalist",
@@ -113,6 +132,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "web-search",
     title: "Web search",
+    category: "find",
     description: "Search the web and read pages for current answers.",
     icon: "globe",
     specialist: "researcher",
@@ -139,6 +159,7 @@ export const ABILITIES: Ability[] = [
     // stays: saved pipelines reference abilities by id, and renaming one
     // would break every graph that used it.
     title: "Code",
+    category: "make",
     description: "Read, write, run and test code in your project folders.",
     icon: "code",
     specialist: "coder",
@@ -159,6 +180,7 @@ export const ABILITIES: Ability[] = [
     // people read, and the capability is about the computer, not the brand.
     id: "control-mac",
     title: "Control my computer",
+    category: "computer",
     description: "Propose app automations you approve before anything runs.",
     icon: "app-window",
     specialist: "operator",
@@ -191,6 +213,7 @@ export const ABILITIES: Ability[] = [
     // are saved") from a tool that searches project folders, so the tile
     // failed exactly the people its name attracted.
     title: "Search my project",
+    category: "find",
     description: "Look inside the files in your project folders — by exact text or file name.",
     icon: "file-search",
     specialist: "coder",
@@ -213,6 +236,7 @@ export const ABILITIES: Ability[] = [
     // only. Named for the matching rule rather than the place, because
     // "on my computer" was true of every other tile here too.
     title: "Find a file by name",
+    category: "find",
     description: "Locate any file or folder on this Mac with Spotlight. Paths only — nothing is read.",
     icon: "file-search",
     specialist: "librarian",
@@ -229,6 +253,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "library",
     title: "My library",
+    category: "find",
     // The third "find": saved documents, matched by MEANING rather than by
     // text or name. Left titled for the place because that is what
     // distinguishes it -- the library is a collection you put things into.
@@ -249,6 +274,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "create-document",
     title: "Create document",
+    category: "make",
     description: "Write a document and save it as a markdown file.",
     icon: "file-pen",
     specialist: "coder",
@@ -270,6 +296,7 @@ export const ABILITIES: Ability[] = [
     // -- and that direction is the fact that matters.
     id: "ask-bigger-model",
     title: "Ask a cloud AI",
+    category: "think",
     description:
       "Package a complete prompt for Claude, ChatGPT, Codex or Gemini. Nothing leaves until you paste it.",
     // The honest half of running a small model: the long tail it cannot do
@@ -297,6 +324,7 @@ export const ABILITIES: Ability[] = [
     // read-email: saved pipelines reference ability ids.
     id: "read-email",
     title: "Email",
+    category: "mail",
     description: "Read, search and send mail.",
     icon: "inbox",
     specialist: "mail",
@@ -322,6 +350,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "calendar",
     title: "Calendar",
+    category: "mail",
     description: "What's coming up, new events with Meet links, todos, contacts.",
     icon: "calendar",
     specialist: "planner",
@@ -350,6 +379,7 @@ export const ABILITIES: Ability[] = [
     // pick abilities by id, and a graph that sends mail still needs this one.
     launcherHidden: true,
     title: "Send email",
+    category: "mail",
     description: "Write an email for you to send.",
     icon: "send",
     specialist: "mail",
@@ -374,6 +404,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "screenshot",
     title: "Screenshot",
+    category: "computer",
     description: "Capture the screen and read what's on it.",
     icon: "camera",
     specialist: "operator",
@@ -399,6 +430,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "remember",
     title: "Remember",
+    category: "remember",
     description: "Pin a fact so every future conversation knows it.",
     icon: "brain",
     specialist: "librarian",
@@ -415,6 +447,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "automate-house",
     title: "Automate my house",
+    category: "computer",
     description: "Lights, scenes and sensors through Home Assistant.",
     icon: "house",
     specialist: "operator",
@@ -439,6 +472,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "shopping",
     title: "Shopping",
+    category: "find",
     description: "Research products and prices; act on sites you've logged into.",
     icon: "shopping-cart",
     specialist: "researcher",
@@ -464,6 +498,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "create-image",
     title: "Create image",
+    category: "make",
     description: "Generate images locally. Not built yet.",
     icon: "image",
     specialist: "generalist",
@@ -480,6 +515,7 @@ export const ABILITIES: Ability[] = [
   {
     id: "create-video",
     title: "Create video",
+    category: "make",
     description: "Generate video. Not built yet.",
     icon: "clapperboard",
     specialist: "generalist",

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { CLOUD_KEY_ENVS } from "../cloud.js";
 import { config } from "../config.js";
 import { shellFor } from "../platform.js";
 import { baseAllowedCommands, checkCommandAgainst, invokedExecutables } from "./allowlist.js";
@@ -35,7 +36,36 @@ const bypass = () => process.env.ENIO_ALLOW_ANY_COMMAND === "1";
 
 export { invokedExecutables };
 
+/**
+ * A command that names one of the two files that hold a credential: the
+ * cloud models' keys and the token for Enio's own endpoint.
+ *
+ * This is a guard against the obvious line, not a wall. The shell runs as
+ * the person, with python and node on its list, and a file they can read
+ * it can read. What it stops is the one-line version a page could talk
+ * the model into, `cat ~/.enio/cloud.json`, landing a key in the model's
+ * context, the transcript and the trace.
+ */
+function namesACredential(command: string): boolean {
+  const dir = config.dataDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\bcloud\\.json\\b|(?:${dir}|\\.enio)/token\\b`).test(command);
+}
+
+/** The environment a command runs in: the person's, without the keys a
+ *  cloud model is asked with. A command has no use for them that the
+ *  person asked for, and one that echoes its environment would hand them
+ *  to the model. */
+function commandEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_PAGER: "cat", PAGER: "cat" };
+  for (const name of CLOUD_KEY_ENVS) delete env[name];
+  return env;
+}
+
 export function checkCommand(command: string): { ok: true } | { ok: false; reason: string } {
+  // Whatever the allowlist says, and with it switched off too.
+  if (namesACredential(command)) {
+    return { ok: false, reason: "That file holds a credential (a cloud model's key, or Enio's own token). It is not read from here." };
+  }
   if (bypass()) return { ok: true };
   return checkCommandAgainst(command, allowedCommands());
 }
@@ -234,7 +264,7 @@ export const shellTools: BuiltinTool[] = [
         const shell = shellFor(command);
         const child = spawn(shell.file, shell.args, {
           cwd: where.cwd,
-          env: { ...process.env, GIT_PAGER: "cat", PAGER: "cat" },
+          env: commandEnv(),
         });
 
         let out = "";
@@ -293,7 +323,7 @@ async function startBackground(command: string, cwd: string): Promise<string> {
   const shell = shellFor(command);
   const child = spawn(shell.file, shell.args, {
     cwd,
-    env: { ...process.env, GIT_PAGER: "cat", PAGER: "cat" },
+    env: commandEnv(),
   });
 
   const record = { command, output: "", startedAt: Date.now(), cwd, sessionId: shellSession };

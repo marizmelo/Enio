@@ -14,6 +14,9 @@ process.env.ENIO_WORKSPACE = join(scratch, "workspace");
 process.env.ENIO_MCP_CONFIG = join(scratch, "no-such-mcp.json");
 mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 mkdirSync(process.env.ENIO_WORKSPACE, { recursive: true });
+// A key exported for the developer's own tools would be a provider "with a
+// key" here, and the tests below start from none.
+for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY"]) delete process.env[name];
 
 const handoffs = await import("./handoffs.js");
 
@@ -127,6 +130,87 @@ describe("handoff runs", () => {
     const done = await settled(second.id);
     assert.equal(done.answerFile, "answer-twice-claude-2.md");
     assert.ok(existsSync(join(workspace(), "answer-twice-claude.md")));
+  });
+});
+
+describe("a hand-off run through a saved API key", () => {
+  const cloud = () => import("./cloud.js");
+
+  test("is refused until a key is saved, and listed once it is", async () => {
+    const file = writeHandoff("handoff-api-none.md");
+    assert.throws(() => handoffs.startHandoffRun(file, "anthropic", { ask: async () => ({ ok: true, output: "x" }) }), /No API key is saved for anthropic/);
+    assert.deepEqual(handoffs.availableAgents().filter((a) => a.kind === "api"), []);
+    (await cloud()).setCloudKey("anthropic", "sk-ant-test-handoff-1");
+    const api = handoffs.availableAgents().filter((a) => a.kind === "api");
+    assert.deepEqual(api.map((a) => [a.id, a.name, a.available]), [["anthropic", "Claude API", true]]);
+    assert.ok(api[0]!.model, "it says which model would answer");
+    // The CLIs are still there, as they were.
+    assert.deepEqual(handoffs.availableAgents().filter((a) => a.kind === "cli").map((a) => a.id), ["claude", "codex", "gemini", "copilot"]);
+    // The Gemini CLI and the Gemini API are two things: with one id for
+    // both, the CLI's runs went to the API.
+    const { isApiProvider } = await cloud();
+    for (const cli of ["claude", "codex", "gemini", "copilot"]) assert.equal(isApiProvider(cli), false, cli);
+  });
+
+  test("the reviewed file is what is sent, and the answer comes back as a file beside it", async () => {
+    const file = writeHandoff("handoff-api-memo.md", "# Handoff: Memo\n\nWrite the memo.");
+    const sent: string[] = [];
+    const run = handoffs.startHandoffRun(file, "anthropic", {
+      ask: async (provider, text) => {
+        sent.push(`${provider}: ${text}`);
+        return { ok: true, output: "The memo." };
+      },
+    });
+    assert.equal(run.status, "running");
+    const done = await settled(run.id);
+    assert.equal(done.status, "done");
+    assert.equal(done.answerFile, "answer-api-memo-anthropic.md");
+    assert.equal(readFileSync(join(workspace(), done.answerFile!), "utf8"), "The memo.\n");
+    assert.deepEqual(sent, ["anthropic: # Handoff: Memo\n\nWrite the memo."]);
+    assert.equal(handoffs.handoffAnswer(run.id)?.text, "The memo.\n");
+  });
+
+  test("a provider's refusal is the run's failure, in the provider's words", async () => {
+    const file = writeHandoff("handoff-api-fail.md");
+    const run = handoffs.startHandoffRun(file, "anthropic", { ask: async () => ({ ok: false, error: "Anthropic API did not accept the key." }) });
+    const done = await settled(run.id);
+    assert.equal(done.status, "failed");
+    assert.equal(done.error, "Anthropic API did not accept the key.");
+    assert.ok(!existsSync(join(workspace(), "answer-api-fail-anthropic.md")));
+  });
+
+  test("a run that is stopped stays stopped when the answer arrives late", async () => {
+    const file = writeHandoff("handoff-api-cancel.md");
+    let release: (v: { ok: true; output: string }) => void = () => {};
+    let aborted = false;
+    const run = handoffs.startHandoffRun(file, "anthropic", {
+      ask: (_p, _t, signal) =>
+        new Promise((resolve) => {
+          signal?.addEventListener("abort", () => (aborted = true));
+          release = resolve;
+        }),
+    });
+    assert.equal(handoffs.cancelHandoffRun(run.id), true);
+    assert.equal(aborted, true, "the request itself is stopped, not only forgotten");
+    release({ ok: true, output: "too late" });
+    await new Promise((r) => setTimeout(r, 20));
+    const after = handoffs.handoffRun(run.id)!;
+    assert.equal(after.status, "failed");
+    assert.equal(after.error, "cancelled");
+    assert.ok(!existsSync(join(workspace(), "answer-api-cancel-anthropic.md")));
+    assert.equal(handoffs.cancelHandoffRun(run.id), false, "nothing left to stop");
+  });
+
+  test("the same file is not sent twice at once, and an empty one is not sent at all", async () => {
+    const file = writeHandoff("handoff-api-twice.md");
+    let release: (v: { ok: true; output: string }) => void = () => {};
+    const first = handoffs.startHandoffRun(file, "anthropic", { ask: () => new Promise((resolve) => (release = resolve)) });
+    assert.throws(() => handoffs.startHandoffRun(file, "anthropic", { ask: async () => ({ ok: true, output: "x" }) }), /already running/);
+    release({ ok: true, output: "one" });
+    await settled(first.id);
+    writeFileSync(join(workspace(), "handoff-api-empty.md"), "");
+    assert.throws(() => handoffs.startHandoffRun("handoff-api-empty.md", "anthropic", { ask: async () => ({ ok: true, output: "x" }) }), /empty or over 1MB/);
+    (await cloud()).setCloudKey("anthropic", "");
   });
 });
 

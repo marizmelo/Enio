@@ -65,12 +65,16 @@ Google Chrome. Quitting the app undoes it, which is the whole test the
 `ENIO_DESKTOP` gate applies.
 
 **An app you did not ask for is not opened.** When Enio decides on its own
-that something needs an app — you asked what is on a web page, and it reaches
-for the browser — it does not open it. If the app is already open it carries
-on; if not, you get a one-step plan, "Open Google Chrome", with **Run** and
-**Discard** on the card. Run it, say "go on", and Enio plans the rest. This
-one plan runs without desktop control switched on, because it does exactly
-what "open Chrome" would have done had you typed it.
+that something needs an app — you asked for a note, and Notes is closed — it
+does not open it. If the app is already open it carries on. If not, opening
+it becomes the first step of the plan for the whole job, so there is one plan
+to read and one approval: "1. Open Notes, 2. New note, 3. Type the list".
+When Enio does not come back with that whole plan, you get the opening alone
+as a one-step plan, "Open Notes", with **Run** and **Discard** on the card;
+run it, say "go on", and Enio plans the rest. With desktop control switched
+off there are no plans to write, so that one-step plan is what you get — and
+it is the one plan that runs without desktop control, because it does exactly
+what "open Notes" would have done had you typed it.
 
 **Reading from apps** goes through `mac_recipe`, which runs tested scripts
 selected by name rather than written on the spot:
@@ -157,12 +161,51 @@ nothing has run; the card under it is where you decide. There are four things
 to do with a plan:
 
 - **Run it** — from the sheet, after reading what each step runs.
-- **Change it** — edit a step's text, or describe a change and have the steps
-  rewritten.
+- **Change it** — **Edit** opens the plan in the Automations editor (below).
 - **Discard it.**
 - **Try again** — set this plan aside and have Enio write a new one for the
   same request. Your request is asked again in the conversation, and Enio is
   told which plan you turned down so the new one is not the same plan twice.
+
+### Changing a plan
+
+**Edit** on the card opens the plan in the same editor automations use, with
+its steps laid out top to bottom in the order they run. There you can:
+
+- **Change a step by hand** — click it to read and edit the exact text it
+  runs, choose its interpreter (AppleScript, shell, Python), **test that one
+  step alone**, move it earlier or later, remove it, or add a step.
+- **Add a step from the list** — the left column lists every kind of step,
+  grouped (Think, Find, Make, Mail and calendar, This computer, Remember).
+  A plan is made of scripts, so the ones you can add are under **This
+  computer**: AppleScript, Shell command, Python. The agent steps are listed
+  too, marked **agent**; picking one says why it cannot join a plan.
+- **Describe a change** — "do the second step in Python", "add a step that
+  closes the window" — and press **See the change**. Nothing changes yet: the
+  steps are shown side by side, each marked **kept**, **changed**, **added**
+  or **removed**, with a changed step as it is now above what it would become.
+  **Approve changes** puts it on the canvas and runs nothing; **Discard**
+  leaves it; **Revert last change** takes an approved change back.
+
+**Use in chat** hands the steps back to the plan's card, which then says
+"changed". The plan is still run from its card: the sheet shows every step's
+final text before you press Run, and what you see there is what runs. Closing
+the editor any other way leaves the plan as it was, and asks first if you had
+changed it. The plan is never run from the editor, but **Test this step** does
+run that one step, there and then.
+
+While a change is being worked out, and while its before and after are on
+screen, the rest of the editor is covered: nothing can be edited underneath a
+change you have not decided on.
+
+A request for a note is asked about first: Enio has notes of its own, and
+"write a note…" does not say whether it means those or the Notes app
+([Notes](notes.md)). A plan in the Notes app follows only when you say the app.
+
+A plan and an automation share this editor, not an engine. An automation is a
+graph of agent steps that Enio's agents carry out; a plan is a list of scripts
+that run on your Mac in order, through the approval described here. A plan
+cannot be scheduled or mixed with agent steps yet.
 
 In the terminal there is no card: `/run` prints every step with the exact
 text it would run, `/run ID` (the id it printed) runs it, and `/discard`
@@ -195,8 +238,8 @@ call improves both what runs and what gets written.
 - **read** the exact script that will run — never a description of it
 - **edit** it, and what you edited is what runs
 - **test that one step alone**, without approving the rest
-- **describe a change** — "do this in Python" — and have the steps rewritten,
-  with one-click undo
+- **change it in the editor** — move, add or remove steps, or describe a
+  change and see what it would do before taking it (below)
 
 Steps run in order and stop at the first failure, so a half-finished plan is
 visible as a half-finished plan rather than an error with no account of what

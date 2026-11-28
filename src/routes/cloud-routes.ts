@@ -1,10 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
 import {
+  checkCloudKey,
   cloudTarget,
   cloudTargets,
   sendToCloud,
+  setCloudEnv,
   setCloudKey,
+  setCloudModel,
   setCloudTarget,
 } from "../cloud.js";
 
@@ -55,6 +58,38 @@ export async function handle(
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }
+    return true;
+  }
+
+  // Whether a key exported in the environment may be used. Off until the
+  // person says so: an exported key is theirs, for their other tools.
+  if (req.method === "POST" && url.pathname === "/cloud/env") {
+    const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string; use?: boolean };
+    try {
+      setCloudEnv(String(body.provider ?? ""), body.use === true);
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget() });
+    } catch (err) {
+      sendJson(res, 400, { error: { message: (err as Error).message } });
+    }
+    return true;
+  }
+
+  if (req.method === "POST" && url.pathname === "/cloud/model") {
+    const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string; model?: string };
+    try {
+      setCloudModel(String(body.provider ?? ""), String(body.model ?? ""));
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget() });
+    } catch (err) {
+      sendJson(res, 400, { error: { message: (err as Error).message } });
+    }
+    return true;
+  }
+
+  // Does the key work, and what can it use. The answer is a list of model
+  // ids or a sentence about why not; the key is in neither.
+  if (req.method === "POST" && url.pathname === "/cloud/check") {
+    const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string };
+    sendJson(res, 200, await checkCloudKey(String(body.provider ?? "")));
     return true;
   }
 

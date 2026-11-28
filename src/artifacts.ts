@@ -45,9 +45,9 @@ export function writtenPath(output: string): string | null {
 
 export function extractArtifacts(tool: string, output: string): Artifact[] {
   const artifacts: Artifact[] = [];
-  if (tool === "write_file" || tool === "handoff_saved" || tool === "edit_file") {
-    // handoff_saved is the harness recording its own save in the tool's
-    // dialect (see runTurn); one grammar, two writers.
+  if (tool === "write_file" || tool === "handoff_saved" || tool === "note_saved" || tool === "edit_file") {
+    // handoff_saved and note_saved are the harness recording its own save
+    // in the tool's dialect (see runTurn); one grammar, more than one writer.
     const path = writtenPath(output);
     if (path) artifacts.push({ type: "document", path });
   } else if (tool === "take_screenshot") {
