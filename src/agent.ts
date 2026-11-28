@@ -641,6 +641,66 @@ export function claimsUnperformedAction(text: string): boolean {
 }
 
 /**
+ * An operator reply that says what it will do to the machine and proposes
+ * nothing.
+ *
+ * Watched happen, the same words five times in five: asked "set a
+ * reminder to call Tom at 5pm", the operator answered "I will set a
+ * reminder to call Tom at 5 PM… I will check your current reminders to
+ * avoid duplication. First, I will check what reminders you currently
+ * have." and called no tool. Nothing was claimed as done, so the
+ * fabrication check above had nothing to catch ("I will now" is its only
+ * future form), and the announced-lookup check is the reading agents'.
+ * The person was left with a description and no card.
+ *
+ * For this agent a promise is only ever kept by a call: it holds no way to
+ * act except to propose a plan or read with a recipe. So first person,
+ * future, and a verb for something done to the machine is a reply that
+ * stopped one step short. A promise inside a condition is not one ("run it
+ * and I will carry on", "once you approve I will…"): that is the reply
+ * saying what happens after the person acts.
+ */
+export function promisesActionWithoutActing(text: string): boolean {
+  const verbs =
+    "set|create|add|open|check|type|click|press|write|make|schedule|start|play|launch|close|delete|remove|move|rename|save|turn|put|take|look|read|search|find|propose|run|do|go|proceed|begin|use|select|choose|enter|fill|send|draft|compose|update|change|edit|copy|paste";
+  const promise = new RegExp(`\\bI(?:'ll|’ll| will| am going to|'m going to|’m going to| am about to| need to| have to|'ll need to| will need to)\\s+(?:now\\s+|first\\s+|then\\s+|also\\s+|just\\s+)?(?:${verbs})\\b`, "gi");
+  // The sentence the promise sits in, up to the promise. A condition
+  // before it ("once you run it, …", "if you want, …", "say go on and …")
+  // makes it what happens after the person acts.
+  const CONDITIONAL =
+    /\b(?:when|whenever|if|once|unless|until|after|before|whether|could|would|might|say|run it|approve|press|tell me|let me know)\b[^.?!]{0,100}$/i;
+  for (const match of text.matchAll(promise)) {
+    const before = text.slice(Math.max(0, match.index - 120), match.index);
+    if (!CONDITIONAL.test(before)) return true;
+  }
+  return false;
+}
+
+/**
+ * A message that asks for something to be done, by how it opens: an
+ * imperative from a closed list, with or without a polite lead ("can you
+ * add…", "please set…"), or "remind me…".
+ *
+ * It is what makes "the operator called nothing" a failure rather than an
+ * answer. The promise check above reads the reply, and the reply has too
+ * many shapes: after "set a reminder…" was fixed, "remind me to buy milk
+ * tomorrow morning" ended on "check your reminders for existing ones about
+ * milk, then add a new reminder" (a plan described in the imperative), "add
+ * milk to my reminders list" on the single word "ccoli", and a note
+ * request on a tool call written out as a sentence. None of them promises
+ * anything in the first person. What they share is on the other side: the
+ * person asked for a thing to be done, and no tool was called.
+ *
+ * "Can you control Spotify?" and "what can you do on this Mac?" open with
+ * no such verb, and are answered.
+ */
+export function asksToAct(text: string): boolean {
+  return /^\s*(?:(?:hey|ok|okay|hi)[,\s]+)?(?:enio[,:\s]+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:set|add|create|make|write|open|play|pause|stop|start|turn|switch|enable|disable|remind|put|close|quit|delete|remove|move|rename|schedule|type|click|press|launch|run|mute|unmute|change|update|save|copy|paste|take|send|show|check|read|list|find|search)\b/i.test(
+    text,
+  );
+}
+
+/**
  * A reply that ends by announcing a lookup it never finished: "Searching…",
  * "Let me retrieve the latest messages." as the last thing said, with no
  * result after it. Watched happen: a tool call was refused, and instead of
@@ -3000,6 +3060,19 @@ async function runTurnInner(
   // A reading agent that announced a lookup as its last words and stopped.
   const announcedLookup =
     (specialistName === "mail" || specialistName === "researcher") && trailingAnnouncement(reply);
+  // The operator saying what it will do and proposing nothing
+  // (promisesActionWithoutActing). Whatever else ran: a recipe read and then
+  // "I will now add the reminder" leaves the person exactly as far along.
+  // Not when a plan was proposed this turn, which ends the turn on the
+  // harness's own words anyway.
+  const noPlanProposed = !steps.some((st) => st.kind === "tool" && st.name === "propose_plan" && !st.error);
+  const promisedOnly = specialistName === "operator" && noPlanProposed && promisesActionWithoutActing(reply);
+  // The same failure with nothing to read it off in the reply (asksToAct):
+  // asked to do something, the operator called no tool at all. A question
+  // back is not that: "which list should it go in?" is the reply working.
+  const didNothing =
+    specialistName === "operator" && !toolRanThisTurn && asksToAct(userInput) && !/\?\s*$/.test(reply.trim());
+  const promisedAction = promisedOnly || didNothing;
   // The mail agent denying knowledge of the account it is connected to.
   const mailAccount = specialistName === "mail" ? scriptMailAccount("read") : null;
   const deniesMailAccount = Boolean(mailAccount) && deniesMailAccess(reply);
@@ -3037,11 +3110,11 @@ async function runTurnInner(
     askedOwnerThisTurn() !== "agent";
   const stale =
     disclaimed || answeredFromMemory || codeInReply || promisedWrite || composedUnasked ||
-    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniesCalendar || misownedAccount || announcedLookup || unreadAsked;
+    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniesCalendar || misownedAccount || announcedLookup || unreadAsked || promisedAction;
   if (
     !harnessFinal &&
     reply.trim() &&
-    (!toolRanThisTurn || codeInReply || promisedWrite || composedUnasked || inventedNames.length > 0 || deniesMailAccount || misownedAccount || announcedLookup || unreadAsked || wroteOutAfterReading) &&
+    (!toolRanThisTurn || codeInReply || promisedWrite || composedUnasked || inventedNames.length > 0 || deniesMailAccount || misownedAccount || announcedLookup || unreadAsked || wroteOutAfterReading || promisedAction) &&
     (claimsUnperformedAction(reply) || stale)
   ) {
     // Withdraw, don't append. The first version streamed the correction
@@ -3068,7 +3141,7 @@ async function runTurnInner(
     const rewriteFromSources =
       inventedNames.length > 0 &&
       !disclaimed && !answeredFromMemory && !codeInReply && !composedUnasked &&
-      !deniesMailAccount && !deniesCalendar && !misownedAccount && !announcedLookup && !quotedUnreadMail && !unreadAsked;
+      !deniesMailAccount && !deniesCalendar && !misownedAccount && !announcedLookup && !quotedUnreadMail && !unreadAsked && !promisedAction;
     const reason = disclaimed
       ? "That reply said it could not look things up — but it holds the tools to. Correcting."
       : answeredFromMemory
@@ -3099,6 +3172,10 @@ async function runTurnInner(
                         ? "That reply called Enio's own account yours. Correcting."
                       : announcedLookup
                         ? "That reply announced a search and stopped. Finishing it."
+                      : promisedAction
+                        ? promisedOnly
+                          ? "That reply said what it would do and proposed nothing. Proposing it."
+                          : "That reply proposed nothing for what was asked. Proposing it."
                         : "That reply described actions that never ran — nothing was called. Correcting.";
     // Held text was never shown, so there is nothing to restart: the buffer
     // is dropped and the reason becomes a notice -- still told, because it
@@ -3119,6 +3196,9 @@ async function runTurnInner(
     // the transcript and the following question imitated it.
     const withdrawn = reply;
     const withdrawnAt = history.length - 1;
+    // What had run before the correction was sent. A retry is judged on
+    // what it did, not on a reading that came before the reply it replaces.
+    const stepsBeforeCorrection = steps.length;
     retractLastAssistantMessage(sessionId, withdrawn);
     if (rewriteFromSources && history[withdrawnAt]?.content === withdrawn) history.pop();
     history.push({
@@ -3182,6 +3262,16 @@ async function runTurnInner(
                 "(Wrong owner: that result came from your own account — you are Enio — not the user's. " +
                 'Say "my own calendar" or "my own account", give the result, and add that nothing of the ' +
                 "user's is connected. Call nothing.)"
+            : promisedAction
+              ? // The call, and which one. "Check first" is what it said it
+                // would do instead of proposing, so that door is closed in
+                // words: a plan is only a proposal, and the person reads
+                // it before anything runs.
+                "(You called nothing for that, so nothing is proposed and nothing has run. " +
+                "Call propose_plan now with the steps that do what I asked: it only proposes, and I read it before it runs. " +
+                "Do not check or confirm anything first, and do not describe the steps in your reply. " +
+                "If I asked you to read something rather than change it, call mac_recipe instead. " +
+                "Only if no steps on this Mac could do it, say that in one sentence.)"
             : announcedLookup
               ? // Do it or report it: the one thing a trailing "Searching…" is not.
                 "(You announced a lookup and stopped. Call the tool now — without an account parameter unless the user named one — " +
@@ -3421,6 +3511,24 @@ async function runTurnInner(
             // the retry is still asserting instead. "Did a tool run" would
             // always floor here -- there is no tool that could.
             assertsFreshFact(reply) && !admitsCannotCheck(reply)
+        : promisedAction
+          ? // Sent back to propose. A plan that was proposed ended the turn
+            // (harnessFinal), so here none was. What is left standing is
+            // good only if it is a reading that worked, a question back,
+            // or one plain sentence that it cannot be done; anything else
+            // is the promise again, the steps written out, or a plan the
+            // tool refused followed by its JSON in the reply.
+            // (Seen: a reading before the promise, then the retry's
+            // "propose_plan summary=… steps=[…]" written out as its reply,
+            // which stood because "a tool ran".)
+            (/^\s*(?:[{[]|(?:propose_plan|mac_recipe|open_app|read_skill|take_screenshot)\b)/.test(reply) ||
+              !steps
+                .slice(stepsBeforeCorrection)
+                .some(
+                  (st) => ranTool(st) && !st.error && st.name !== "propose_plan" && !/^(?:Refused:|Error:|No (?:tool|recipe) named\b|Not opened\.)/.test(st.output ?? ""),
+                )) &&
+            !/\?\s*$/.test(reply.trim()) &&
+            !(reply.trim().length <= 220 && !/\n/.test(reply.trim()) && /\b(?:cannot|can't|can’t|not able|unable|no way to)\b/i.test(reply))
         : announcedLookup
           ? // Its correction offers two ways out: make the call, or report
             // what a tool already answered or refused. A call the harness
@@ -3469,6 +3577,12 @@ async function runTurnInner(
               "Ask again and I will read it with read_calendar."
           : quotedUnreadMail && writingAsked
             ? "I wrote that message into my reply instead of putting it in front of you to send. Ask again and I will."
+          : promisedAction
+            ? // Its own floor. The one below it said "I answered that
+              // without looking anything up" to someone who had asked for
+              // a reminder to be set.
+              "I did not manage to write the steps for that, so nothing is proposed and nothing has run. " +
+              "Ask again, or tell me the app and the steps and I will propose exactly those."
           : stale
             ? heldLiveTools.length > 0
               ? // A web reader when one is held: the list is in registry
