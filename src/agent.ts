@@ -12,8 +12,9 @@ import { safePath } from "./tools/fs.js";
 import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
 import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
-import { matchSavedRecipe, planSteps, plansSetAside } from "./plans.js";
-import { desktopEnabled, NOT_OPENED, offerSavedRecipe } from "./tools/desktop.js";
+import { matchSavedRecipe, planSteps, plansSetAside, proposePlan } from "./plans.js";
+import { reminderRequest, reminderScript, reminderSummary } from "./reminders.js";
+import { desktopEnabled, NOT_OPENED, offerSavedRecipe, planReply } from "./tools/desktop.js";
 import { anyBrowser, isBrowser } from "./browsers.js";
 import { NEVER_RAN, neverRan } from "./tool-detail.js";
 import { toolMakes, toolReads, toolsWhere } from "./tool-traits.js";
@@ -1923,6 +1924,62 @@ async function runTurnInner(
   }
   if (noteHome === "enio" || (noteHome === "unstated" && !appCanAct)) {
     return writeEnioNote(userInput, history, sessionId, handlers);
+  }
+
+  // "Set a reminder to call Tom at 5pm" (reminders.ts). What to be reminded
+  // of and when are read off the words by grammar, and the plan is one
+  // step compiled from them: Reminders is told directly, with no window to
+  // click through. The operator's own plan for this was a guess at that
+  // window (a Save button it does not have, the time typed into the
+  // title), and before that a promise with no plan at all. Proposed, like
+  // any plan: the card shows the date that was read and the script that
+  // will run, and nothing runs until the person approves it. A request the
+  // grammar does not read, or a time it is not sure of, goes to the
+  // operator as it did. Not after "Try again" on this very plan: that asks
+  // for another way, which is the model's to write.
+  if (
+    appCanAct &&
+    !overrides.assembled &&
+    !overrides.unattended &&
+    (!overrides.specialist || overrides.specialist === "operator") &&
+    !(overrides.skills?.length) &&
+    !(overrides.files?.length) &&
+    plansSetAside(sessionId, userInput).length === 0
+  ) {
+    const ask = reminderRequest(userInput, new Date());
+    if (ask) {
+      const startedAt = Date.now();
+      const summary = ask.list ? `Add a reminder to the ${ask.list} list in Reminders` : "Add a reminder in Reminders";
+      const steps = [{ summary: reminderSummary(ask), script: reminderScript(ask), kind: "applescript" as const }];
+      // Its own source: a script saved from this holds one date, and must
+      // not be offered again for the same words on another day.
+      const plan = proposePlan({ sessionId, summary, kind: "applescript", steps, request: userInput, source: "reminder" });
+      const reply = planReply(summary, steps);
+      handlers.onRoute?.("operator");
+      handlers.onWidget?.({ type: "plan", id: plan.id, summary, steps, request: userInput, source: "reminder" });
+      handlers.onContent?.(reply);
+      logMessage(sessionId, "user", userInput);
+      logMessage(sessionId, "assistant", reply);
+      history.push({ role: "user", content: userInput }, { role: "assistant", content: reply });
+      try {
+        recordTurn({
+          sessionId,
+          question: userInput,
+          reply,
+          specialist: "operator",
+          systemPrompt: "(harness: reminder)",
+          memoryBlock: "",
+          startedAt,
+          durationMs: Date.now() - startedAt,
+          iterations: 0,
+          model: currentModelId(),
+          steps: [{ seq: 0, kind: "harness", name: "reminder_plan", args: JSON.stringify({ planId: plan.id, title: ask.title, when: ask.when ? ask.when.at.toISOString() : null, allDay: ask.when?.allDay ?? false, list: ask.list }), output: reply, error: null, durationMs: Date.now() - startedAt }],
+        });
+      } catch {
+        /* Tracing must never break a turn. */
+      }
+      return { reply, messages: history, toolsUsed: [], specialist: "operator", question: userInput };
+    }
   }
 
   // "send it", "yes", "looks good, send it", straight after a message was

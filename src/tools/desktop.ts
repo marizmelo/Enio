@@ -6,6 +6,7 @@ import { detectPlatform } from "../platform.js";
 import { readImage } from "../vision.js";
 import type { BuiltinTool, Widget } from "../types.js";
 import { listSavedRecipes, osascriptFailure, proposePlan, runScript, type PlanKind, type SavedRecipe } from "../plans.js";
+import { readWhen, reminderScript, reminderSummary } from "../reminders.js";
 import { autoRunEnabled, desktopControlStored } from "../automation.js";
 import { placeNewFile } from "../assets.js";
 import { anyBrowser, browsersNamed, chooseBrowser, defaultBrowser, isBrowser } from "../browsers.js";
@@ -1129,6 +1130,7 @@ const proposeTool: BuiltinTool = {
           'Example: [{"summary": "Open Notes", "open": "Notes"}, ' +
           '{"summary": "new note", "menu": "File > New Note"}, ' +
           '{"summary": "type the list", "type_text": "milk, eggs"}]. ' +
+          'A reminder is one step: [{"summary": "remind to call Tom", "reminder": "Call Tom", "when": "today 5pm"}]. ' +
           "Copy click/menu names from what window_controls or menu_items printed.",
         items: {
           type: "object",
@@ -1148,6 +1150,16 @@ const proposeTool: BuiltinTool = {
               description: 'A menu command as printed by menu_items, e.g. "File > Save".',
             },
             type_text: { type: "string", description: "Text to type into the app." },
+            reminder: {
+              type: "string",
+              description:
+                'What to be reminded of, e.g. "Call Tom". This step makes the reminder itself, with no clicking: use it for every reminder, and say the time in "when".',
+            },
+            when: {
+              type: "string",
+              description: 'With "reminder": when, in plain words, e.g. "today 5pm", "tomorrow 9am", "friday 10:00". Leave out for no date.',
+            },
+            list: { type: "string", description: 'With "reminder": the list to put it in, if the user named one.' },
             press: {
               type: "string",
               description: `One key: ${Object.keys(KEY_CODES).join(", ")}.`,
@@ -1224,6 +1236,43 @@ const proposeTool: BuiltinTool = {
         typeof given.app === "string" &&
         given.app.trim();
       const s: Record<string, unknown> = bare ? { ...given, open: String(given.app).trim() } : given;
+
+      // A reminder is told to Reminders directly (reminders.ts): the step
+      // carries what and when, and the script is compiled from them. The
+      // time is read by the same closed grammar wherever it was put; the
+      // model at this size writes it into the text as often as into "when".
+      if (typeof s?.reminder === "string" && s.reminder.trim()) {
+        const now = new Date();
+        const what = s.reminder.trim().replace(/^remind(?:er)?\s*(?:me\s+)?(?:to\s+|:\s*)?/i, "");
+        const whenSaid = typeof s.when === "string" ? s.when.trim() : "";
+        const read = readWhen(whenSaid || what, now);
+        const unread = !read || (whenSaid ? !read.when || Boolean(read.rest.trim()) : !read.rest.trim());
+        // A repeating reminder is not something this step can make, and
+        // "every Monday" read as one Monday would be a reminder that
+        // looks set and fires once. Said to the model as what to tell
+        // the person, with the one thing that can be done instead.
+        if (/\b(?:every|each|daily|weekly|monthly|yearly|weekdays?|hourly)\b/i.test(`${whenSaid} ${what}`)) {
+          return (
+            `Cannot propose "${stepSummary}": a repeating reminder cannot be made from here, only a single one. ` +
+            `Tell the user that in one sentence, and offer to set it once for the next time. Do not call another tool.`
+          );
+        }
+        if (unread) {
+          return (
+            `Cannot propose "${stepSummary}": the reminder's time could not be read${whenSaid ? ` ("${whenSaid}")` : ""}. ` +
+            `Write "when" like "today 5pm", "tomorrow 9am" or "friday 10:00", or leave it out for no date.`
+          );
+        }
+        const title = (whenSaid ? what : read.rest).trim().replace(/[\s,;:.!]+$/, "").slice(0, 160);
+        const ask = {
+          title: title.charAt(0).toUpperCase() + title.slice(1),
+          when: read.when,
+          list: typeof s.list === "string" && s.list.trim() ? s.list.trim() : null,
+        };
+        steps.push({ summary: reminderSummary(ask), script: reminderScript(ask), kind: "applescript" });
+        continue;
+      }
+
       const action = STEP_ACTIONS.find(([key]) => typeof s?.[key] === "string" && s[key]);
 
       if (action) {
@@ -1318,7 +1367,8 @@ const proposeTool: BuiltinTool = {
         `{"summary": "Open Notes", "open": "Notes"}\n` +
         `{"summary": "new note", "menu": "File > New Note", "app": "Notes"}\n` +
         `{"summary": "type the items", "type_text": "milk, eggs"}\n` +
-        `Actions: ${STEP_ACTIONS.map(([k]) => k).join(", ")}. Or a script: shell, python, script.`
+        `{"summary": "remind to call Tom", "reminder": "Call Tom", "when": "today 5pm"}\n` +
+        `Actions: ${STEP_ACTIONS.map(([k]) => k).join(", ")}, reminder. Or a script: shell, python, script.`
       );
     }
 
