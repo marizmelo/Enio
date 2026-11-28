@@ -34,18 +34,88 @@ const CLI_TARGETS = [
   // -p is deprecated upstream in favour of the positional form.
   { id: "gemini", label: "Gemini CLI", args: (p: string) => [p] },
   { id: "codex", label: "Codex CLI", args: (p: string) => ["exec", p] },
+  // Copilot has no API key to save: GitHub's key-based model service was
+  // retired in July 2026, and what remains is this CLI, signed in as the
+  // person. -s prints the answer alone; --no-ask-user keeps it from
+  // stopping to ask.
+  { id: "copilot", label: "GitHub Copilot CLI", args: (p: string) => ["-s", "--no-ask-user", "-p", p] },
 ] as const;
 
-/** Providers reachable with a key, and how to ask them. */
+/**
+ * Providers reachable with a key, and how to ask them.
+ *
+ * `style` is the shape of the request and the answer, of which there are
+ * three: Anthropic's Messages, the chat completions that OpenAI defined
+ * and Google serves for AI Studio keys, and the Responses form that is the
+ * only one xAI documents. Each was read from the provider's own reference
+ * (November 2026), not assumed from another's.
+ *
+ * `model` is only the default: which model answers is the person's choice,
+ * kept beside the key (setCloudModel), because a default written here goes
+ * stale the day a provider ships its next one. `models` is where the key's
+ * own list of models is asked for, which is also the check that costs
+ * nothing; null where the provider documents no such list. `chatOnly`
+ * keeps that list to models that can be asked this way.
+ */
 const API_TARGETS = [
   {
     id: "anthropic",
     label: "Anthropic API",
+    name: "Claude API",
     env: "ANTHROPIC_API_KEY",
-    model: "claude-sonnet-4-5",
+    style: "messages",
+    url: "https://api.anthropic.com/v1/messages",
+    models: "https://api.anthropic.com/v1/models?limit=100",
+    chatOnly: null,
+    model: "claude-opus-5-5",
+    keysAt: "https://platform.claude.com/settings/keys",
   },
-  { id: "openai", label: "OpenAI API", env: "OPENAI_API_KEY", model: "gpt-4o" },
+  {
+    id: "openai",
+    label: "OpenAI API",
+    name: "OpenAI API",
+    env: "OPENAI_API_KEY",
+    style: "chat",
+    url: "https://api.openai.com/v1/chat/completions",
+    models: "https://api.openai.com/v1/models",
+    // Its list also holds embedding, speech and image models, which answer
+    // a chat request with "model not found".
+    chatOnly: /^(?:gpt-|o\d|chatgpt-)/,
+    model: "gpt-4o",
+    keysAt: "https://platform.openai.com/api-keys",
+  },
+  {
+    // Not "gemini": that is the Gemini CLI, which a hand-off can also be
+    // run through, and one id for both sent the CLI's runs to the API.
+    id: "google",
+    label: "Gemini API",
+    name: "Gemini API",
+    env: "GEMINI_API_KEY",
+    style: "chat",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    models: "https://generativelanguage.googleapis.com/v1beta/openai/models",
+    chatOnly: /gemini/,
+    model: "gemini-4-hydrogen",
+    keysAt: "https://aistudio.google.com/apikey",
+  },
+  {
+    id: "xai",
+    label: "xAI API",
+    name: "Grok API",
+    env: "XAI_API_KEY",
+    style: "responses",
+    url: "https://api.x.ai/v1/responses",
+    models: null,
+    chatOnly: null,
+    model: "grok-4.7",
+    keysAt: "https://console.x.ai",
+  },
 ] as const;
+type ApiTarget = (typeof API_TARGETS)[number];
+
+/** The environment variables a provider's key is exported as. The shell
+ *  tool leaves them out of what it runs (tools/shell.ts). */
+export const CLOUD_KEY_ENVS: readonly string[] = API_TARGETS.map((t) => t.env);
 
 export interface CloudTarget {
   id: string;
@@ -54,6 +124,19 @@ export interface CloudTarget {
   available: boolean;
   /** Version for a CLI, or whether a key is held. Never the key itself. */
   detail: string;
+  /** API targets only: what the person is offered, the model that would
+   *  answer, the provider's default, and where a key is made. */
+  name?: string;
+  model?: string;
+  defaultModel?: string;
+  keysAt?: string;
+  /** Where the key in use comes from: saved here, or the environment. */
+  keyFrom?: "saved" | "env" | null;
+  /** The environment variable that holds a key Enio is not using: one is
+   *  exported, and the person has not said to use it. */
+  envOffered?: string | null;
+  /** Whether the provider can be asked which models the key can use. */
+  canCheck?: boolean;
 }
 
 interface CloudSettings {
@@ -61,6 +144,10 @@ interface CloudSettings {
    *  which stays the default: nothing is configured until someone says so. */
   target: string | null;
   keys: Record<string, string>;
+  /** The model each provider is asked for, when it is not the default. */
+  models: Record<string, string>;
+  /** Providers whose exported key the person said to use. */
+  env: Record<string, boolean>;
 }
 
 const FILE = () => join(config.dataDir, "cloud.json");
@@ -68,14 +155,16 @@ const FILE = () => join(config.dataDir, "cloud.json");
 function read(): CloudSettings {
   try {
     const parsed = JSON.parse(readFileSync(FILE(), "utf8")) as Partial<CloudSettings>;
-    return { target: parsed.target ?? null, keys: parsed.keys ?? {} };
+    return { target: parsed.target ?? null, keys: parsed.keys ?? {}, models: parsed.models ?? {}, env: parsed.env ?? {} };
   } catch {
-    return { target: null, keys: {} };
+    return { target: null, keys: {}, models: {}, env: {} };
   }
 }
 
 function write(settings: CloudSettings): void {
-  writeFileSync(FILE(), JSON.stringify(settings, null, 2) + "\n");
+  // Owner-only from the moment it exists: made with the default mode and
+  // then narrowed, a new file was readable by others for an instant.
+  writeFileSync(FILE(), JSON.stringify(settings, null, 2) + "\n", { mode: 0o600 });
   // Owner-only, like the browser state file: this holds a credential, and a
   // default-mode file in a shared home is a credential anyone can read.
   try {
@@ -117,15 +206,20 @@ export async function cloudTargets(): Promise<CloudTarget[]> {
     }),
   );
   const apis = API_TARGETS.map((t) => {
-    // The environment counts too: someone who already exports a key for
-    // their own tooling should not have to paste it in again.
-    const held = Boolean(settings.keys[t.id] || process.env[t.env]);
+    const held = heldKey(settings, t);
     return {
       id: t.id,
       label: t.label,
       kind: "api" as const,
-      available: held,
-      detail: held ? (settings.keys[t.id] ? "key saved" : `using ${t.env}`) : "no key",
+      available: held.key !== null,
+      detail: held.from === "saved" ? "key saved" : held.from === "env" ? `using ${t.env}` : held.why ?? "no key",
+      name: t.name,
+      model: settings.models[t.id] || t.model,
+      defaultModel: t.model,
+      keysAt: t.keysAt,
+      keyFrom: held.from,
+      envOffered: !settings.keys[t.id] && !settings.env[t.id] && process.env[t.env] ? t.env : null,
+      canCheck: t.models !== null,
     };
   });
   return [...clis, ...apis];
@@ -141,29 +235,157 @@ export function setCloudTarget(id: string | null): void {
   write({ ...read(), target: id });
 }
 
+/** What a key looks like: one unbroken run of printable characters. */
+const KEY_SHAPE = /^[\x21-\x7e]{8,400}$/;
+
+/**
+ * The key a provider would be asked with, and where it comes from.
+ *
+ * A saved key first. A key exported in the environment Enio was started
+ * in counts only once the person has said to use it (setCloudEnv): the
+ * first version counted it at once, so starting Enio from a shell that
+ * exports a key for other tools put a billed "Ask Claude API" on the
+ * hand-off button with nothing chosen and nothing to remove.
+ *
+ * A held key that is not one unbroken string is not used. It can only
+ * come from a hand-edited file or an environment variable, and sent as a
+ * header it made the request fail with an error that quoted it whole.
+ */
+function heldKey(settings: CloudSettings, api: ApiTarget): { key: string | null; from: "saved" | "env" | null; why?: string } {
+  const saved = settings.keys[api.id];
+  const fromEnv = settings.env[api.id] ? process.env[api.env] : undefined;
+  const key = saved || fromEnv || "";
+  if (!key) return { key: null, from: null };
+  const from = saved ? ("saved" as const) : ("env" as const);
+  if (!KEY_SHAPE.test(key)) {
+    return { key: null, from: null, why: from === "saved" ? "the saved key is not usable: save it again" : `the key in ${api.env} is not usable` };
+  }
+  return { key, from };
+}
+
 /** Store or clear a key. Empty clears, so removing one needs no second verb. */
 export function setCloudKey(provider: string, key: string): void {
   if (!API_TARGETS.some((t) => t.id === provider)) {
     throw new Error(`Unknown provider "${provider}".`);
   }
+  const clean = key.trim();
+  // What is pasted with a space or a line break in it is a key and
+  // something else, and would be sent as a header: refused here, where the
+  // person can see why.
+  if (clean && !KEY_SHAPE.test(clean)) {
+    throw new Error("That does not look like an API key: it should be one unbroken string.");
+  }
   const settings = read();
   const keys = { ...settings.keys };
-  if (key.trim()) keys[provider] = key.trim();
+  if (clean) keys[provider] = clean;
   else delete keys[provider];
   // A target that just lost its key would fail on the next send with a
   // confusing error; unsetting it here makes the state honest instead.
-  const target = settings.target === provider && !key.trim() ? null : settings.target;
-  write({ target, keys });
+  const target = settings.target === provider && !clean ? null : settings.target;
+  write({ ...settings, target, keys });
+}
+
+/** Say whether a key exported in the environment may be used for a provider. */
+export function setCloudEnv(provider: string, use: boolean): void {
+  if (!API_TARGETS.some((t) => t.id === provider)) {
+    throw new Error(`Unknown provider "${provider}".`);
+  }
+  const settings = read();
+  const env = { ...settings.env };
+  if (use) env[provider] = true;
+  else delete env[provider];
+  write({ ...settings, env });
+}
+
+/** Choose the model a provider is asked for. Empty goes back to the default. */
+export function setCloudModel(provider: string, model: string): void {
+  if (!API_TARGETS.some((t) => t.id === provider)) {
+    throw new Error(`Unknown provider "${provider}".`);
+  }
+  const clean = model.trim();
+  // The box beside the key field: a key pasted into it would be stored in
+  // the clear, shown back, and sent to the provider as a model name.
+  if (/^(?:sk-|xai-|AIza|ghp_|github_pat_)/.test(clean) || clean.length > 64) {
+    throw new Error("That looks like a key, not a model. The key goes in the field above.");
+  }
+  // It goes into a request body as written, so it is held to the shape a
+  // model id has.
+  if (clean && !/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(clean)) {
+    throw new Error("That does not look like a model id.");
+  }
+  const settings = read();
+  const models = { ...settings.models };
+  if (clean) models[provider] = clean;
+  else delete models[provider];
+  write({ ...settings, models });
+}
+
+/** The API providers that hold a usable key, as something a hand-off can
+ *  be run through (handoffs.ts). */
+export function apiProviders(): Array<{ id: string; name: string; model: string }> {
+  const settings = read();
+  return API_TARGETS.filter((t) => heldKey(settings, t).key !== null).map((t) => ({
+    id: t.id,
+    name: t.name,
+    model: settings.models[t.id] || t.model,
+  }));
+}
+
+export const isApiProvider = (id: string): boolean => API_TARGETS.some((t) => t.id === id);
+
+/** Text that is about to be shown, with the key taken out of it. A
+ *  provider can echo the key in an error body, and so can the runtime in
+ *  the message of an error it throws. */
+const scrub = (text: string, key: string): string => (key ? text.split(key).join("[key]") : text);
+
+/** A provider's refusal, as something safe to show. */
+function providerError(api: ApiTarget, status: number, detail: string, key: string): string {
+  if (status === 401 || status === 403) return `${api.label} did not accept the key.`;
+  if (status === 429) return `${api.label} is rate limiting this key, or it has no credit left.`;
+  const said = scrub(detail, key).replace(/\s+/g, " ").trim().slice(0, 200);
+  if (status === 404) return `${api.label} does not know that model.${said ? ` It said: ${said}` : ""}`;
+  return `${api.label} returned ${status}.${said ? ` ${said}` : ""}`;
+}
+
+const authHeaders = (api: ApiTarget, key: string): Record<string, string> =>
+  api.style === "messages" ? { "x-api-key": key, "anthropic-version": "2023-06-01" } : { Authorization: `Bearer ${key}` };
+
+/**
+ * Ask the provider which models this key can use.
+ *
+ * It is the check that costs nothing: a key that lists models is a key
+ * that works, and the list is what the person picks a model from, which
+ * is how the choice stays current without a list kept here. A provider
+ * that documents no such list cannot be checked this way, and says so.
+ */
+export async function checkCloudKey(
+  provider: string,
+): Promise<{ ok: true; models: string[] } | { ok: false; error: string }> {
+  const api = API_TARGETS.find((t) => t.id === provider);
+  if (!api) return { ok: false, error: `Unknown provider "${provider}".` };
+  const held = heldKey(read(), api);
+  if (!held.key) return { ok: false, error: held.why ? `${api.label}: ${held.why}.` : `No API key for ${api.label}.` };
+  if (!api.models) {
+    return { ok: false, error: `${api.label} has no list of models to ask for, so the key is first tried when you send something.` };
+  }
+  try {
+    const res = await fetch(api.models, { headers: authHeaders(api, held.key), redirect: "error", signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) return { ok: false, error: providerError(api, res.status, await res.text().catch(() => ""), held.key) };
+    const body = (await res.json()) as { data?: Array<{ id?: unknown }> };
+    const chatOnly = api.chatOnly as RegExp | null;
+    const models = (body.data ?? [])
+      // Google's list names them "models/<id>"; the request takes the id.
+      .map((m) => String(m.id ?? "").replace(/^models\//, ""))
+      .filter((id) => id && (!chatOnly || chatOnly.test(id)))
+      .sort();
+    return { ok: true, models };
+  } catch (err) {
+    return { ok: false, error: scrub(`Could not reach ${api.label}: ${(err as Error).message}`, held.key) };
+  }
 }
 
 function knownTarget(id: string): boolean {
   return CLI_TARGETS.some((t) => t.id === id) || API_TARGETS.some((t) => t.id === id);
-}
-
-function keyFor(provider: string): string | null {
-  const settings = read();
-  const fromEnv = API_TARGETS.find((t) => t.id === provider)?.env;
-  return settings.keys[provider] || (fromEnv ? process.env[fromEnv] ?? null : null);
 }
 
 /**
@@ -184,11 +406,21 @@ export async function sendToCloud(
   const cli = CLI_TARGETS.find((t) => t.id === target);
   if (cli) return await runCli(cli.id, cli.args(text), onProgress);
 
-  const api = API_TARGETS.find((t) => t.id === target);
-  if (!api) return { ok: false, error: `Unknown target "${target}".` };
-  const key = keyFor(api.id);
-  if (!key) return { ok: false, error: `No API key for ${api.label}.` };
-  return await callApi(api, key, text);
+  return await askProvider(target, text);
+}
+
+/** Send text to a provider with the key and the model the person set. */
+export async function askProvider(
+  provider: string,
+  text: string,
+  signal?: AbortSignal,
+): Promise<{ ok: true; output: string } | { ok: false; error: string }> {
+  const api = API_TARGETS.find((t) => t.id === provider);
+  if (!api) return { ok: false, error: `Unknown target "${provider}".` };
+  const settings = read();
+  const held = heldKey(settings, api);
+  if (!held.key) return { ok: false, error: held.why ? `${api.label}: ${held.why}.` : `No API key for ${api.label}.` };
+  return await callApi(api, held.key, settings.models[api.id] || api.model, text, signal);
 }
 
 function runCli(
@@ -225,50 +457,165 @@ function runCli(
   });
 }
 
-async function callApi(
-  api: (typeof API_TARGETS)[number],
-  key: string,
-  text: string,
-): Promise<{ ok: true; output: string } | { ok: false; error: string }> {
+/** A frontier model working through a packaged task takes minutes. */
+const API_TIMEOUT_MS = 15 * 60_000;
+/** Room for the answer. The request is streamed, so a large ceiling costs
+ *  nothing in waiting, and on a model that thinks before it answers a
+ *  small one was spent before any text arrived. */
+const MAX_ANSWER_TOKENS = 64000;
+
+type Answer = { ok: true; output: string } | { ok: false; error: string };
+
+async function callApi(api: ApiTarget, key: string, model: string, text: string, signal?: AbortSignal): Promise<Answer> {
+  const limit = AbortSignal.timeout(API_TIMEOUT_MS);
+  const stop = signal ? AbortSignal.any([signal, limit]) : limit;
+  // Every request is streamed: an answer that arrives all at once keeps
+  // the connection silent, and the runtime drops a silent one at five
+  // minutes, well inside the fifteen a hand-off is given.
+  const body =
+    api.style === "messages"
+      ? { model, max_tokens: MAX_ANSWER_TOKENS, stream: true, messages: [{ role: "user", content: text }] }
+      : api.style === "chat"
+        ? { model, stream: true, messages: [{ role: "user", content: text }] }
+        : { model, stream: true, input: text };
   try {
-    const anthropic = api.id === "anthropic";
-    const res = await fetch(
-      anthropic ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions",
-      {
-        method: "POST",
-        headers: anthropic
-          ? {
-              "Content-Type": "application/json",
-              "x-api-key": key,
-              "anthropic-version": "2023-06-01",
-            }
-          : { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-        body: JSON.stringify(
-          anthropic
-            ? { model: api.model, max_tokens: 8192, messages: [{ role: "user", content: text }] }
-            : { model: api.model, messages: [{ role: "user", content: text }] },
-        ),
-      },
-    );
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      // The key can appear in an error body; never hand one back verbatim.
-      return { ok: false, error: `${api.label} returned ${res.status}. ${detail.slice(0, 200)}` };
-    }
-    const body = (await res.json()) as Record<string, unknown>;
-    const output = anthropic
-      ? ((body.content as Array<{ text?: string }> | undefined) ?? [])
-          .map((c) => c.text ?? "")
-          .join("")
-      : ((body.choices as Array<{ message?: { content?: string } }> | undefined) ?? [])
-          .map((c) => c.message?.content ?? "")
-          .join("");
-    return output.trim()
-      ? { ok: true, output: output.trim() }
-      : { ok: false, error: `${api.label} returned nothing.` };
+    const res = await fetch(api.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders(api, key) },
+      body: JSON.stringify(body),
+      // The key goes to the provider's own address and nowhere it points.
+      redirect: "error",
+      signal: stop,
+    });
+    if (!res.ok) return { ok: false, error: providerError(api, res.status, await res.text().catch(() => ""), key) };
+    const read = await readStream(res);
+    const judged = api.style === "messages" ? fromMessages(api, read) : api.style === "chat" ? fromChat(api, read) : fromResponses(api, read);
+    return judged.ok ? judged : { ok: false, error: scrub(judged.error, key) };
   } catch (err) {
-    return { ok: false, error: `Could not reach ${api.label}: ${(err as Error).message}` };
+    if (signal?.aborted) return { ok: false, error: "cancelled" };
+    if (limit.aborted) return { ok: false, error: `${api.label} took longer than 15 minutes and was stopped.` };
+    return { ok: false, error: scrub(`Could not reach ${api.label}: ${(err as Error).message}`, key) };
   }
+}
+
+/** Every event of a server-sent stream, in order. Lines may end in CRLF
+ *  and an event may arrive split across chunks, mid-character included. */
+async function readStream(res: Response): Promise<Array<Record<string, unknown>>> {
+  const events: Array<Record<string, unknown>> = [];
+  if (!res.body) return events;
+  const decoder = new TextDecoder();
+  let pending = "";
+  const take = (line: string) => {
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+    try {
+      const event = JSON.parse(data) as unknown;
+      if (event && typeof event === "object") events.push(event as Record<string, unknown>);
+    } catch {
+      /* A line that is not JSON is not an event. */
+    }
+  };
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    pending += decoder.decode(chunk, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) take(line.replace(/\r$/, ""));
+  }
+  pending += decoder.decode();
+  take(pending.replace(/\r$/, ""));
+  return events;
+}
+
+const CUT_OFF = "[The answer was cut off here: it reached the length limit.]";
+const UNFINISHED = "[The answer stopped here before it was finished.]";
+
+/**
+ * What a stream amounted to. A provider says "declined" and "ran out of
+ * room" with a 200: read as an answer, a refusal was saved as an empty
+ * file and a cut-off one as if it were whole. So is a stream that simply
+ * ends: only a stream that says it finished is a whole answer.
+ */
+function judge(api: ApiTarget, output: string, state: "done" | "length" | "declined" | "unfinished", failed: string): Answer {
+  if (failed) return { ok: false, error: `${api.label} stopped with an error: ${failed}` };
+  if (state === "declined") return { ok: false, error: `${api.label} declined this request.` };
+  const text = output.trim();
+  if (!text) {
+    if (state === "length") return { ok: false, error: `${api.label} reached its length limit before it wrote any of the answer.` };
+    return { ok: false, error: state === "unfinished" ? `${api.label} stopped before it answered.` : `${api.label} returned nothing.` };
+  }
+  if (state === "length") return { ok: true, output: `${text}\n\n${CUT_OFF}` };
+  if (state === "unfinished") return { ok: true, output: `${text}\n\n${UNFINISHED}` };
+  return { ok: true, output: text };
+}
+const said = (value: unknown): string => String((value as { message?: unknown } | undefined)?.message ?? value ?? "an error").slice(0, 200);
+
+/** Anthropic Messages: text deltas, then `message_delta` with why it stopped. */
+function fromMessages(api: ApiTarget, events: Array<Record<string, unknown>>): Answer {
+  let output = "";
+  let stop = "";
+  let failed = "";
+  for (const event of events) {
+    const delta = event.delta as { type?: string; text?: string; stop_reason?: string } | undefined;
+    if (event.type === "content_block_delta" && delta?.type === "text_delta") output += delta.text ?? "";
+    if (event.type === "message_delta" && delta?.stop_reason) stop = delta.stop_reason;
+    if (event.type === "error") failed = said(event.error);
+  }
+  const state = stop === "refusal" ? "declined" : stop === "max_tokens" ? "length" : stop === "end_turn" || stop === "stop_sequence" ? "done" : "unfinished";
+  return judge(api, output, state, failed);
+}
+
+/** Chat completions (OpenAI, and Google for AI Studio keys): a delta per
+ *  chunk, and `finish_reason` on the last one. */
+function fromChat(api: ApiTarget, events: Array<Record<string, unknown>>): Answer {
+  let output = "";
+  let finish = "";
+  let refused = false;
+  let failed = "";
+  for (const event of events) {
+    if (event.error) failed = said(event.error);
+    for (const choice of (event.choices as Array<{ delta?: { content?: unknown; refusal?: unknown }; finish_reason?: unknown }> | undefined) ?? []) {
+      if (typeof choice.delta?.content === "string") output += choice.delta.content;
+      if (typeof choice.delta?.refusal === "string" && choice.delta.refusal) refused = true;
+      if (typeof choice.finish_reason === "string") finish = choice.finish_reason;
+    }
+  }
+  const state = refused || finish === "content_filter" ? "declined" : finish === "length" ? "length" : finish === "stop" ? "done" : "unfinished";
+  return judge(api, output, state, failed);
+}
+
+/**
+ * The Responses form (xAI). Its reference gives the finished response
+ * (`output[].content[]` parts of type `output_text`, and a `status`) and
+ * says only that a stream is "partial deltas" ending in [DONE]; the event
+ * names are not listed. So the finished response is read wherever an
+ * event carries one, and the deltas are the fallback, taken from any
+ * event that names itself an output-text delta.
+ */
+function fromResponses(api: ApiTarget, events: Array<Record<string, unknown>>): Answer {
+  let deltas = "";
+  let whole = "";
+  let status = "";
+  let failed = "";
+  const textOf = (response: Record<string, unknown>): string =>
+    ((response.output as Array<{ type?: string; content?: Array<{ type?: string; text?: unknown }> }> | undefined) ?? [])
+      .filter((item) => item.type === "message")
+      .flatMap((item) => item.content ?? [])
+      .filter((part) => part.type === "output_text" && typeof part.text === "string")
+      .map((part) => part.text as string)
+      .join("");
+  for (const event of events) {
+    if (event.type === "error" || event.error) failed = said(event.error ?? event);
+    if (typeof event.delta === "string" && /output_text/.test(String(event.type ?? ""))) deltas += event.delta;
+    const response = (event.response ?? (event.object === "response" ? event : null)) as Record<string, unknown> | null;
+    if (response && typeof response === "object") {
+      if (typeof response.status === "string") status = response.status;
+      const text = textOf(response);
+      if (text) whole = text;
+    }
+  }
+  const state = status === "completed" ? "done" : status === "incomplete" ? "length" : "unfinished";
+  return judge(api, whole || deltas, state, failed);
 }
 
 /** Whether a handoff file exists to send — used to decide if the button shows. */

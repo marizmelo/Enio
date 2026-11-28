@@ -248,8 +248,32 @@ describe("named UI actions become scripts at propose time", () => {
         ],
       }),
     );
-    assert.match(out, /"Open the Calendar app\."/, "the refusal must name the step");
+    // The first of those two can mean one thing and is now read as it (the
+    // next test); the second cannot, and it is the one named.
+    assert.match(out, /"Check for existing events on the calendar\."/, "the refusal must name the step");
     assert.match(out, /open, click, menu, type_text, press/, "and teach the closed list");
+  });
+
+  test("a step that says open and names an app is read as opening it", { skip: notMac }, async () => {
+    // {"summary": "open", "app": "Notes"}: refused with the worked example,
+    // the 4B sent the same step again and then wrote the plan out as prose.
+    const tool = desktopTools.find((t) => t.name === "propose_plan")!;
+    const out = await tool.run({
+      summary: "Open the board",
+      steps: [
+        { summary: "open", app: "chess" },
+        { summary: "confirm", press: "return", app: "chess" },
+      ],
+    });
+    const widget = (out as { widget: { steps: Array<{ script: string }> } }).widget;
+    assert.match(widget.steps[0]!.script, /open -a " & quoted form of "Chess"/);
+    assert.match(widget.steps[1]!.script, /tell process "Chess"/);
+    // Only that shape. A summary that does not begin with the verb, or a
+    // step with no app, is still a step that carries no action.
+    for (const step of [{ summary: "get it ready", app: "Chess" }, { summary: "open" }, { summary: "reopen the last file", app: "Chess" }]) {
+      const refused = await tool.run({ summary: "x", steps: [step] });
+      assert.match(String(refused), /does not carry one/, JSON.stringify(step));
+    }
   });
 
   test("a step naming an app that is not running is refused whole", { skip: notMac }, async () => {

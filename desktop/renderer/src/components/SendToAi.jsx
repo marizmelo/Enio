@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { RememberPopover } from "@/components/RememberPopover";
 import { fetchHandoffAnswer, cancelHandoff, fetchHandoffs, openSignin, runHandoff } from "@/lib/handoffs";
+import { CLOUD_CHANGED } from "@/lib/cloud";
 
 /**
  * The last step of a handoff, run rather than ferried.
@@ -23,6 +24,11 @@ import { fetchHandoffAnswer, cancelHandoff, fetchHandoffs, openSignin, runHandof
  *
  * Providers whose CLI is not installed fall back to the old ferry: copy
  * the file, open the web app. Labeled as what it is, never silent.
+ *
+ * A provider's API is a third way, for someone with a key and no CLI: the
+ * key is saved under Connections, Cloud models, and the run is the same
+ * job from here on. It is labeled "your key" because that is the
+ * difference that matters: the provider bills it.
  *
  * The chosen agent is a habit, not policy: localStorage, same key the
  * ferry used.
@@ -57,6 +63,14 @@ export function SendToAi({ path, onOpenArtifact }) {
 
   useEffect(() => {
     agents().then(setList);
+    // A key saved or removed changes who can be asked. The list was read
+    // once per window, so a key saved a moment ago was not on it.
+    const again = () => {
+      agentsCache = null;
+      agents().then(setList);
+    };
+    window.addEventListener(CLOUD_CHANGED, again);
+    return () => window.removeEventListener(CLOUD_CHANGED, again);
   }, []);
 
   // One-second heartbeat while a run is live: the elapsed clock and the
@@ -162,9 +176,11 @@ export function SendToAi({ path, onOpenArtifact }) {
                 chosen.available ? start(chosen) : ferry(chosen)
               }
               title={
-                chosen.available
-                  ? `Run the handoff with your ${chosen.name} CLI — the answer comes back as a file`
-                  : `Copy the handoff and open ${chosen.name}`
+                !chosen.available
+                  ? `Copy the handoff and open ${chosen.name}`
+                  : chosen.kind === "api"
+                    ? `Send the handoff to ${chosen.name} (${chosen.model}) with your key — the answer comes back as a file`
+                    : `Run the handoff with your ${chosen.name} CLI — the answer comes back as a file`
               }
               className="inline-flex items-center gap-1.5 bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
             >
@@ -187,7 +203,7 @@ export function SendToAi({ path, onOpenArtifact }) {
                 <DropdownMenuItem key={a.id} onSelect={() => start(a)}>
                   Ask {a.name}
                   <span className="ml-auto pl-3 text-[10px] text-muted-foreground">
-                    runs here
+                    {a.kind === "api" ? "your key" : "runs here"}
                   </span>
                 </DropdownMenuItem>
               ))}
@@ -206,6 +222,10 @@ export function SendToAi({ path, onOpenArtifact }) {
                     ))}
                 </>
               )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"))}>
+                Cloud model keys…
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -215,10 +235,19 @@ export function SendToAi({ path, onOpenArtifact }) {
           <span>
             {agentName(run.provider)} failed: {run.error?.slice(0, 120)}
           </span>
+          {/did not accept the key|No API key|does not know that model|is not usable/i.test(run.error ?? "") && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"))}
+              className="shrink-0 rounded border px-1.5 py-0.5 text-foreground hover:bg-muted"
+            >
+              Cloud model keys…
+            </button>
+          )}
           {/* The one interactive step, delegated to the real Terminal: a
               .command file runs the CLI's own sign-in flow there. Once is
               enough; after that every run is headless. */}
-          {/not signed in/i.test(run.error ?? "") && (
+          {/not signed in/i.test(run.error ?? "") && list.find((a) => a.id === run.provider)?.kind !== "api" && (
             <button
               type="button"
               onClick={async () => {

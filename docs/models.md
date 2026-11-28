@@ -264,8 +264,46 @@ another.
 Providers without an installed CLI fall back to the ferry: copy the file,
 open their web app, you paste. Labeled as exactly that in the menu.
 
-Either way the payload is the handoff file you can read first, and it
-leaves this machine only on your click — which keeps the decision, and
+### With an API key instead
+
+If you would rather use a provider's API than its CLI, save a key under
+**Connections → Cloud models** (the hand-off button's menu has **Cloud model
+keys…**, which opens it). Four are listed: **Claude API** (Anthropic),
+**OpenAI API**, **Gemini API** (a key from Google AI Studio) and **Grok API**
+(xAI). For each:
+
+- **Paste the key and press Save.** The field is cleared at once and the key
+  is never shown again, only that one is saved. It is kept in `cloud.json` in
+  Enio's data folder, readable by your account only. **Remove key** deletes it.
+- **Check the key** asks the provider which models the key can use. It costs
+  nothing, and it tells you straight away if the key was not accepted, or if
+  the model in the box is not one the key can use. Grok has no such list to
+  ask for, so its key is first tried when you send something.
+- **Model** is which model answers. It starts at the provider's default; type
+  another, or pick one from the list a check brought back.
+
+A provider with a key then appears on the **Ask** button under its name,
+marked **your key**: the run is the same background job, and the provider
+bills that key for it.
+
+A key already exported in the environment Enio was started in
+(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`) is
+shown as available and **not used** until you press **Use that key**; it is
+never copied into the file, and **Stop using it** turns it off again.
+
+**GitHub Copilot has no API key.** It is used through its own CLI, signed in
+as you, like Claude Code, Codex and the Gemini CLI: install `copilot` and it
+appears on the **Ask** button with no key to save.
+
+Saving a key sends nothing, and no agent can send with one: Enio's agents can
+write a hand-off, and only you can send it. The key file is kept from the
+agent that runs shell commands in two ways: a command that names it is
+refused, and exported keys are left out of what a command runs in. That is a
+guard, not a wall. That agent runs as you, so treat a key saved here as you
+would any key in a file in your home folder.
+
+Whichever way it travels, the payload is the handoff file you can read first,
+and it leaves this machine only on your click — which keeps the decision, and
 the data, yours.
 
 ## Apple Intelligence: the model your Mac already has

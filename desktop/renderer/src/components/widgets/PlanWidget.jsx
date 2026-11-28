@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Check, ListChecks, Play, RotateCcw, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, ListChecks, Pencil, Play, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -40,8 +40,15 @@ const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python
  * the sheet they have not already read or kept. A plan the model has just
  * composed is run from the sheet, where its scripts are.
  *
+ * Changing a plan happens in the Automations editor, where its steps are
+ * laid out as steps: Edit hands them over, and "Use in chat" there hands
+ * the changed steps back to this card. The sheet stays the place a plan
+ * is read through and run.
+ *
  *   enio:flow-outcome  this card → thread: what the run did, as a reply
  *   enio:resend        this card → thread: the request, asked again
+ *   enio:open-plan     this card → editor: these steps, to be changed
+ *   enio:plan-edited   editor → this card: the steps as changed
  */
 export function PlanWidget({ id, summary, steps: proposed = [], request = null, source = null, sessionId = null }) {
   const [open, setOpen] = useState(false);
@@ -55,18 +62,33 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
   const [steps, setSteps] = useState(proposed);
   const [tests, setTests] = useState({});
   const [testing, setTesting] = useState(null);
-  // Revision by prompt. `undo` holds the steps as they were before the last
-  // revision, because a model rewriting six lines you were happy with should
-  // be one click to take back.
-  const [instruction, setInstruction] = useState("");
-  const [revising, setRevising] = useState(false);
-  const [undo, setUndo] = useState(null);
+  // Steps changed in the editor come back here. They are not stored until
+  // the plan is run: the card holds them, as it holds a hand edit.
+  useEffect(() => {
+    const onEdited = (e) => {
+      if (e.detail?.id !== id || !Array.isArray(e.detail.steps) || e.detail.steps.length === 0) return;
+      setSteps(e.detail.steps);
+      setTests({});
+    };
+    window.addEventListener("enio:plan-edited", onEdited);
+    return () => window.removeEventListener("enio:plan-edited", onEdited);
+  }, [id]);
+  const openEditor = () => {
+    setOpen(false);
+    window.dispatchEvent(
+      new CustomEvent("enio:open-plan", { detail: { id, summary, request, sessionId, steps } }),
+    );
+  };
 
   const settled = ["approved", "saved", "declined", "failed", "retried"].includes(state);
   const savedName = typeof source === "string" && source.startsWith("saved:") ? source.slice(6) : null;
   // One step whose text the person has already seen: run from the card.
   const known = savedName !== null || source === "open";
-  const edited = JSON.stringify(steps) !== JSON.stringify(proposed);
+  // Compared as they would run: a step with no kind is AppleScript, and
+  // the editor hands every step back with its kind written out.
+  const asRun = (list) =>
+    JSON.stringify(list.map((st) => ({ summary: st.summary ?? "", script: st.script ?? "", kind: st.kind ?? "applescript" })));
+  const edited = asRun(steps) !== asRun(proposed);
 
   const post = async (path, body) => {
     const token = await window.maple?.getToken();
@@ -143,25 +165,6 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
     }
   };
 
-  const revise = async () => {
-    if (!instruction.trim()) return;
-    setRevising(true);
-    setError("");
-    try {
-      // Revising what is on screen, edits included -- otherwise "now make it
-      // Python" would silently discard the line just typed.
-      const data = await post(`/plans/${id}/revise`, { instruction, steps });
-      setUndo(steps);
-      setSteps(data.steps);
-      setTests({});
-      setInstruction("");
-    } catch (err) {
-      setError(String(err?.message ?? err));
-    } finally {
-      setRevising(false);
-    }
-  };
-
   const editStep = (i, script) =>
     setSteps((prev) => prev.map((s, n) => (n === i ? { ...s, script } : s)));
 
@@ -183,8 +186,8 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
             {settled
               ? label
               : savedName
-                ? `Your saved script “${savedName}” · nothing has run`
-                : `${steps.length} step${steps.length === 1 ? "" : "s"} · nothing has run`}
+                ? `Your saved script “${savedName}” · ${edited ? "changed · " : ""}nothing has run`
+                : `${steps.length} step${steps.length === 1 ? "" : "s"} · ${edited ? "changed · " : ""}nothing has run`}
           </p>
           {!open && error && <p className="text-xs text-destructive">{error}</p>}
         </div>
@@ -201,6 +204,12 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
         >
           {settled ? "View" : "Review"}
         </Button>
+        {!settled && (
+          <Button size="sm" variant="outline" disabled={state === "running"} onClick={openEditor}>
+            <Pencil className="mr-1 size-3.5" />
+            Edit
+          </Button>
+        )}
         {known && !settled && (
           <Button size="sm" variant="ghost" disabled={state === "running"} onClick={() => act("decline")}>
             <X className="mr-1 size-3.5" />
@@ -294,39 +303,18 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
                 Stopped at step {results.length} of {steps.length}. Earlier steps already ran.
               </p>
             )}
+            {/* Changing a plan by describing the change lives in the
+                editor, where what would change is shown before it is
+                made. Here a rewrite replaced the steps at once. */}
             {!settled && (
               <div className="mt-3 flex items-center gap-2">
-                <input
-                  value={instruction}
-                  onChange={(e) => setInstruction(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && instruction.trim() && !revising) revise();
-                  }}
-                  placeholder="Describe a change — “do this in Python”, “add a step to close it”"
-                  className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!instruction.trim() || revising || state === "running"}
-                  onClick={revise}
-                >
-                  {revising ? "Rewriting…" : "Rewrite"}
+                <Button size="sm" variant="outline" disabled={state === "running"} onClick={openEditor}>
+                  <Pencil className="mr-1 size-3.5" />
+                  Change it in the editor
                 </Button>
-                {undo && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={revising}
-                    onClick={() => {
-                      setSteps(undo);
-                      setUndo(null);
-                      setTests({});
-                    }}
-                  >
-                    Undo
-                  </Button>
-                )}
+                <span className="text-xs text-muted-foreground">
+                  Move, add or remove steps, or describe a change and see it first.
+                </span>
               </div>
             )}
             {edited && !settled && (

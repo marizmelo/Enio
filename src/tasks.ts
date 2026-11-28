@@ -239,7 +239,7 @@ export async function runTask(
         {},
         // The pinned specialist was stored and then silently ignored for as
         // long as tasks existed; passing it through is the fix.
-        task.specialist ? { specialist: task.specialist } : {},
+        { ...(task.specialist ? { specialist: task.specialist } : {}), unattended: true },
       );
       output = result.reply;
 

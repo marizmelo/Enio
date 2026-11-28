@@ -175,36 +175,40 @@ export function MailWidget({ id, sessionId = null, ...first }) {
   return (
     <>
       <div className="my-2 rounded-md border px-3 py-2">
-        <div className="flex items-center gap-3">
-          <Mail className="size-4 shrink-0 text-muted-foreground" />
+        {/* The message and its state get the whole width; the buttons sit
+            under them. Side by side, "Send to ana@example.net" and two
+            more buttons left the state line room for "Not s…". */}
+        <div className="flex items-start gap-3">
+          <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm">{draft.subject}</p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               To {to.join(", ")}
               {cc.length > 0 ? ` · cc ${cc.join(", ")}` : ""} · {status}
             </p>
           </div>
-          {waiting ? (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button size="sm" disabled={off || busy !== ""} onClick={send}>
-                <Send className="mr-1 size-3.5" />
-                {sendLabel}
-              </Button>
-              <Button size="sm" variant="outline" disabled={busy !== ""} onClick={openSheet}>
-                <Pencil className="mr-1 size-3.5" />
-                Edit
-              </Button>
-              <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={discard}>
-                <X className="mr-1 size-3.5" />
-                Discard
-              </Button>
-            </div>
-          ) : (
+          {!waiting && (
             <Button size="sm" variant="ghost" onClick={openSheet}>
               View
             </Button>
           )}
         </div>
+        {waiting && (
+          <div className="mt-2 flex flex-wrap items-center gap-1 pl-7">
+            <Button size="sm" disabled={off || busy !== ""} onClick={send}>
+              <Send className="mr-1 size-3.5" />
+              {sendLabel}
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy !== ""} onClick={openSheet}>
+              <Pencil className="mr-1 size-3.5" />
+              Edit
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy !== ""} onClick={discard}>
+              <X className="mr-1 size-3.5" />
+              Discard
+            </Button>
+          </div>
+        )}
         {waiting && off && (
           <p className="mt-1.5 text-xs text-muted-foreground">
             Sending is switched off on this machine. Start Enio with ENIO_EMAIL_SEND=1 to send; until
@@ -217,7 +221,11 @@ export function MailWidget({ id, sessionId = null, ...first }) {
         {waiting && draft.lastError && (
           <p className="mt-1.5 text-xs text-destructive">{draft.lastError}</p>
         )}
-        {!open && error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
+        {/* Not when it is the reason already shown above: a failed send
+            comes back both as the request's error and on the draft. */}
+        {!open && error && error !== draft.lastError && (
+          <p className="mt-1.5 text-xs text-destructive">{error}</p>
+        )}
       </div>
 
       <Sheet open={open} onOpenChange={closeSheet}>
@@ -267,7 +275,7 @@ export function MailWidget({ id, sessionId = null, ...first }) {
                   are still saved.
                 </p>
               )}
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {error && error !== draft.lastError && <p className="text-sm text-destructive">{error}</p>}
             </div>
           )}
 

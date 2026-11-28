@@ -36,6 +36,17 @@ export interface JsonSchema {
  */
 export type Widget =
   | { type: "clock"; label: string; iso: string; zone: string }
+  /**
+   * A question the harness asks, with its answers as buttons. Each button
+   * sends `send` as an ordinary message from the person, so the answer is
+   * in the thread in words and nothing is kept between the turns.
+   */
+  | {
+      type: "choice";
+      id: string;
+      question: string;
+      options: Array<{ label: string; detail?: string; send: string }>;
+    }
   | {
       type: "weather";
       place: string;

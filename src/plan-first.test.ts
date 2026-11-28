@@ -33,9 +33,12 @@ const script = (name: string, body: string) => {
   writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
   chmodSync(join(bin, name), 0o755);
 };
-// Opening makes the app "run", as the real one would.
-script("open", `echo "$@" >> "${openedLog}"\ntouch "${runningFlag}"`);
-script("pgrep", `[ -f "${runningFlag}" ] && exit 0\nexit 1`);
+// Opening makes THAT app "run", as the real one would: the list holds one
+// app's name per line, and pgrep answers for the app it is asked about.
+// One flag for every app made "Chess is already open" true the moment
+// Calculator was opened, and hid a fallback that would have fired.
+script("open", `echo "$@" >> "${openedLog}"\necho "$2" >> "${runningFlag}"`);
+script("pgrep", `name=$(printf '%s' "$3" | sed -E 's#^/(.*)\\\\\\.app/Contents/MacOS/$#\\1#')\ngrep -qx "$name" "${runningFlag}" 2>/dev/null && exit 0\nexit 1`);
 // The system's default browser is Safari here (asked of NSWorkspace);
 // every other script answers with nothing, so nothing is "running".
 script("osascript", `case "$*" in *NSWorkspace*) echo "/Applications/Safari.app";; *) echo "";; esac`);
@@ -56,7 +59,7 @@ after(() => {
 const opened = () => (existsSync(openedLog) ? readFileSync(openedLog, "utf8").trim().split("\n").filter(Boolean) : []);
 const machine = (running: boolean) => {
   rmSync(openedLog, { force: true });
-  if (running) writeFileSync(runningFlag, "");
+  if (running) writeFileSync(runningFlag, "Chess\nCalculator\n");
   else rmSync(runningFlag, { force: true });
 };
 
@@ -299,10 +302,15 @@ describe("try again, and what a run did", () => {
 
   test("an opened app says the rest is still owed; a saved one says how it comes back", () => {
     const results = [{ step: 1, summary: "Open Chess", output: "", ok: true }];
-    const base = { id: "p", sessionId: "s", summary: "Open Chess", kind: "applescript" as const, payload: "[]", status: "approved" as const, result: null, createdAt: 0 };
+    const openStep = JSON.stringify([{ summary: "Open Chess", script: 'do shell script "open -a " & quoted form of "Chess"' }]);
+    const base = { id: "p", sessionId: "s", summary: "Open Chess", kind: "applescript" as const, payload: openStep, status: "approved" as const, result: null, createdAt: 0 };
     const ran = { status: "approved" as const, savedAs: null, results, ranSteps: 1, totalSteps: 1, output: "" };
     assert.match(plans.planOutcomeReply({ ...base, source: "open", request: "check the board" }, ran), /That was the first step of what you asked\. Say "go on" and I will carry on with it\.$/);
     assert.doesNotMatch(plans.planOutcomeReply({ ...base, source: null, request: "open chess" }, ran), /go on/);
+    // Changed in the editor into the whole job, it is not a first step any
+    // more: "go on" would ask for the rest a second time.
+    const whole = JSON.stringify([...JSON.parse(openStep), { summary: "Make the note", script: "echo note", kind: "shell" }]);
+    assert.doesNotMatch(plans.planOutcomeReply({ ...base, payload: whole, source: "open", request: "check the board" }, { ...ran, ranSteps: 2, totalSteps: 2 }), /go on/);
     // "Ask again and it is offered" only when it will be: the script kept
     // a request, and one long enough to be matched.
     const saved = { ...ran, status: "saved" as const, savedAs: "open_chess" };
@@ -359,12 +367,35 @@ describe("a turn ends on the plan, and an unasked open is one", () => {
     assert.doesNotMatch(operator.systemPrompt, /that alone needs no plan/);
   });
 
-  test("an app nobody asked to open is proposed, and nothing opens", { skip: notMac }, async () => {
+  test("a closed app nobody asked for: the model is asked for one plan that opens it and does the rest", { skip: notMac }, async () => {
     machine(false);
     const chat = conversation();
-    const out = await chat("what does the chess board look like right now", [{ tool: { name: "open_app", args: { app: "Chess" } } }, { content: "I opened Chess." }]);
+    const steps = [
+      { summary: "Open Chess", open: "Chess" },
+      { summary: "Show the board", shell: "echo board" },
+    ];
+    const out = await chat("what does the chess board look like right now", [
+      { tool: { name: "open_app", args: { app: "Chess" } } },
+      { tool: { name: "propose_plan", args: { summary: "Show the chess board", steps } } },
+      { content: "Done." },
+    ]);
     assert.deepEqual(opened(), [], "nothing was opened");
-    assert.equal(out.asked.length, 1, "the turn ends on the plan: the model is not asked again");
+    assert.equal(out.asked.length, 2, "the open is declined, the plan is proposed, and the turn ends there");
+    assert.match(out.reply, /^Here is what I would do\. Nothing has run yet\.\n\nShow the chess board\n1\. Open Chess\n2\. Show the board/);
+    // One plan, one approval: the open is its first step.
+    const waiting = chat.waiting();
+    assert.equal(waiting.length, 1);
+    assert.deepEqual({ source: waiting[0]!.source, steps: waiting[0]!.steps.length }, { source: null, steps: 2 });
+    assert.match(waiting[0]!.steps[0]!.script, /open -a " & quoted form of "Chess"/);
+    assert.deepEqual(out.widgets.map((w) => w.type), ["plan"]);
+  });
+
+  test("it comes back with words and no plan: the open is proposed by itself", { skip: notMac }, async () => {
+    machine(false);
+    const chat = conversation();
+    const out = await chat("what does the chess board look like right now", [{ tool: { name: "open_app", args: { app: "Chess" } } }, { content: "I would need to open Chess first. Shall I?" }]);
+    assert.deepEqual(opened(), [], "nothing was opened");
+    assert.equal(out.asked.length, 2);
     assert.match(out.reply, /^To do that I would open Chess\. It is not open, and you did not ask me to open it, so nothing has run/);
     const [plan] = chat.waiting();
     assert.deepEqual(
@@ -373,7 +404,97 @@ describe("a turn ends on the plan, and an unasked open is one", () => {
     );
     assert.match(plan!.steps[0]!.script, /open -a " & quoted form of "Chess"/);
     assert.deepEqual(out.widgets.map((w) => [w.type, w.id, w.source]), [["plan", plan!.id, "open"]]);
+    // The reply that stands in the thread is the harness's, once.
     assert.deepEqual(chat.thread().at(-1), { role: "assistant", content: out.reply });
+    assert.equal(chat.thread().filter((m) => /Shall I\?/.test(m.content)).length, 0);
+
+    // It goes back to open_app instead: proposed by itself at once.
+    machine(false);
+    const again = conversation();
+    const twice = await again("what does the chess board look like right now", [
+      { tool: { name: "open_app", args: { app: "Chess" } } },
+      { tool: { name: "open_app", args: { app: "Chess" } } },
+      { content: "Opened." },
+    ]);
+    assert.deepEqual(opened(), []);
+    assert.equal(twice.asked.length, 2);
+    assert.match(twice.reply, /^To do that I would open Chess\./);
+    assert.equal(again.waiting().length, 1);
+
+    // A plan it could not get accepted is still no plan.
+    machine(false);
+    const failed = conversation();
+    const bad = await failed("what does the chess board look like right now", [
+      { tool: { name: "open_app", args: { app: "Chess" } } },
+      { tool: { name: "propose_plan", args: { summary: "Show the board", steps: [{ summary: "Open Chess" }] } } },
+      { content: "I could not write the plan." },
+    ]);
+    assert.match(bad.reply, /^To do that I would open Chess\./);
+    assert.equal(failed.waiting().length, 1);
+  });
+
+  test("a call that never ran or found nothing is not an answer found another way", { skip: notMac }, async () => {
+    // After the open was declined the model called a tool it does not
+    // hold, then said it had opened the app. That is no other work: the
+    // open is proposed, and the claim does not stand.
+    for (const dud of [{ name: "run_applescript_now", args: { script: "x" } }, { name: "mac_recipe", args: { recipe: "no_such_recipe" } }]) {
+      machine(false);
+      const chat = conversation();
+      const out = await chat("what does the chess board look like right now", [
+        { tool: { name: "open_app", args: { app: "Chess" } } },
+        { tool: dud },
+        { content: "I opened Chess and the board is set up for a new game." },
+      ]);
+      assert.deepEqual(opened(), [], dud.name);
+      assert.match(out.reply, /^To do that I would open Chess\./, dud.name);
+      assert.equal(chat.waiting().length, 1, dud.name);
+    }
+  });
+
+  test("an app that WAS asked for and opened in the same turn: its report stands", { skip: notMac }, async () => {
+    // "Nothing has run" under an app that had just appeared.
+    machine(false);
+    const chat = conversation();
+    const out = await chat("tell me what the chess board looks like, then open Calculator", [
+      { tool: { name: "open_app", args: { app: "Chess" } } },
+      { tool: { name: "open_app", args: { app: "Calculator" } } },
+      { content: "Calculator is open. Chess is not open, so I cannot describe the board." },
+    ]);
+    assert.deepEqual(opened(), ["-a Calculator"]);
+    assert.equal(out.reply, "Calculator is open. Chess is not open, so I cannot describe the board.");
+    assert.equal(chat.waiting().length, 0);
+  });
+
+  test("two closed apps nobody asked for: each is asked about, and the first is not dropped", { skip: notMac }, async () => {
+    machine(false);
+    const chat = conversation();
+    const out = await chat("compare the chess board with what the calculator shows", [
+      { tool: { name: "open_app", args: { app: "Chess" } } },
+      { tool: { name: "open_app", args: { app: "Calculator" } } },
+      { content: "I would need both apps open." },
+    ]);
+    assert.deepEqual(opened(), []);
+    // The second app is not proposed alone the moment it is named: that
+    // ended the turn on a card for it and nothing about the first.
+    assert.equal(out.asked.length, 3);
+    assert.match(out.reply, /^To do that I would open Chess\./);
+    assert.deepEqual(chat.waiting().map((p) => p.summary), ["Open Chess"]);
+  });
+
+  test("it goes on to answer another way: that answer stands and nothing is proposed", { skip: notMac }, async () => {
+    // Asked for mail "in the browser", the operator went for the browser,
+    // was told no, read the Mail app and said so. A plan to open the
+    // browser would lead nowhere; the reading is the answer.
+    machine(false);
+    const chat = conversation();
+    const out = await chat("what does the chess board look like right now", [
+      { tool: { name: "open_app", args: { app: "Chess" } } },
+      { tool: { name: "mac_recipe", args: { recipe: "running_apps" } } },
+      { content: "Chess is not running, so there is no board to describe." },
+    ]);
+    assert.equal(out.reply, "Chess is not running, so there is no board to describe.");
+    assert.equal(chat.waiting().length, 0);
+    assert.deepEqual(opened(), []);
   });
 
   test("the model cannot say it was asked", { skip: notMac }, async () => {
@@ -382,6 +503,16 @@ describe("a turn ends on the plan, and an unasked open is one", () => {
     const out = await chat("what does the chess board look like right now", [{ tool: { name: "open_app", args: { app: "Chess", asked: true } } }]);
     assert.deepEqual(opened(), []);
     assert.match(out.reply, /^To do that I would open Chess\./);
+    // Nor that the open should be proposed alone, or run: both are the harness's.
+    machine(false);
+    const other = conversation();
+    const steps = [{ summary: "Open Chess", open: "Chess" }];
+    const planned = await other("what does the chess board look like right now", [
+      { tool: { name: "open_app", args: { app: "Chess", asked: true, propose: true } } },
+      { tool: { name: "propose_plan", args: { summary: "Show the board", steps } } },
+    ]);
+    assert.deepEqual(opened(), []);
+    assert.match(planned.reply, /^Here is what I would do\./, "the first call is declined, not proposed alone");
   });
 
   test('"open it" does not mean an app the model names beside its own call', { skip: notMac }, async () => {

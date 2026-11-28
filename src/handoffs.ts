@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
+import { apiProviders, askProvider, isApiProvider } from "./cloud.js";
 import { config } from "./config.js";
 import { safePath } from "./tools/fs.js";
 
@@ -74,6 +75,16 @@ const AGENTS: Record<string, { name: string; bin: string; args: string[] }> = {
     // Piped stdin is gemini's non-interactive mode; no flag needed.
     args: [],
   },
+  copilot: {
+    name: "Copilot",
+    bin: "copilot",
+    // GitHub Copilot has no API key to hold: this CLI, signed in as the
+    // person, is the way in. A piped prompt is its programmatic mode; -s
+    // prints the answer without session lines, --no-ask-user keeps it
+    // from stopping on a question, and with no --allow flag anything that
+    // needs approval is denied, so the run can only answer.
+    args: ["-s", "--no-ask-user"],
+  },
 };
 
 /**
@@ -101,20 +112,37 @@ export interface AgentInfo {
   id: string;
   name: string;
   available: boolean;
+  /** How the hand-off travels: the person's own CLI agent, or a provider's
+   *  API with a key they saved (cloud.ts). */
+  kind: "cli" | "api";
+  /** For an API: the model that would answer. */
+  model?: string;
 }
 
+/**
+ * Everything a hand-off can be run through. A CLI is listed whether or not
+ * it is installed, because the window can still copy the file for it; an
+ * API is listed only once it holds a key, because without one there is
+ * nothing to offer but a setting, and that has its own place.
+ */
 export function availableAgents(): AgentInfo[] {
-  return Object.entries(AGENTS).map(([id, a]) => ({
-    id,
-    name: a.name,
-    available: findBin(a.bin) !== null,
-  }));
+  return [
+    ...Object.entries(AGENTS).map(([id, a]) => ({
+      id,
+      name: a.name,
+      available: findBin(a.bin) !== null,
+      kind: "cli" as const,
+    })),
+    ...apiProviders().map((p) => ({ id: p.id, name: p.name, available: true, kind: "api" as const, model: p.model })),
+  ];
 }
 
 export interface HandoffDeps {
   /** Overridden in tests: which binary an agent id resolves to. */
   resolve?: (id: string) => { bin: string; args: string[] } | null;
   timeoutMs?: number;
+  /** Overridden in tests: the call to a provider's API. */
+  ask?: typeof askProvider;
 }
 
 /**
@@ -156,6 +184,8 @@ function cleanedEnv(): NodeJS.ProcessEnv {
 
 const runs = new Map<string, HandoffRun>();
 const children = new Map<string, ReturnType<typeof spawn>>();
+/** Runs that travel over an API, and how each is stopped. */
+const requests = new Map<string, AbortController>();
 const MAX_RUNS_KEPT = 20;
 const MAX_PROMPT_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -183,13 +213,91 @@ export function handoffRun(id: string): HandoffRun | null {
 
 export function cancelHandoffRun(id: string): boolean {
   const child = children.get(id);
+  const request = requests.get(id);
   const run = runs.get(id);
-  if (!child || !run || run.status !== "running") return false;
-  child.kill("SIGTERM");
+  if ((!child && !request) || !run || run.status !== "running") return false;
+  child?.kill("SIGTERM");
+  request?.abort();
   run.status = "failed";
   run.error = "cancelled";
   run.finishedAt = Date.now();
   return true;
+}
+
+/** The handoff file's text, held to the same limits whichever way it travels. */
+function readHandoff(file: string): Buffer {
+  const target = safePath(file);
+  if (!existsSync(target)) throw new HandoffRefused(`No such file: ${file}`);
+  const prompt = readFileSync(target);
+  if (prompt.length === 0 || prompt.length > MAX_PROMPT_BYTES) {
+    throw new HandoffRefused(`Refusing to send ${file}: empty or over 1MB.`);
+  }
+  return prompt;
+}
+
+function startApiRun(file: string, provider: string, deps: HandoffDeps): HandoffRun {
+  const held = apiProviders().find((p) => p.id === provider);
+  if (!held) {
+    throw new HandoffRefused(`No API key is saved for ${provider}. Add one under Connections, Cloud models.`);
+  }
+  const prompt = readHandoff(file);
+  for (const r of runs.values()) {
+    if (r.status === "running" && r.file === file && r.provider === provider) {
+      throw new HandoffRefused(`${held.name} is already running on ${file}.`);
+    }
+  }
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const run: HandoffRun = { id, provider, file, status: "running", startedAt: Date.now() };
+  runs.set(id, run);
+  const settled = listHandoffRuns().filter((r) => r.status !== "running");
+  for (const old of settled.slice(MAX_RUNS_KEPT)) runs.delete(old.id);
+
+  const control = new AbortController();
+  requests.set(id, control);
+  void (deps.ask ?? askProvider)(provider, prompt.toString("utf8"), control.signal)
+    .then(async (result) => {
+      if (run.status !== "running") return; // a cancel already spoke
+      // Past stopping from here, as a CLI run is once its process has
+      // closed: a cancel that arrived while the answer was being written
+      // said "cancelled" and the run then turned into "done".
+      requests.delete(id);
+      if (result.ok) await saveAnswer(run, file, provider, result.output);
+      else {
+        run.status = "failed";
+        run.error = result.error;
+      }
+    })
+    .catch((err: unknown) => {
+      if (run.status !== "running") return;
+      run.status = "failed";
+      run.error = (err as Error).message;
+    })
+    .finally(() => {
+      requests.delete(id);
+      run.finishedAt ??= Date.now();
+    });
+  return run;
+}
+
+/** answer-<topic>-<agent>.md beside the handoff. The prefix changes so the
+ *  reply's Send to detection does not offer to send an answer back out
+ *  again. */
+async function saveAnswer(run: HandoffRun, file: string, provider: string, text: string): Promise<void> {
+  try {
+    const base = file.replace(/\.md$/i, "").replace(/(^|\/)handoff-/, "$1answer-");
+    let rel = `${base}-${provider}.md`;
+    let out = safePath(rel);
+    for (let n = 2; existsSync(out); n++) {
+      rel = `${base}-${provider}-${n}.md`;
+      out = safePath(rel);
+    }
+    await writeFile(out, text.trim() + "\n", "utf8");
+    run.answerFile = rel;
+    run.status = "done";
+  } catch (err) {
+    run.status = "failed";
+    run.error = (err as Error).message;
+  }
 }
 
 export function startHandoffRun(
@@ -197,6 +305,10 @@ export function startHandoffRun(
   provider: string,
   deps: HandoffDeps = {},
 ): HandoffRun {
+  // A provider's API, with the key the person saved. The same job as a CLI
+  // run from here on: the reviewed file is what leaves, a person pressed
+  // the button, and the answer comes back as a file beside it.
+  if (!deps.resolve && isApiProvider(provider)) return startApiRun(file, provider, deps);
   const agent = AGENTS[provider];
   const resolved = deps.resolve
     ? deps.resolve(provider)
@@ -304,26 +416,7 @@ export function startHandoffRun(
         run.finishedAt = Date.now();
         return;
       }
-      try {
-        // answer-<topic>-<agent>.md beside the handoff. The prefix changes
-        // so the reply's Send to detection does not offer to send an
-        // answer back out again.
-        const base = file
-          .replace(/\.md$/i, "")
-          .replace(/(^|\/)handoff-/, "$1answer-");
-        let rel = `${base}-${provider}.md`;
-        let out = safePath(rel);
-        for (let n = 2; existsSync(out); n++) {
-          rel = `${base}-${provider}-${n}.md`;
-          out = safePath(rel);
-        }
-        await writeFile(out, stdout.trim() + "\n", "utf8");
-        run.answerFile = rel;
-        run.status = "done";
-      } catch (err) {
-        run.status = "failed";
-        run.error = (err as Error).message;
-      }
+      await saveAnswer(run, file, provider, stdout);
       run.finishedAt = Date.now();
     })();
   });
