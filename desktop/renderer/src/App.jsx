@@ -314,8 +314,24 @@ export function App() {
       });
       setPipelinesOpen(true);
     };
+    // A computer plan's card asking to be changed: its steps go to the
+    // same editor, laid out as steps (PipelinesDialog, planEdit).
+    const onPlan = (e) => {
+      const d = e.detail;
+      if (!d?.id || !Array.isArray(d.steps) || d.steps.length === 0) return;
+      setFlowDraft({
+        plan: { id: d.id, summary: d.summary ?? "", request: d.request ?? "" },
+        steps: d.steps,
+        nonce: Date.now(),
+      });
+      setPipelinesOpen(true);
+    };
     window.addEventListener("enio:open-flow", onFlow);
-    return () => window.removeEventListener("enio:open-flow", onFlow);
+    window.addEventListener("enio:open-plan", onPlan);
+    return () => {
+      window.removeEventListener("enio:open-flow", onFlow);
+      window.removeEventListener("enio:open-plan", onPlan);
+    };
   }, []);
 
   // What a plan's run did, arriving as a reply in the thread it was run
@@ -385,7 +401,7 @@ export function App() {
   const openPanel = useCallback((panel, view) => {
     const open = {
       accounts: () => { setConnectionsView(view === "add" ? "add-account" : "list"); setConnectionsOpen(true); },
-      connections: () => { setConnectionsView("list"); setConnectionsOpen(true); },
+      connections: () => { setConnectionsView(view === "cloud" ? "cloud" : "list"); setConnectionsOpen(true); },
       settings: () => { setSettingsView(view === "add" ? "add-account" : "list"); setSettingsOpen(true); },
       models: () => window.dispatchEvent(new CustomEvent("enio:browse-models", { detail: {} })),
       memory: () => setMemoryOpen(true),
@@ -403,6 +419,13 @@ export function App() {
   useEffect(() => {
     if (backendReady) refreshAccounts();
   }, [backendReady, refreshAccounts]);
+  // The hand-off button under a reply asks for the place a cloud model's
+  // key is saved: it sits deep in a message and has no way to open a panel.
+  useEffect(() => {
+    const onCloud = () => openPanel("connections", "cloud");
+    window.addEventListener("enio:open-cloud-models", onCloud);
+    return () => window.removeEventListener("enio:open-cloud-models", onCloud);
+  }, [openPanel]);
 
   // Polled, not pushed: a background command starts and dies outside the turn
   // stream, and the count is what puts it in front of the user at all. Cheap
@@ -791,7 +814,10 @@ export function App() {
         trimmed = `${trimmed} @canvas`;
       }
 
-      setInput("");
+      // Only what was sent from the composer clears it: a card's button
+      // (Try again, the answer to a question) sends its own text, and took
+      // a half-typed message with it.
+      setInput((typed) => (typed.trim() === text.trim() ? "" : typed));
       // Sending re-follows: whatever you were reading, you want to see your
       // own message land and the answer that follows it.
       followRef.current = true;
@@ -1161,7 +1187,7 @@ export function App() {
         running={running}
         onCommands={() => setCommandsOpen(true)}
         onAgents={() => setAgentsOpen(true)}
-        onConnections={() => setConnectionsOpen(true)}
+        onConnections={() => openPanel("connections")}
         onSettings={() => setSettingsOpen(true)}
         avatarOn={avatarMode !== "off"}
         onToggleAvatar={avatarCap ? () => (avatarMode === "off" ? setAvatarMode("pip") : hideAvatar()) : undefined}
@@ -1201,6 +1227,7 @@ export function App() {
         }}
         draft={flowDraft}
         abilities={capabilities.abilities ?? []}
+        categories={capabilities.abilityCategories ?? []}
         showRecipes={isMac}
       />
       <MemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} />
@@ -1478,7 +1505,7 @@ export function App() {
             : undefined
         }
         onAttachStanding={attachStanding}
-        onManageConnections={() => setConnectionsOpen(true)}
+        onManageConnections={() => openPanel("connections")}
         onAttached={(names) =>
           setSessionFiles((prev) => [...new Set([...prev, ...names])])
         }

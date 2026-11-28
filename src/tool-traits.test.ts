@@ -122,10 +122,11 @@ describe("the traits table", () => {
     // And the other way: every name the reader branches on is a maker.
     // Read from its source, because it looks at the name before the text
     // and so returns nothing for any other tool whatever it is handed.
-    // handoff_saved is the harness recording its own save, not a tool.
+    // handoff_saved and note_saved are the harness recording its own
+    // saves, not tools.
     const reader = readFileSync(join(ROOT, "src", "artifacts.ts"), "utf8");
     const read = [...reader.matchAll(/tool === "([a-z_]+)"/g)].map((m) => m[1]!);
-    assert.deepEqual([...new Set(read)].sort(), [...makers, "handoff_saved"].sort());
+    assert.deepEqual([...new Set(read)].sort(), [...makers, "handoff_saved", "note_saved"].sort());
   });
 
   test("a tool that makes something acts", () => {

@@ -97,7 +97,12 @@ export function listNotes(): NoteMeta[] {
   return notes.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export function createNote(title?: string): NoteMeta {
+/**
+ * A new note. `body` is for a note made with its text already written
+ * (the harness, placing what a turn wrote: agent.ts): the window's own New
+ * note button makes an empty one and the editor saves what is typed.
+ */
+export function createNote(title?: string, body?: string): NoteMeta {
   const clean = (title ?? "").trim() || "Untitled note";
   const slug =
     clean
@@ -109,7 +114,8 @@ export function createNote(title?: string): NoteMeta {
   let name = `${slug}.md`;
   for (let n = 2; existsSync(join(root, name)); n++) name = `${slug}-${n}.md`;
   const full = join(root, name);
-  writeFileSync(full, `# ${clean}\n\n`, "utf8");
+  const text = (body ?? "").trim();
+  writeFileSync(full, text ? `# ${clean}\n\n${text}\n` : `# ${clean}\n\n`, "utf8");
   const stat = statSync(full);
   return { name, title: clean, updatedAt: stat.mtimeMs, size: stat.size };
 }

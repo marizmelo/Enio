@@ -17,7 +17,7 @@ process.env.ENIO_MACHINE_STATE_DIR = join(scratch, "machine");
 mkdirSync(process.env.ENIO_WORKSPACE, { recursive: true });
 mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 
-const { ABILITIES, PORT_TYPES, abilityAvailability } = await import("./abilities.js");
+const { ABILITIES, ABILITY_CATEGORIES, PORT_TYPES, abilityAvailability } = await import("./abilities.js");
 const { SPECIALISTS } = await import("./specialists.js");
 const { desktopControlStored, setDesktopControl } = await import("./automation.js");
 const { desktopEnabled } = await import("./tools/desktop.js");
@@ -26,6 +26,18 @@ test("ability ids are unique and kebab-case", () => {
   const ids = ABILITIES.map((a) => a.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const id of ids) assert.match(id, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+});
+
+test("every ability is in one category of the closed list, and no category is empty", () => {
+  // The editor draws one group per category: an ability in none would be
+  // on no list at all, and nothing else would say so.
+  const known = ABILITY_CATEGORIES.map((c) => c.id) as string[];
+  for (const ability of ABILITIES) {
+    assert.ok(known.includes(ability.category), `${ability.id}: unknown category ${ability.category}`);
+  }
+  for (const id of known) {
+    assert.ok(ABILITIES.some((a) => a.category === id), `category ${id} holds nothing`);
+  }
 });
 
 test("every ability pins a real specialist and stays inside its tool set", () => {

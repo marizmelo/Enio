@@ -31,7 +31,9 @@ import {
   ShoppingCart,
   Sparkles,
   Square,
+  SquareTerminal,
   Trash2,
+  Undo2,
   Wand2,
   X,
 } from "lucide-react";
@@ -51,7 +53,13 @@ import {
   savePipelineAsSkill,
   stopPipeline,
   suggestPipelines,
+  revisePipelineGraph,
+  revisePlanSteps,
+  testPlanStep,
 } from "@/lib/pipelines";
+import { automationChanges, edgesDiffer, planChanges } from "@/lib/changes";
+import { groupAbilities, planGroups, unavailableWord } from "@/lib/palette";
+import { ChangeProposal } from "@/components/ChangeProposal";
 import { clearSchedule, listTasks, setSchedule } from "@/lib/tasks";
 import { DAY_NAMES, composeSchedule, describeSchedule, parseSchedule } from "@/lib/schedule";
 import { RecipesPanel } from "@/components/RecipesPanel";
@@ -108,7 +116,65 @@ function AbilityNode({ data, selected }) {
   );
 }
 
-const nodeTypes = { ability: AbilityNode };
+const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python" };
+
+/**
+ * One step of a computer plan on the canvas: what it does, which
+ * interpreter runs it, and the first line of the text that runs.
+ *
+ * A plan is not an automation underneath -- its steps are scripts, run in
+ * order by the plan's own approval, where an automation's are agents. It
+ * is laid out here as steps all the same, because this is where a person
+ * changes a list of steps: by hand, or by asking and seeing what would
+ * change. The handles are for show: a plan's order is its only wiring.
+ *
+ * Steps go top to bottom. Left to right, in the app's own window the
+ * canvas beside the step panel is about 330 points wide: three steps
+ * fitted only at half size and a fourth was cut off at both edges.
+ */
+function ScriptNode({ data, selected }) {
+  return (
+    <div
+      className={`w-60 rounded-lg border bg-background px-3 py-2 text-left shadow-sm ${
+        selected ? "border-foreground/40" : ""
+      }`}
+    >
+      <Handle type="target" position={Position.Top} isConnectable={false} className="!bg-muted-foreground" />
+      <div className="flex items-center gap-1.5">
+        <SquareTerminal className="size-3.5 shrink-0" />
+        <span className="truncate text-xs font-medium">
+          {data.index}. {data.summary || "(no summary)"}
+        </span>
+      </div>
+      <p className="mt-1 truncate font-mono text-[10px] leading-tight text-muted-foreground">
+        {KIND_LABEL[data.kind ?? "applescript"]} · {String(data.script ?? "").split("\n")[0]}
+      </p>
+      <Handle type="source" position={Position.Bottom} isConnectable={false} className="!bg-muted-foreground" />
+    </div>
+  );
+}
+
+/** A plan's steps as canvas nodes, top to bottom in the order they run. */
+function planNodes(steps) {
+  return steps.map((step, i) => ({
+    id: `s${i + 1}`,
+    type: "script",
+    position: { x: 40, y: 40 + i * 84 },
+    draggable: false,
+    data: { index: i + 1, summary: step.summary ?? "", script: step.script ?? "", kind: step.kind ?? "applescript" },
+  }));
+}
+// A short plan is not blown up to fill the canvas: past full size its
+// steps ran under the zoom buttons in the corner.
+const PLAN_FIT = [{}, { maxZoom: 1 }];
+/** Why an agent step cannot go into a computer plan, said when one is picked. */
+const agentStepNote = (ability) =>
+  `${ability.title} is an agent step. A computer plan runs scripts only, so it cannot be added to this plan. It can be a step of an automation.`;
+const planEdges = (nodes) =>
+  nodes.slice(1).map((n, i) => ({ id: `${nodes[i].id}-${n.id}`, source: nodes[i].id, target: n.id }));
+const planSteps = (nodes) => nodes.map((n) => ({ summary: n.data.summary, script: n.data.script, kind: n.data.kind }));
+
+const nodeTypes = { ability: AbilityNode, script: ScriptNode };
 
 function agoShort(ts) {
   if (!ts) return null;
@@ -138,7 +204,7 @@ function layout(nodes, edges) {
 /** The steps that use a connected account, and so can be told whose. */
 const ACCOUNT_STEPS = new Set(["read-email", "send-email", "calendar"]);
 
-export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipes = false, draft = null }) {
+export function PipelinesDialog({ open, onOpenChange, abilities = [], categories = [], showRecipes = false, draft = null }) {
   const [saved, setSaved] = useState([]);
   const [view, setView] = useState("list"); // list | canvas
   const [current, setCurrent] = useState(null); // {id?, name, vouched?}
@@ -174,6 +240,47 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
   // for. Both tabs hold things that RUN — know-how moved out to its own
   // surface, because a skill informs and cannot act.
   const [tab, setTab] = useState("automations");
+  // A computer plan opened from the conversation, being changed here:
+  // { id, summary, request }. Its steps are on the canvas as script
+  // nodes. Null whenever the canvas holds an automation.
+  const [planEdit, setPlanEdit] = useState(null);
+  // A change asked for in words. `proposal` is what came back, held
+  // beside the canvas until it is approved or discarded; `undoStack` is
+  // the canvas as it was before each approved change.
+  const [changeText, setChangeText] = useState("");
+  const [proposal, setProposal] = useState(null);
+  const [revising, setRevising] = useState(false);
+  const [undoStack, setUndoStack] = useState([]);
+  const [stepTest, setStepTest] = useState(null); // { id, ok, output } | { id, running: true }
+  // Bumped whenever the canvas is given something else to show. A change
+  // that was asked for, approved or kept for reverting belongs to the
+  // canvas it was made on: carried over, "Revert" on automation B put
+  // automation A's steps there, and Update then saved them under B's name.
+  // Said when an agent step is picked while a computer plan is open.
+  const [paletteNote, setPaletteNote] = useState("");
+  // Asked once when a changed plan is about to be closed (below, close()).
+  const [leaving, setLeaving] = useState(false);
+  const canvasToken = useRef(0);
+  // The canvas fits its view once, when it opens. A step that an approved
+  // change added was laid out past the right edge, so the change the
+  // person had just approved was the one thing they could not see.
+  const flow = useRef(null);
+  const [refit, setRefit] = useState(0);
+  useEffect(() => {
+    if (refit > 0) flow.current?.fitView({ duration: 200, ...PLAN_FIT[planEdit ? 1 : 0] });
+    // Only an approved, reverted or added step asks for this; opening a
+    // plan fits through the canvas's own first fit.
+  }, [refit]);
+  const leaveCanvas = useCallback(() => {
+    canvasToken.current += 1;
+    setPaletteNote("");
+    setLeaving(false);
+    setProposal(null);
+    setUndoStack([]);
+    setChangeText("");
+    setRevising(false);
+    setStepTest(null);
+  }, []);
   // pipelineId -> its auto-schedule task; user-named CLI tasks never land here.
   const [schedules, setSchedules] = useState({});
   const [schedulerRunning, setSchedulerRunning] = useState(true);
@@ -209,7 +316,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
       })
       .catch(() => setAccounts([]));
   }, [open]);
-  const composable = abilities.filter((a) => a.availability === "available" && a.id !== "chat");
+  // "chat" is the launcher's tile for a plain conversation; as a step it is Prompt.
+  const palette = abilities.filter((a) => a.id !== "chat");
 
   const refresh = useCallback(() => {
     listPipelines().then(setSaved).catch(() => setSaved([]));
@@ -237,8 +345,10 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
       setDrafts(null);
       setEditorFor(null);
       setConfirmDelete(null);
+      setPlanEdit(null);
+      leaveCanvas();
     }
-  }, [open, refresh]);
+  }, [open, refresh, leaveCanvas]);
 
   /** Opens the editor seeded from the existing schedule, or sane defaults. */
   const openScheduleEditor = (pipelineId, existingCron) => {
@@ -292,6 +402,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
    *  node.data so the canvas needs no lookups while dragging. */
   const toFlow = useCallback(
     (pipelineNodes, pipelineEdges) => {
+      // An automation's graph is going onto the canvas: whatever plan was
+      // being changed here is no longer what it shows.
+      setPlanEdit(null);
       const flowNodes = layout(
         pipelineNodes.map((n) => ({
           id: n.id,
@@ -319,6 +432,23 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
   // request kept as its description. It runs after the reset-on-open effect
   // above, which is what lets it win the view when both fire together.
   const draftNonce = draft?.nonce ?? null;
+  // A computer plan handed over from its card: its steps go on the canvas
+  // as steps, to be changed and handed back. It is not run from here and
+  // not saved from here; both stay with the plan's own approval.
+  useEffect(() => {
+    if (!open || !draft?.plan || !draft?.steps?.length) return;
+    setNodes(planNodes(draft.steps));
+    setEdges([]);
+    setPlanEdit(draft.plan);
+    setCurrent({ name: "" });
+    setName("");
+    setHasRun(false);
+    setLastRunId(null);
+    setArtifacts([]);
+    setSelectedNode(null);
+    leaveCanvas();
+    setView("canvas");
+  }, [open, draftNonce]);
   useEffect(() => {
     if (!open || !draft?.nodes?.length) return;
     toFlow(
@@ -336,6 +466,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
     setLastRunId(draft.runId ?? null);
     setArtifacts([]);
     setSelectedNode(null);
+    leaveCanvas();
     setView("canvas");
     // Keyed on the nonce alone: it is what says "a new draft arrived".
     // toFlow changes whenever the abilities list reloads, and re-running on
@@ -383,8 +514,154 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
     onOpenChange(false);
   };
 
+  // ---- a plan on the canvas ------------------------------------------------
+  const renumber = (ns) => planNodes(planSteps(ns));
+  const editStep = (id, patch) =>
+    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)));
+  const moveStep = (id, by) => {
+    setNodes((ns) => {
+      const at = ns.findIndex((n) => n.id === id);
+      const to = at + by;
+      if (at < 0 || to < 0 || to >= ns.length) return ns;
+      const steps = planSteps(ns);
+      [steps[at], steps[to]] = [steps[to], steps[at]];
+      return planNodes(steps);
+    });
+    // Ids follow position, so the step that moved has another one now.
+    setSelectedNode((cur) => {
+      const n = Number(String(cur ?? "").slice(1)) + by;
+      return Number.isFinite(n) && n >= 1 ? `s${n}` : null;
+    });
+    setStepTest(null);
+  };
+  const removeStep = (id) => {
+    setNodes((ns) => renumber(ns.filter((n) => n.id !== id)));
+    setSelectedNode(null);
+    setStepTest(null);
+  };
+  const addStep = (kind = "shell") => {
+    setPaletteNote("");
+    setNodes((ns) => planNodes([...planSteps(ns), { summary: "New step", script: "", kind }]));
+    setSelectedNode(`s${nodes.length + 1}`);
+    setRefit((n) => n + 1);
+  };
+  const testStep = async (node) => {
+    setStepTest({ id: node.id, running: true });
+    try {
+      const out = await testPlanStep(planEdit.id, node.data.index - 1, node.data.script, node.data.kind);
+      setStepTest({ id: node.id, ok: out.ok, output: out.output });
+    } catch (err) {
+      setStepTest({ id: node.id, ok: false, output: String(err?.message ?? err) });
+    }
+  };
+  /** Hand the changed steps back to the plan's card, where it is run. */
+  const usePlanInChat = () => {
+    window.dispatchEvent(
+      new CustomEvent("enio:plan-edited", { detail: { id: planEdit.id, steps: planSteps(nodes).filter((s) => s.script.trim()) } }),
+    );
+    setLeaving(false);
+    onOpenChange(false);
+  };
+  // A plan's changes live only here until "Use in chat". Back, the close
+  // button and a click outside all threw them away without a word, an
+  // approved change included; leaving a changed plan is asked about once.
+  const planChanged =
+    Boolean(planEdit) &&
+    JSON.stringify(planSteps(nodes)) !==
+      JSON.stringify((draft?.steps ?? []).map((st) => ({ summary: st.summary ?? "", script: st.script ?? "", kind: st.kind ?? "applescript" })));
+  const close = () => {
+    if (running) return;
+    if (planChanged && !leaving) setLeaving(true);
+    else {
+      setLeaving(false);
+      onOpenChange(false);
+    }
+  };
+
+  // ---- a change asked for in words -----------------------------------------
+  /** Ask for the change and hold what comes back beside the canvas. */
+  const previewChange = async () => {
+    const instruction = changeText.trim();
+    if (!instruction || nodes.length === 0 || running || revising) return;
+    const token = canvasToken.current;
+    setRevising(true);
+    setError("");
+    try {
+      if (planEdit) {
+        const before = planSteps(nodes);
+        const after = await revisePlanSteps(planEdit.id, before, instruction);
+        if (token !== canvasToken.current) return;
+        setProposal({ kind: "plan", instruction, rows: planChanges(before, after), after });
+      } else {
+        const before = fromFlow();
+        const after = await revisePipelineGraph(
+          { nodes: before.nodes, edges: before.edges },
+          instruction,
+        );
+        if (token !== canvasToken.current) return;
+        // A new step that nothing here can feed and that feeds nothing is
+        // left unwired by the server, never wired wrongly. Said on its
+        // row: unsaid, it looked connected in a list and ran on its own.
+        const wired = new Set(after.edges.flatMap((e) => [e.from, e.to]));
+        const rows = automationChanges(before.nodes, after.nodes).map((row) =>
+          row.status === "added" && after.nodes.length > 1 && !wired.has(row.after.id) ? { ...row, unwired: true } : row,
+        );
+        setProposal({
+          kind: "automation",
+          instruction,
+          rows,
+          wiringChanged: edgesDiffer(before.edges, after.edges),
+          after,
+        });
+      }
+    } catch (err) {
+      if (token === canvasToken.current) setError(String(err?.message ?? err));
+    } finally {
+      if (token === canvasToken.current) setRevising(false);
+    }
+  };
+  /** Take the proposal: the canvas becomes it, and the canvas as it was is
+   *  kept so the change can be reverted. */
+  const approveChange = () => {
+    if (!proposal || running) return;
+    setUndoStack((stack) => [...stack, { nodes, edges, hasRun, lastRunId }]);
+    if (proposal.kind === "plan") {
+      setNodes(planNodes(proposal.after));
+    } else {
+      // A step put in the middle has no place of its own, and laid out by
+      // itself it landed exactly on the step it displaced, hidden under
+      // it. When steps were added the whole graph is laid out again.
+      const added = proposal.rows.some((r) => r.status === "added");
+      toFlow(
+        added ? proposal.after.nodes.map((n) => ({ ...n, position: undefined })) : proposal.after.nodes,
+        proposal.after.edges,
+      );
+      // Changed since it last ran: it has not been seen to work as it is.
+      setHasRun(false);
+      setLastRunId(null);
+    }
+    setSelectedNode(null);
+    setStepTest(null);
+    setProposal(null);
+    setChangeText("");
+    setRefit((n) => n + 1);
+  };
+  const revertChange = () => {
+    const last = undoStack.at(-1);
+    if (!last) return;
+    setNodes(last.nodes);
+    setEdges(last.edges);
+    setHasRun(last.hasRun);
+    setLastRunId(last.lastRunId);
+    setUndoStack((stack) => stack.slice(0, -1));
+    setSelectedNode(null);
+    setStepTest(null);
+    setRefit((n) => n + 1);
+  };
+
   const compose = async () => {
     if (!prompt.trim()) return;
+    leaveCanvas();
     setBusy(true);
     setError("");
     try {
@@ -579,6 +856,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
   /** A draft opens unsaved: naming and saving it is the user's act, and the
    *  save is also what makes it teachable once it runs successfully. */
   const openDraft = (draft) => {
+    leaveCanvas();
     setCurrent({ name: "" });
     setName("");
     setHasRun(false);
@@ -593,6 +871,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
   };
 
   const openSaved = async (summary) => {
+    leaveCanvas();
     try {
       const pipeline = await getPipeline(summary.id);
       setCurrent({ id: pipeline.id, name: pipeline.name, vouched: summary.vouched === true });
@@ -640,11 +919,13 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
   const selected = selectedNode ? nodes.find((n) => n.id === selectedNode) : null;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !running && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(next) => (next ? !running && onOpenChange(true) : close())}>
       <DialogContent className="flex h-[80vh] w-[80vw] max-w-none flex-col gap-3 sm:max-w-none">
         <DialogHeader className="shrink-0">
           <div className="flex items-center gap-3">
-            <DialogTitle>{view === "list" && tab === "recipes" ? "Scripts" : "Automations"}</DialogTitle>
+            <DialogTitle>
+              {view === "canvas" && planEdit ? "Plan" : view === "list" && tab === "recipes" ? "Scripts" : "Automations"}
+            </DialogTitle>
             {view === "list" && showRecipes && (
               <nav className="flex gap-1 text-xs">
                 {[
@@ -666,11 +947,37 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
             )}
           </div>
           <DialogDescription>
-            {view === "list" && tab === "recipes"
+            {view === "canvas" && planEdit
+              ? `${planEdit.summary} — change a step by hand, or describe a change and see what it would do before taking it. The plan is not run from here, only from its card in the conversation. Testing a step does run that one step.`
+              : view === "list" && tab === "recipes"
               ? "Tested computer scripts a step can pick by name instead of writing from scratch — the same list the agent chooses from in chat."
               : "Chain abilities into one flow. Each step runs as its own narrow turn — the graph is yours, and nothing runs until you press run."}
           </DialogDescription>
         </DialogHeader>
+        {leaving && planEdit && view === "canvas" && (
+          <div
+            className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs"
+            data-testid="plan-leaving"
+          >
+            <span className="mr-auto">This plan was changed here, and its card does not have the changes yet.</span>
+            <Button size="sm" className="gap-1" onClick={usePlanInChat}>
+              <Check className="size-3.5" /> Use in chat
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setLeaving(false);
+                onOpenChange(false);
+              }}
+            >
+              Discard the changes
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setLeaving(false)}>
+              Keep editing
+            </Button>
+          </div>
+        )}
 
         {error && <p className="shrink-0 text-xs text-destructive">{error}</p>}
         {finale && <p className="shrink-0 text-xs text-muted-foreground">{finale}</p>}
@@ -919,6 +1226,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
                   setNodes([]);
                   setEdges([]);
                   setSelectedNode(null);
+                  setPlanEdit(null);
+                  leaveCanvas();
                   setView("canvas");
                 }}
               >
@@ -938,51 +1247,197 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
             </div>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 gap-2">
-            {/* Palette: only available abilities — a step that cannot run has
-                no business on the canvas. */}
-            <div className="flex w-40 shrink-0 flex-col gap-1 overflow-y-auto">
-              <button
-                className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
-                onClick={() => {
-                  if (!running) {
-                    setView("list");
-                    refresh();
-                  }
-                }}
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+          {/* A change asked for in words. What comes back is shown beside
+              what is here, and applied only when approved. */}
+          <form
+            className="flex shrink-0 items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              previewChange();
+            }}
+          >
+            <input
+              className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-1.5 text-xs"
+              placeholder={
+                planEdit
+                  ? "Describe a change to this plan — “do the second step in Python”, “add a step that closes the window”"
+                  : "Describe a change to this automation — “add a step that emails me the result”, “make the summary shorter”"
+              }
+              value={changeText}
+              disabled={running || revising || Boolean(proposal)}
+              onChange={(e) => setChangeText(e.target.value)}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              className="gap-1"
+              disabled={running || revising || Boolean(proposal) || Boolean(stepTest?.running) || !changeText.trim() || nodes.length === 0}
+            >
+              {revising ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
+              {revising ? "Working it out…" : "See the change"}
+            </Button>
+            {undoStack.length > 0 && !proposal && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="gap-1"
+                // While a step is being tested: its result is filed by step
+                // number, and a revert renumbers them under it.
+                disabled={running || revising || Boolean(stepTest?.running)}
+                onClick={revertChange}
               >
-                ← All automations
-              </button>
-              {composable.map((a) => {
-                const Icon = ICONS[a.icon] ?? Sparkles;
-                return (
-                  <button
-                    key={a.id}
-                    disabled={running}
-                    title={a.description}
-                    onClick={() => addAbilityNode(a)}
-                    className="flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted"
-                  >
-                    <Icon className="size-3.5 shrink-0" />
-                    <span className="truncate">{a.title}</span>
-                    <Plus className="ml-auto size-3 shrink-0 text-muted-foreground" />
-                  </button>
-                );
-              })}
+                <Undo2 className="size-3.5" /> Revert last change
+              </Button>
+            )}
+          </form>
+          <div className="relative flex min-h-0 flex-1 gap-2">
+            {/* Over the whole editor, not the canvas alone: with the side
+                panels live, a step edited or added while a change was
+                being read was thrown away by Approve, unshown. */}
+            {proposal && (
+              <ChangeProposal
+                kind={proposal.kind}
+                rows={proposal.rows}
+                instruction={proposal.instruction}
+                wiringChanged={proposal.wiringChanged}
+                abilityTitle={(id) => byId.get(id)?.title ?? id}
+                onApprove={approveChange}
+                onDiscard={() => setProposal(null)}
+              />
+            )}
+            {revising && !proposal && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/70 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" /> Working out what would change. Nothing is being changed.
+              </div>
+            )}
+            {/* Every kind of step there is, grouped the way the agent sorts
+                them (lib/palette.js). One that cannot be added is still
+                listed, dimmed, with a word for why: left off, a person
+                looking for "Send email" could not tell an ability that
+                needs setting up from one that does not exist. */}
+            <div className="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto pr-1" data-testid="step-palette">
+              {planEdit ? (
+                <button
+                  className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
+                  onClick={close}
+                >
+                  ← Back to the conversation
+                </button>
+              ) : (
+                <button
+                  className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    if (!running) {
+                      leaveCanvas();
+                      setView("list");
+                      refresh();
+                    }
+                  }}
+                >
+                  ← All automations
+                </button>
+              )}
+              {planEdit && (
+                <p className="text-[10px] leading-tight text-muted-foreground">
+                  The steps run in this order, top to bottom, and stop at the first one that fails.
+                </p>
+              )}
+              {paletteNote && (
+                // Sticky: picked from the bottom of the list, a note at its
+                // top was said where nobody was looking.
+                <p
+                  className="sticky top-0 z-10 rounded border border-amber-500/40 bg-background px-2 py-1 text-[10px] leading-tight shadow-sm"
+                  data-testid="palette-note"
+                >
+                  {paletteNote}
+                </p>
+              )}
+              {(planEdit ? planGroups(categories, palette) : groupAbilities(categories, palette)).map((group) => (
+                <div key={group.id} className="flex flex-col gap-1" data-group={group.id}>
+                  <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {group.title}
+                  </p>
+                  {(group.scripts ?? []).map((script) => (
+                    <button
+                      key={script.kind}
+                      title={`Add a step run as ${script.title}`}
+                      onClick={() => addStep(script.kind)}
+                      className="flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted"
+                    >
+                      <SquareTerminal className="size-3.5 shrink-0" />
+                      <span className="truncate">{script.title}</span>
+                      <Plus className="ml-auto size-3 shrink-0 text-muted-foreground" />
+                    </button>
+                  ))}
+                  {group.items.map((a) => {
+                    const Icon = ICONS[a.icon] ?? Sparkles;
+                    const word = planEdit ? "agent" : unavailableWord(a);
+                    return (
+                      <button
+                        key={a.id}
+                        disabled={running || (!planEdit && Boolean(word))}
+                        title={
+                          planEdit
+                            ? `${a.description} An agent step: it runs in an automation, not in a computer plan.`
+                            : word
+                              ? `${a.description} ${a.setup?.summary ?? (word === "soon" ? "Not built yet." : "Needs setting up.")}`
+                              : a.description
+                        }
+                        onClick={() => (planEdit ? setPaletteNote(agentStepNote(a)) : addAbilityNode(a))}
+                        className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted ${
+                          word ? "opacity-55" : ""
+                        }`}
+                      >
+                        <Icon className="size-3.5 shrink-0" />
+                        <span className="truncate">{a.title}</span>
+                        {word ? (
+                          <span className="ml-auto shrink-0 text-[9px] uppercase tracking-wide text-muted-foreground">{word}</span>
+                        ) : (
+                          <Plus className="ml-auto size-3 shrink-0 text-muted-foreground" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
 
-            <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
+            <div className="min-h-0 min-w-40 flex-1 overflow-hidden rounded-md border">
               <ReactFlow
-                nodes={nodes}
-                edges={edges}
+                // A plan's steps are rebuilt when one is moved or added, which
+                // drops the canvas's own selection: the panel went on editing
+                // a step that no longer looked chosen.
+                nodes={planEdit ? nodes.map((n) => ({ ...n, selected: n.id === selectedNode })) : nodes}
+                edges={planEdit ? planEdges(nodes) : edges}
                 nodeTypes={nodeTypes}
-                onNodesChange={(changes) => !running && setNodes((ns) => applyNodeChanges(changes, ns))}
-                onEdgesChange={(changes) => !running && setEdges((es) => applyEdgeChanges(changes, es))}
-                onConnect={(conn) => !running && setEdges((es) => addEdge(conn, es))}
-                isValidConnection={isValidConnection}
-                onNodeClick={(_e, node) => setSelectedNode(node.id)}
-                onPaneClick={() => setSelectedNode(null)}
+                onNodesChange={(changes) =>
+                  !running &&
+                  setNodes((ns) =>
+                    // A plan's steps are removed and moved from the panel
+                    // beside the canvas, which keeps their numbers right.
+                    applyNodeChanges(planEdit ? changes.filter((c) => c.type === "select") : changes, ns),
+                  )
+                }
+                onEdgesChange={(changes) => !running && !planEdit && setEdges((es) => applyEdgeChanges(changes, es))}
+                onConnect={(conn) => !running && !planEdit && setEdges((es) => addEdge(conn, es))}
+                isValidConnection={planEdit ? () => false : isValidConnection}
+                onNodeClick={(_e, node) => {
+                  setPaletteNote("");
+                  setSelectedNode(node.id);
+                }}
+                onPaneClick={() => {
+                  setPaletteNote("");
+                  setSelectedNode(null);
+                }}
                 fitView
+                // Fitting stops at the smallest zoom, and at the default
+                // (half size) a longer automation ran off the canvas.
+                minZoom={0.2}
+                fitViewOptions={PLAN_FIT[planEdit ? 1 : 0]}
+                onInit={(instance) => (flow.current = instance)}
                 proOptions={{ hideAttribution: true }}
               >
                 <Background gap={16} />
@@ -990,8 +1445,85 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
               </ReactFlow>
             </div>
 
-            <div className="flex w-56 shrink-0 flex-col gap-2">
-              {selected ? (
+            <div className={`flex shrink flex-col gap-2 ${planEdit ? "w-[min(20rem,38%)]" : "w-56"}`}>
+              {selected && selected.type === "script" ? (
+                <>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-medium">Step {selected.data.index}</span>
+                    <span className="flex items-center gap-1">
+                      <button
+                        className="rounded border px-1.5 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-40"
+                        title="Run this step earlier"
+                        disabled={selected.data.index === 1 || Boolean(stepTest?.running)}
+                        onClick={() => moveStep(selected.id, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        className="rounded border px-1.5 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-40"
+                        title="Run this step later"
+                        disabled={selected.data.index === nodes.length || Boolean(stepTest?.running)}
+                        onClick={() => moveStep(selected.id, 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        className="text-muted-foreground hover:text-destructive disabled:opacity-40"
+                        title="Remove step"
+                        disabled={nodes.length === 1 || Boolean(stepTest?.running)}
+                        onClick={() => removeStep(selected.id)}
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </span>
+                  </div>
+                  <input
+                    className="rounded-md border bg-transparent px-2 py-1 text-xs"
+                    placeholder="What this step does"
+                    value={selected.data.summary}
+                    onChange={(e) => editStep(selected.id, { summary: e.target.value })}
+                  />
+                  <select
+                    className="rounded-md border bg-background px-2 py-1 text-xs"
+                    value={selected.data.kind}
+                    onChange={(e) => editStep(selected.id, { kind: e.target.value })}
+                  >
+                    {Object.entries(KIND_LABEL).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  {/* The exact text that runs: what is read here is what is
+                      consented to on the card. */}
+                  <textarea
+                    className="min-h-40 flex-1 resize-none rounded-md border bg-muted px-2 py-1.5 font-mono text-[11px] leading-relaxed outline-none focus:bg-background"
+                    spellCheck={false}
+                    value={selected.data.script}
+                    onChange={(e) => editStep(selected.id, { script: e.target.value })}
+                  />
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={stepTest?.running || !selected.data.script.trim()}
+                      onClick={() => testStep(selected)}
+                    >
+                      {stepTest?.running && stepTest.id === selected.id ? "Running…" : "Test this step"}
+                    </Button>
+                    {stepTest && !stepTest.running && stepTest.id === selected.id && (
+                      <span className={`text-xs ${stepTest.ok ? "text-emerald-600" : "text-destructive"}`}>
+                        {stepTest.ok ? "worked" : "failed"}
+                      </span>
+                    )}
+                  </div>
+                  {stepTest && !stepTest.running && stepTest.id === selected.id && stepTest.output && (
+                    <pre className="max-h-28 overflow-auto rounded-md border px-2 py-1 text-[11px]">
+                      <code>{stepTest.output}</code>
+                    </pre>
+                  )}
+                </>
+              ) : selected ? (
                 <>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium">{selected.data.title}</span>
@@ -1077,11 +1609,28 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
                 </>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Click a step to edit its guidance. Drag between the dots to connect steps —
-                  connections that make no sense are refused.
+                  {planEdit
+                    ? "Click a step to read and change the exact text it runs, test it alone, move it or remove it."
+                    : "Click a step to edit its guidance. Drag between the dots to connect steps — connections that make no sense are refused."}
                 </p>
               )}
 
+              {planEdit ? (
+                <div className="mt-auto flex flex-col gap-1.5">
+                  <Button
+                    size="sm"
+                    className="gap-1"
+                    disabled={Boolean(proposal) || !nodes.some((n) => n.data.script?.trim())}
+                    onClick={usePlanInChat}
+                  >
+                    <Check className="size-3.5" /> Use in chat
+                  </Button>
+                  <p className="text-[10px] leading-tight text-muted-foreground">
+                    Puts these steps back on the plan's card, where you run it. A step you
+                    tested here has already run once.
+                  </p>
+                </div>
+              ) : (
               <div className="mt-auto flex flex-col gap-1.5">
                 <input
                   className="rounded-md border bg-transparent px-2 py-1 text-xs"
@@ -1145,7 +1694,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], showRecipe
                   </p>
                 )}
               </div>
+              )}
             </div>
+          </div>
           </div>
         )}
       </DialogContent>

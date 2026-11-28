@@ -207,12 +207,40 @@ revision. The outcome goes back into the conversation assembled from the
 row, never from a model. Whoever holds the bearer token can send a waiting
 message; `docs/remote-access.md` says so and must keep saying so.
 
+**A cloud model's key goes in and never comes back out, and no tool sends
+with it.** Keys for "ask a bigger model" are saved in the window
+(Connections → Cloud models) to `cloud.json`, owner-only. `GET /cloud` says
+whether one is held and which model would answer, never the key; anything
+shown after a failed request has the key taken out first (`scrub`: a
+provider can echo it, and so can the runtime's own error); the window clears
+its field the moment a key is saved. A key exported in the environment is
+used only once the person says so (`setCloudEnv`): counted at once, it put a
+billed sender on the hand-off button with nothing chosen. The shell tool
+refuses a command that names `cloud.json` or the token and runs without the
+exported keys (`tools/shell.ts`), which is a guard against the one-line read,
+not a wall: that tool runs as the person. Do not claim more than that. A hand-off run
+through a key (`startApiRun` in `handoffs.ts`) is the same job as one run
+through the person's own CLI agent: the reviewed file is what leaves, and a
+person pressed the button. `cloud.test.ts` holds a test that no tool's name
+looks like a way to the cloud; do not add one, and do not make a send
+automatic, a fallback, or a step of an automation. Data leaving the machine
+is the decision that has to stay loud. Which model answers is the person's
+setting, not a constant here: the default goes stale the day a provider
+ships its next one. A provider is added by one row in `API_TARGETS` with its
+request style read from that provider's own reference, never assumed from
+another's: Grok documents a different form from OpenAI's, and GitHub Copilot
+has no key at all, only its CLI.
+
 **An app is opened when the person asked for it; otherwise it is
 proposed.** The harness marks every `open_app` call in a conversation with
 whether the message asked for that app (`openAsked` in `agent.ts`), written
-over whatever the call carried. Unasked and not running, the open becomes a
-one-step plan and the turn ends; unasked and already running, nothing
-happens and the model carries on. This is not the irreversibility gate —
+over whatever the call carried. Unasked and already running, nothing
+happens and the model carries on. Unasked and not running, nothing opens
+and the model is asked for ONE plan whose first step opens the app and
+whose other steps do the rest, so the person approves once; when it does
+not come back with a plan (or desktop control is off, so there is no
+`propose_plan`), the harness proposes the open alone and the turn ends on
+that card. This is not the irreversibility gate —
 opening is as reversible as ever, and that plan alone can be run with
 desktop control off — it is that the person did not choose it. A proposed
 plan of any kind ends the turn (`final` again): the model does not get to
@@ -223,6 +251,57 @@ what lets the same request later find the script saved from it
 (`matchSavedRecipe`) with no model round. That match only ever *offers*:
 it is the harness's guess from words, and a guess must not run anything,
 whatever auto-run says.
+
+**A change asked for in words is shown before it is made, and the model
+lists edits, it does not rewrite.** In the Automations editor a plan or an
+automation can be changed by describing the change. What comes back is
+held beside the canvas as rows -- kept, changed, added, removed
+(`lib/changes.js`) -- and applied only on Approve; the canvas as it was is
+kept so the change can be reverted. For an automation the model returns
+edit / add / remove operations and `applyChanges` applies them
+(`pipelines.ts`): asked for the whole revised graph it dropped or
+renumbered steps the request never mentioned in 5 of 12 requests, and with
+operations a step no edit names cannot change at all. Do not go back to
+asking for the whole graph, and do not apply a revision without the
+before/after. The account a step uses is never set this way.
+
+**A plan and an automation share an editor, not an engine.** A computer
+plan opens in the Automations editor (Edit on its card) with its steps as
+script nodes, and is handed back to the card with "Use in chat". It is
+still stored in `plans`, still run only by `POST /plans/:id/approve`, and
+still held to desktop control and one-shot approval. Nothing in the editor
+runs, saves or schedules a plan, and a script node must never reach the
+automation executor: that would be scripts running with no approval sheet.
+Making script steps real automation steps is a design of its own
+(DECISIONS.md), not a shortcut to take from the editor.
+
+**A note with nowhere said is asked about; a note in Enio's notes is
+written by the model and placed by the harness.** "Write a note with my
+grocery list" was a plan in the Notes app every time, because that request
+is nearly word for word the example that routes to the operator, and
+nothing told any model that Enio has notes of its own. Which was meant is
+not in the words, so it is asked (`src/note-home.ts`): a grammar finds a
+note being made, a closed list reads a stated home, and with none the turn
+ends on a harness-written question with two buttons. The buttons, and a
+typed "Enio" or "the app", re-send the request with its home said in words,
+so nothing is kept between the turns and the answer counts only for the
+turn right after the question. For Enio's notes the model writes the note's
+text and nothing else; `createNote` puts it in the store and the harness
+says so, the same division as a message and the outbox. The harness also
+reads what the note says against what the person said (`noteAdds`): a
+number, a word of when, or a run of words they never gave gets the note
+asked for again from the start, and then replaced by their own words. The
+model is shown the conversation only for a note that is about it, and never
+the harness's own "I wrote this…" replies: shown one, it wrote that sentence
+as the next note's title. Do not turn the grammar into a model judgement,
+and do not widen it: the first version matched a verb near "a note" and
+claimed questions ("how do I make a note?"), other agents' work ("add a note
+in the README", "a note with what's on my calendar") and prefaces ("Note:
+I'm on macOS 15…"); `note-home.test.ts` holds the list, and a request the
+grammar misses costs nothing because it is routed as before. Do not fix any
+of this by moving the router's examples, which moves every other request
+with them. `scripts/note-bench.mjs` replays the writer; run it, and read
+what it wrote, before changing `NOTE_SYSTEM`.
 
 **The agent's browser is its own; logins enter it only through `enio login`.**
 Session cookies persist in `browser-state.json` (owner-only, `ENIO_BROWSER_PERSIST=0`
@@ -273,8 +352,11 @@ than running silently, which is stricter than it used to be.
 a transformation, not an invention: the current steps go in as JSON and revised
 steps come back, with an instruction to leave untouched anything the request
 did not mention — much closer to the classification this model size is good at
-than "write me a plan". It returns the steps rather than storing them, so a bad
-rewrite costs a glance and one Undo, never an action.
+than "write me a plan". It returns the steps rather than storing them, and the
+editor shows them beside the current ones before anything is taken (next
+entry but one): a bad rewrite costs a glance, never an action. The plan sheet
+used to apply a rewrite at once with Undo; that is gone, and the sheet sends
+"change it" to the editor.
 
 **The approval sheet is editable, and each step can be tested alone.** What the
 user reads is what they consent to, so edits are written back before the run —
@@ -403,6 +485,7 @@ src/
   skills.ts       SKILL.md loading, progressive disclosure
   mentions.ts     /skill and @mention parsing
   notes.ts        the managed note store: transforms, comment anchors
+  note-home.ts    which notes a "write a note" means; what a note may say
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
   tasks.ts        scheduler

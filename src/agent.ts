@@ -13,7 +13,7 @@ import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
 import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
 import { matchSavedRecipe, planSteps, plansSetAside } from "./plans.js";
-import { desktopEnabled, offerSavedRecipe } from "./tools/desktop.js";
+import { desktopEnabled, NOT_OPENED, offerSavedRecipe } from "./tools/desktop.js";
 import { anyBrowser, isBrowser } from "./browsers.js";
 import { NEVER_RAN, neverRan } from "./tool-detail.js";
 import { toolMakes, toolReads, toolsWhere } from "./tool-traits.js";
@@ -22,13 +22,15 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { isImage, readImage } from "./vision.js";
 import type { Registry } from "./tools/index.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { toolText, toWireTool, type Message, type ToolCall, type Widget } from "./types.js";
 import { adapterPathFor, contextBudget, currentModelId, toolOutputChars } from "./model-settings.js";
 import { distinctiveTerms, looksLikeQuestion as questionShaped, threadCovers } from "./memory/terms.js";
 import { noteTurn as noteGap } from "./memory/gaps.js";
 import { personalityView } from "./personality.js";
 import { panelRequest } from "./panels.js";
+import { NOTE_HOME_LEAD, NOTE_NOT_SAVED_LEAD, NOTE_SYSTEM, NOTE_WROTE_LEAD, RESTORED_LINE, noteAsk, addsTooMuch, homeAnswer, noteAdds, noteFromRequest, noteFromText, noteHomeQuestion, noteRequest, noteSource, noteTitle, withHome, withoutHome } from "./note-home.js";
+import { createNote } from "./notes.js";
 import { draftFlow, flowReply } from "./flow.js";
 import { seedQuery } from "./followup.js";
 import { enterAssetTurn, leaveAssetTurn, noteAssetAgent, placeNewFile } from "./assets.js";
@@ -355,6 +357,9 @@ export interface TurnOverrides {
    *  `files` like any attachment; this says which one it is, so the prompt can
    *  frame it as the thing being worked ON rather than read from. */
   canvasPath?: string | null;
+  /** A run with nobody at the other end (a scheduled prompt): a question
+   *  the harness would ask has no one to answer it. */
+  unattended?: boolean;
   /** The input was put together by the harness, not typed by a person: an
    *  automation step, whose text is a node's prompt plus the replies above
    *  it. A "my" or "your" in it is not read as the person asking. */
@@ -1390,14 +1395,206 @@ export async function runTurn(
   }
 }
 
-async function runTurnInner(
+/** How much of the thread a note is written from: "a note of what we just
+ *  decided" needs the last exchange, not the whole conversation. The total
+ *  is a share of the selected model's budget (never a constant: the model
+ *  is switchable, and Maple's whole budget is 2000 tokens). */
+const NOTE_THREAD_MESSAGES = 6;
+/** Characters of thread per token of budget: about half the budget. */
+const NOTE_THREAD_SHARE = 2;
+/** The tag the window puts on a message sent beside an open file. The
+ *  server resolves it on the message being sent; in the earlier messages
+ *  of a thread it is still there as text. */
+const TAGGED_FOR_CANVAS = /\s*@canvas\s*$/i;
+
+/**
+ * A note written into Enio's own notes.
+ *
+ * The model writes the note's text and nothing else; where it goes is not
+ * its decision. The harness makes the note (notes.ts) and says so, the
+ * same division as a message and the outbox. The alternative that already
+ * existed -- pin an empty note and let the coder edit_file into it --
+ * asks a small model to put the text in the right file, by the right
+ * tool, and not answer in prose, three choices where this asks for none.
+ * It also wrote to the wrong place with a project open (fs.ts sends a new
+ * write to the project's assets).
+ *
+ * The turn always ends here. The person said Enio's notes, or there is
+ * nowhere else a note can go: handing the request on to the router when
+ * the model wrote nothing would let it come back as a plan in the Notes
+ * app, the one place that was not chosen.
+ */
+async function writeEnioNote(
   userInput: string,
+  history: Message[],
+  sessionId: string,
+  handlers: TurnHandlers,
+): Promise<TurnResult> {
+  const startedAt = Date.now();
+  const request = withoutHome(userInput) || userInput;
+  const spoken = history.filter(
+    (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content && !RESTORED_LINE.test(String(m.content)),
+  );
+  // The conversation as a note may be written from it: not the question
+  // about where a note goes, nor the request it was asked of (that request
+  // is this one, and shown twice it read as two things to write down), nor
+  // the harness's own account of an earlier note. Shown "I wrote this in
+  // Enio's notes, as …", the model wrote that sentence as the title.
+  const usable = spoken.filter((m, at) => {
+    const text = String(m.content);
+    if (text.startsWith(NOTE_HOME_LEAD) || text.startsWith(NOTE_WROTE_LEAD) || text.startsWith(NOTE_NOT_SAVED_LEAD)) return false;
+    return !String(spoken[at + 1]?.content ?? "").startsWith(NOTE_HOME_LEAD);
+  });
+  // What the note may say, and whether there is anything of the person's
+  // to hold it to (note-home.ts, noteSource).
+  const from = noteSource(request, usable.length > 0);
+  let room = contextBudget() * NOTE_THREAD_SHARE;
+  // The conversation is shown only to a note that is about it. A note
+  // whose words are in the request needs none of it, and was worse for
+  // having it.
+  const thread =
+    from !== "thread"
+      ? []
+      : usable
+          .slice(-NOTE_THREAD_MESSAGES)
+          // The end of a long message is kept: what was just decided is there.
+          .map((m) => ({ role: m.role, content: neutralizeControlTokens(String(m.content).replace(TAGGED_FOR_CANVAS, "")).slice(-Math.floor(room / 2)) }) as Message)
+          // Newest first into what room there is, then back in order.
+          .reverse()
+          .filter((m) => (room -= String(m.content).length) >= 0)
+          .reverse();
+  handlers.onRoute?.("generalist");
+  const source = [...thread.map((m) => String(m.content)), request].join("\n");
+  const adds = (body: string) => from !== "composed" && addsTooMuch(noteAdds(source, body), from);
+  const attempt = async (temperature: number): Promise<{ title: string; body: string } | null> => {
+    const result = await complete(
+      [{ role: "system", content: NOTE_SYSTEM }, ...thread, { role: "user", content: noteAsk(neutralizeControlTokens(request)) }],
+      [],
+      { onReasoning: (d) => handlers.onReasoning?.(d) },
+      undefined,
+      { enableThinking: false, temperature },
+    );
+    const made = noteFromText(result.content);
+    if (!made || !made.body) return null;
+    return { title: made.title ?? noteTitle(request, made.body), body: made.body };
+  };
+
+  let note: { title: string; body: string } | null = null;
+  let kept = false;
+  let rounds = 0;
+  try {
+    rounds = 1;
+    note = await attempt(0.2);
+    // A note that says what the person did not, or says nothing, is asked
+    // for again from the start: shown its own first try and told what was
+    // wrong with it, this model answers the correction instead of writing
+    // the note.
+    if (!note || adds(note.body)) {
+      rounds = 2;
+      note = await attempt(0);
+    }
+  } catch {
+    note = null;
+  }
+  const added = note !== null && adds(note.body);
+  if (!note || added) {
+    // The person's own words are kept instead, when the request carries
+    // them; a note is not the place for a guess.
+    note = noteFromRequest(request);
+    kept = note !== null;
+  }
+
+  const finish = (reply: string, step: { name: string; args: string; output: string }): TurnResult => {
+    handlers.onContent?.(reply);
+    logMessage(sessionId, "user", userInput);
+    logMessage(sessionId, "assistant", reply);
+    history.push({ role: "user", content: userInput }, { role: "assistant", content: reply });
+    try {
+      recordTurn({
+        sessionId,
+        question: userInput,
+        reply,
+        specialist: "generalist",
+        systemPrompt: NOTE_SYSTEM,
+        memoryBlock: "",
+        startedAt,
+        durationMs: Date.now() - startedAt,
+        iterations: rounds,
+        model: currentModelId(),
+        steps: [{ seq: 0, kind: "harness", ...step, error: null, durationMs: Date.now() - startedAt }],
+      });
+    } catch {
+      /* Tracing must never break a turn. */
+    }
+    return { reply, messages: history, toolsUsed: [], specialist: "generalist", question: userInput };
+  };
+  const nothing = (why: string) =>
+    finish(`${NOTE_NOT_SAVED_LEAD}: ${why} Tell me what it should hold and I will write down exactly that.`, {
+      name: "note_refused",
+      args: "{}",
+      output: why,
+    });
+
+  if (!note) {
+    return nothing(
+      added
+        ? "what I wrote for it, twice, said things that were not in what you gave me."
+        : "nothing usable came back when I wrote it.",
+    );
+  }
+  let saved;
+  try {
+    saved = createNote(note.title, note.body);
+  } catch {
+    return nothing("it could not be written to the notes folder.");
+  }
+  const rel = `.notes/${saved.name}`;
+  // In the tool's own dialect, so the window opens the note and a restored
+  // conversation finds it again, the way it finds any file a turn wrote
+  // (artifacts.ts).
+  const wrote = `Wrote ${saved.size} bytes to ${rel}`;
+  handlers.onToolStart?.("note_saved", { path: rel });
+  handlers.onToolEnd?.("note_saved", wrote);
+  return finish(
+    `${NOTE_WROTE_LEAD}, as "${saved.title}". You will find it in Notes.` +
+      (kept
+        ? added
+          ? " It is your own words as you gave them: what I wrote for it said things you had not."
+          : " It is your own words as you gave them: nothing usable came back when I wrote it."
+        : "") +
+      `\n\n${note.body}`,
+    { name: "note_saved", args: JSON.stringify({ path: rel }), output: wrote },
+  );
+}
+
+async function runTurnInner(
+  said: string,
   history: Message[],
   registry: Registry,
   sessionId: string,
   handlers: TurnHandlers,
   overrides: TurnOverrides,
 ): Promise<TurnResult> {
+  // "Enio", or "the app", typed in answer to "Where should this note go?"
+  // (note-home.ts). It is an answer only when the reply before was that
+  // question; the turn then runs on the request the question was about,
+  // with its home said in words, exactly as the card's buttons send it.
+  // Nothing is kept between the turns: the thread is the state.
+  const userInput = (() => {
+    if (overrides.specialist || overrides.assembled || overrides.unattended) return said;
+    const home = homeAnswer(said);
+    if (!home) return said;
+    const spoken = history.filter((m) => typeof m.content === "string" && m.content && !RESTORED_LINE.test(String(m.content)));
+    const asked = spoken.at(-1);
+    const request = spoken.at(-2);
+    if (asked?.role !== "assistant" || !String(asked.content).startsWith(NOTE_HOME_LEAD)) return said;
+    // As the window sent it: with a note open beside the chat the earlier
+    // message still carries the "@canvas" the window tagged it with, and
+    // written from that the note began "Action item from canvas".
+    const earlier = request?.role === "user" ? String(request.content).replace(TAGGED_FOR_CANVAS, "") : "";
+    if (!earlier || noteRequest(earlier) !== "unstated") return said;
+    return withHome(earlier, home);
+  })();
   // "open the project in cursor", "open src/app.js in my editor": a path to
   // the user's editor, resolved by grammar (apps.ts) before the model is
   // consulted, the same species as `open <app>` below. The model never picks
@@ -1533,10 +1730,17 @@ async function runTurnInner(
     registry.byName.has("mac_recipe") &&
     plansSetAside(sessionId, userInput).length === 0
   ) {
-    const saved = matchSavedRecipe(userInput);
+    // A note with no home said, for which a script was saved from the
+    // Notes app: the person answered the question once and kept the
+    // answer, so it is offered rather than asked again.
+    const exact = matchSavedRecipe(userInput);
+    const saved = exact ?? (noteRequest(userInput) === "unstated" ? matchSavedRecipe(withHome(userInput, "app")) : null);
     if (saved) {
       const startedAt = Date.now();
-      const offered = offerSavedRecipe(saved, userInput);
+      // Found through the Notes app, the card's request says the Notes app:
+      // Try again on it then asks for a plan there, where the bare request
+      // would have been asked "where?" and offered this same script again.
+      const offered = offerSavedRecipe(saved, exact ? userInput : withHome(userInput, "app"));
       handlers.onRoute?.("operator");
       handlers.onWidget?.(offered.widget);
       handlers.onContent?.(offered.reply);
@@ -1608,6 +1812,57 @@ async function runTurnInner(
       }
       return { reply, messages: history, toolsUsed: [], specialist: "generalist", question: userInput };
     }
+  }
+
+  // "Write a note…" with nowhere said (note-home.ts). Enio has notes of its
+  // own and the Mac has the Notes app; which was meant is not in the words,
+  // so it is asked rather than guessed, and the router's guess was always
+  // the app. Only for a bare message, and only when both can act: with
+  // desktop control off there is one place a note can go, and it goes there.
+  // Not in a run nobody is watching (a scheduled prompt would end on the
+  // question every time it fired), and not while a message is waiting and
+  // these words change it ("add a short note at the end").
+  const noteHome =
+    !overrides.specialist &&
+    !overrides.assembled &&
+    !overrides.unattended &&
+    !(overrides.skills?.length) &&
+    !(overrides.files?.length) &&
+    config.routingEnabled &&
+    !(revisesMessage(userInput) && listDrafts({ status: "pending", sessionId }).length > 0)
+      ? noteRequest(userInput)
+      : null;
+  const appCanAct = desktopEnabled() && registry.byName.has("propose_plan");
+  if (noteHome === "unstated" && appCanAct) {
+    const startedAt = Date.now();
+    const asked = noteHomeQuestion(userInput, randomUUID());
+    handlers.onRoute?.("generalist");
+    handlers.onWidget?.(asked.widget);
+    handlers.onContent?.(asked.reply);
+    logMessage(sessionId, "user", userInput);
+    logMessage(sessionId, "assistant", asked.reply);
+    history.push({ role: "user", content: userInput }, { role: "assistant", content: asked.reply });
+    try {
+      recordTurn({
+        sessionId,
+        question: userInput,
+        reply: asked.reply,
+        specialist: "generalist",
+        systemPrompt: "(harness: note_home)",
+        memoryBlock: "",
+        startedAt,
+        durationMs: Date.now() - startedAt,
+        iterations: 0,
+        model: currentModelId(),
+        steps: [{ seq: 0, kind: "harness", name: "note_home", args: JSON.stringify({ request: userInput }), output: asked.reply, error: null, durationMs: Date.now() - startedAt }],
+      });
+    } catch {
+      /* Tracing must never break a turn. */
+    }
+    return { reply: asked.reply, messages: history, toolsUsed: [], specialist: "generalist", question: userInput };
+  }
+  if (noteHome === "enio" || (noteHome === "unstated" && !appCanAct)) {
+    return writeEnioNote(userInput, history, sessionId, handlers);
   }
 
   // "send it", "yes", "looks good, send it", straight after a message was
@@ -1727,6 +1982,10 @@ async function runTurnInner(
         ? Promise.resolve(skillAgent)
       : revising
         ? Promise.resolve("mail")
+      // "…in the Notes app": the person named the app, in their own words or
+      // by the card's button. Scripting an app is the operator's.
+      : noteHome === "app" && appCanAct
+        ? Promise.resolve("operator")
       : config.routingEnabled
         // The conversation's last specialist rides along so a short follow-up
         // ("try again") continues where it was, instead of resetting to the
@@ -1992,8 +2251,18 @@ async function runTurnInner(
     // will open Chess to look for it" made "…and open it" a request for
     // Chess.
     const asked = openAsked(userInput, String(args.app ?? ""), replyBefore);
-    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked }) } };
+    // `propose`: the model was already asked this turn for one plan that
+    // opens the app and does the rest, and has come back to open_app
+    // instead. The open is proposed alone, which ends the turn.
+    // The SAME app, that is. A second app it goes for is asked about in
+    // its own right: keyed on any refusal, two closed apps in one round
+    // left a card for the second and no word of the first.
+    const again = unaskedOpens.some((o) => o.app.trim().toLowerCase() === String(args.app ?? "").trim().toLowerCase());
+    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked, propose: again }) } };
   };
+  /** Apps the model went to open unasked this turn, found closed, and was
+   *  asked to plan for: which, and where in the steps. */
+  const unaskedOpens: Array<{ app: string; at: number }> = [];
   async function runToolCalls(calls: ToolCall[], fromText = false): Promise<void> {
     const written = (text: string) => (text.toLowerCase().match(/[^\s@<>,;:"()[\]]+@[^\s@<>,;:"()[\]]+\.[a-z0-9-]+/g) ?? []).map((a) => a.replace(/[.]+$/, ""));
     const addressed = new Set([...written(userInput), ...written(before.draft ?? "")]);
@@ -2099,6 +2368,15 @@ async function runTurnInner(
         turnFinals.push({ id: widget.id, text: draft ? writtenReply(draft, supersedes, overrides.assembled === true && !overrides.draftSession) : (final ?? "") });
       } else if (ran && final) {
         turnFinals.push({ id: null, text: final });
+      }
+      if (ran && name === "open_app" && output.startsWith(NOT_OPENED) && !final) {
+        let app = "";
+        try {
+          app = String((JSON.parse(call.function.arguments || "{}") as { app?: unknown }).app ?? "");
+        } catch {
+          /* no name: nothing to fall back to */
+        }
+        if (app) unaskedOpens.push({ app, at: steps.length });
       }
       // A refused call used no tool. The step below still records it, with
       // the refusal as its error, so the trace shows what the model tried.
@@ -3249,6 +3527,57 @@ async function runTurnInner(
     emitContent((held || handlers.onRestart ? "" : "\n\n") + reply);
     history.push({ role: "assistant", content: reply });
     logMessage(sessionId, "assistant", reply);
+  }
+
+  // Asked for one plan that opens the app and does the rest, the model
+  // came back with words and no plan. The open is proposed by itself,
+  // which is where this started: a card the person can run, and "go on".
+  // Not when the turn went on to do something else with its tools (asked
+  // for mail "in the browser", it read the Mail app and said so): that
+  // answer stands, and a plan to open the browser would lead nowhere.
+  //
+  // "Did something else" is work that happened: a tool that ran without
+  // error and was neither the declined open nor an attempt at the plan.
+  // A call to a tool it does not hold, or one that failed, is not an
+  // answer found another way, and counting it let "I opened Chess" stand
+  // with nothing opened and no card. An open_app that really opened an
+  // app (one the person did ask for) IS work: replacing that reply said
+  // "nothing has run" under an app that had just appeared.
+  const refusedOpen = unaskedOpens[0] ?? null;
+  if (
+    !harnessFinal &&
+    refusedOpen &&
+    !steps
+      .slice(refusedOpen.at)
+      .some(
+        (st) =>
+          ranTool(st) &&
+          !st.error &&
+          !/^(?:Refused:|Error:|No (?:tool|recipe) named\b)/.test(st.output ?? "") &&
+          st.name !== "propose_plan" &&
+          !(st.name === "open_app" && /^(?:Not opened\.|.* is already open\. Nothing was opened)/.test(st.output ?? "")),
+      )
+  ) {
+    const openTool = registry.byName.get("open_app");
+    const proposed = openTool ? await openTool.run({ app: refusedOpen.app, asked: false, propose: true }) : null;
+    if (proposed && typeof proposed !== "string" && proposed.final) {
+      const wrong = reply;
+      retractLastAssistantMessage(sessionId, wrong);
+      const last = history[history.length - 1];
+      if (last?.role === "assistant" && last.content === wrong) history.pop();
+      reply = proposed.final;
+      harnessFinal = true;
+      if (proposed.widget) handlers.onWidget?.(proposed.widget);
+      const reason = "That reply described what it would do without proposing it. Proposing the first step.";
+      if (held) {
+        held = [];
+        handlers.onNotice?.(reason);
+      } else if (handlers.onRestart) handlers.onRestart(reason);
+      else handlers.onNotice?.(reason);
+      emitContent((held || handlers.onRestart ? "" : "\n\n") + reply);
+      history.push({ role: "assistant", content: reply });
+      logMessage(sessionId, "assistant", reply);
+    }
   }
 
   // Both attempts failed. Say so, visibly: an honest sentence in the transcript

@@ -22,6 +22,38 @@ where the name belongs. (The filename underneath never changes — it is a
 stable internal id, which is what keeps comment anchors and exports
 simple.)
 
+## Asking for a note in chat
+
+"Write a note with my grocery list: milk, eggs, bread" could mean a note
+here or a note in the Notes app on your Mac, and the words do not say which.
+So Enio asks, once: **Where should this note go?** with two buttons, **Enio's
+notes** and **The Notes app**. Typing "Enio" or "the app" answers it too.
+
+- **Enio's notes** — the note is written straight away and listed in Notes;
+  in the app it also opens beside the chat. When you give what it says ("…:
+  milk, eggs, bread") it holds that and nothing else: if what was written for
+  it adds a time, an amount or details you never said, it is written again,
+  and failing that your own words are kept as the note and the reply says so.
+  When you ask Enio to come up with it ("a packing list for a weekend at the
+  beach"), what it writes is what you get.
+- **The Notes app** — Enio proposes the steps on your Mac as a plan, for you
+  to approve ([Mac control](mac-control.md)). Nothing runs until you do.
+
+Say where in the first place and nothing is asked: "write a note **in Enio**
+with…", "make a new note **in the Notes app**…". With desktop control off
+there is only one place a note can go, so it goes into Enio's notes without
+the question. A note you already saved a script for is offered as that script.
+
+The question is asked only of a message that opens by asking for a note
+("write a note…", "can you jot down a note…", "note: …"). A note that is
+really something else goes where it always did: "send Ana a note" is a
+message, "note that I prefer short answers" is something to remember, "add a
+note in the README" is a file, "a note with what's on my calendar tomorrow"
+needs the calendar read first. English phrasings only for now.
+
+With a note open beside the chat, what you type changes that note, as
+before. Asking for another note is the exception: it is a new note.
+
 ## Where notes live
 
 Notes are markdown files in a managed `.notes/` folder inside your

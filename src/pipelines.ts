@@ -628,6 +628,258 @@ export async function composePipeline(
   }
 }
 
+/**
+ * An automation changed by describing the change.
+ *
+ * The other half of editing one: dragging steps is exact, and "add a step
+ * that emails me the result" is one sentence. Nothing is stored: what
+ * comes back is a proposal the person sees beside what they have, and
+ * takes or leaves.
+ *
+ * The model does not write the changed automation. It lists EDITS -- edit
+ * this step, add one after that step, remove this one -- and the harness
+ * applies them to the automation as it stands. The first version asked
+ * for the whole revised graph, with a rule to leave unmentioned steps
+ * alone, and measured on the 4B that rule held for 7 requests in 12:
+ * "search for a chili recipe instead" came back as the search step alone,
+ * the document step gone; "remove the search step" renumbered what was
+ * left; "use my work account" returned one step out of three. A step the
+ * request does not mention now cannot change, because the model never
+ * writes it: this is the same move as everywhere else here, a choice
+ * from a closed list in place of a generation.
+ *
+ * Where a step sits on the canvas, its note and the account a person set
+ * it to are never the model's to read or write. They stay with a step
+ * that keeps its ability; a request about accounts comes back as "no
+ * change", and the menu on the step is the only way, as before.
+ */
+export async function revisePipeline(
+  current: { nodes: PipelineNode[]; edges: PipelineEdge[] },
+  instruction: string,
+  registry: Registry,
+  servers: string[],
+): Promise<ComposeResult> {
+  const want = instruction.trim();
+  if (!want) return { ok: false, reason: "Say what to change." };
+  if (current.nodes.length === 0) return { ok: false, reason: "There is nothing to change yet." };
+  // Whose account a step uses is not something words can set here: the
+  // model has no field for it, and asked anyway it wrote "using my work
+  // account" into a step's guidance, where it does nothing and reads as
+  // done. Said before the model is asked, with where it is set.
+  // Only a request to USE an account: "add a step that checks my bank
+  // account balance" is about something else and goes to the model.
+  if (/\b(?:use|using|switch|from|with|via|through|change|set)\b[^.!?]{0,40}\baccounts?\b/i.test(want)) {
+    return {
+      ok: false,
+      reason:
+        "Whose account a step uses cannot be set by asking. It is set on the step: click a mail or calendar step and choose from its Account menu. " +
+        "Describe the rest of the change without it.",
+    };
+  }
+
+  const ids = composableAbilityIds(registry, servers);
+  if (ids.length === 0) return { ok: false, reason: "No abilities are configured yet." };
+  const menu = ABILITIES.filter((a) => ids.includes(a.id))
+    .map((a) => `- ${a.id}: ${a.description}`)
+    .join("\n");
+
+  const messages: Message[] = [
+    {
+      role: "system",
+      content:
+        `You change an automation by listing edits to its steps. Each step uses exactly one ability.\n\n` +
+        `Abilities a new step can use:\n${menu}\n\n` +
+        `Reply with ONLY this JSON, nothing else:\n{"changes": [ ... ]}\n\n` +
+        `Each change is one of:\n` +
+        `{"op": "edit", "id": "<step id>", "prompt": "what the step should do now"}\n` +
+        `{"op": "add", "ability": "<ability id>", "prompt": "what the new step should do", "after": "<step id>"}\n` +
+        `{"op": "add", "ability": "<ability id>", "prompt": "what the new step should do", "before": "<step id>"}\n` +
+        `{"op": "remove", "id": "<step id>"}\n\n` +
+        `Rules:\n` +
+        `- List only what the request asks for. A step you do not list stays exactly as it is.\n` +
+        `- To change what a step does, edit it. Do not remove it and add another.\n` +
+        `- A new step goes after the step whose result it uses.\n` +
+        `- If the request asks for nothing these changes can do, reply {"changes": []}.\n\n` +
+        `Example. Steps: [{"id":"n1","ability":"web-search","prompt":"Find news about solar power"},{"id":"n2","ability":"create-document","prompt":"Write a summary"}]\n` +
+        `Request: look for wind power instead, and add the key numbers at the end\n` +
+        `{"changes": [{"op": "edit", "id": "n1", "prompt": "Find news about wind power"}, {"op": "add", "ability": "prompt", "prompt": "List the key numbers", "after": "n2"}]}`,
+    },
+    {
+      role: "user",
+      content:
+        `Steps: ${JSON.stringify(current.nodes.map((n) => ({ id: n.id, ability: n.abilityId, prompt: n.prompt })))}\n` +
+        `Request: ${want.slice(0, 500)}`,
+    },
+  ];
+
+  const stepId = z.enum(current.nodes.map((n) => n.id) as [string, ...string[]]);
+  const ability = z.enum(ids as [string, ...string[]]);
+  // Where a new step goes may name a step this same list adds ("n3" for
+  // the one added a line above): two steps asked for in one request are a
+  // chain, and the only ids that could say so do not exist yet. Whether
+  // the name is real is asked when the edit is applied.
+  const place = z.string().min(1).nullish();
+  const change = z.discriminatedUnion("op", [
+    z.object({ op: z.literal("edit"), id: stepId, prompt: z.string().min(1).nullish(), ability: ability.nullish() }),
+    z.object({ op: z.literal("add"), ability, prompt: z.string().min(1), after: place, before: place }),
+    z.object({ op: z.literal("remove"), id: stepId }),
+  ]);
+  const schema = z.object({ changes: z.array(change).max(12) });
+
+  try {
+    const result = await complete(messages, [], {}, undefined, { temperature: 0 });
+    const match = /\{[\s\S]*\}/.exec(result.content);
+    if (!match) return { ok: false, reason: "The change could not be worked out." };
+    const parsed = schema.safeParse(JSON.parse(repairJson(match[0])));
+    if (!parsed.success) {
+      // Said as what it was: a name that is not on a closed list, or an
+      // answer in no shape that can be applied.
+      const named = parsed.error.issues.some((i) => /invalid_enum_value|invalid_value|invalid_union/.test(i.code) || ["id", "ability"].includes(String(i.path.at(-1))));
+      return {
+        ok: false,
+        reason: named
+          ? "The change named a step or an ability that does not exist."
+          : "The change did not come back in a form that can be applied. Try saying it another way.",
+      };
+    }
+    const applied = applyChanges(
+      current,
+      parsed.data.changes.map((c) =>
+        c.op === "edit"
+          ? { op: "edit", id: c.id, ...(c.prompt ? { prompt: c.prompt } : {}), ...(c.ability ? { ability: c.ability } : {}) }
+          : c.op === "add"
+            ? { op: "add", ability: c.ability, prompt: c.prompt, ...(c.after ? { after: c.after } : {}), ...(c.before ? { before: c.before } : {}) }
+            : c,
+      ),
+    );
+    if (!applied.ok) return applied;
+    if (applied.nodes.length === 0) return { ok: false, reason: "That would remove every step." };
+    // Only a change that GROWS it past the composer's size. An automation
+    // built by hand may already be longer, and "make step 1 shorter" was
+    // refused for that.
+    if (applied.nodes.length > 8 && applied.nodes.length > current.nodes.length) {
+      return { ok: false, reason: "That would make more than eight steps." };
+    }
+    const same =
+      JSON.stringify(applied.nodes) === JSON.stringify(current.nodes) && JSON.stringify(applied.edges) === JSON.stringify(current.edges);
+    if (same) {
+      return {
+        ok: false,
+        reason:
+          "That did not come out as a change to these steps. A step's guidance, a step added or a step removed can be asked for; " +
+          "whose account a step uses is set on the step itself.",
+      };
+    }
+    const valid = validatePipeline(applied.nodes, applied.edges);
+    if (!valid.ok) return { ok: false, reason: valid.reason };
+    return { ok: true, nodes: applied.nodes, edges: applied.edges };
+  } catch (err) {
+    return { ok: false, reason: (err as Error).message };
+  }
+}
+
+export type PipelineChange =
+  | { op: "edit"; id: string; prompt?: string; ability?: string }
+  | { op: "add"; ability: string; prompt: string; after?: string; before?: string }
+  | { op: "remove"; id: string };
+
+/**
+ * Edits applied to an automation, in order. Pure.
+ *
+ * A step that no edit names is the same object it was. Wiring follows the
+ * step: one added after X takes X's place in front of what X fed, one
+ * added before X takes X's place behind what fed X, one added with no
+ * place goes after the last step, and a removed step's neighbours are
+ * joined across the gap. A connection is made only where the earlier
+ * step produces something the later one takes (the rule a hand-drawn
+ * connection is held to), so a step that fits nowhere is left unwired
+ * for the person to wire, not wired wrongly.
+ */
+export function applyChanges(
+  current: { nodes: PipelineNode[]; edges: PipelineEdge[] },
+  changes: PipelineChange[],
+): { ok: true; nodes: PipelineNode[]; edges: PipelineEdge[] } | { ok: false; reason: string } {
+  let nodes = [...current.nodes];
+  let edges = current.edges.map((e) => ({ ...e }));
+  const fits = (from: string, to: string) => {
+    const a = getAbility(nodes.find((n) => n.id === from)?.abilityId ?? "");
+    const b = getAbility(nodes.find((n) => n.id === to)?.abilityId ?? "");
+    return Boolean(a && b && from !== to && a.outputs.some((p) => b.inputs.includes(p)));
+  };
+  const link = (from: string, to: string) => {
+    if (fits(from, to) && !edges.some((e) => e.from === from && e.to === to)) edges.push({ from, to });
+  };
+  const freshId = () => {
+    for (let k = nodes.length + 1; ; k++) if (!nodes.some((n) => n.id === `n${k}`)) return `n${k}`;
+  };
+  // The last step this list put after each step. Two steps both asked for
+  // "after n2" are wanted in the order they were asked for: the second
+  // goes behind the first. Placed one by one behind n2 itself they came
+  // out reversed, or as a fork when their types did not chain.
+  const tail = new Map<string, string>();
+
+  for (const change of changes) {
+    if (change.op === "edit") {
+      const at = nodes.findIndex((n) => n.id === change.id);
+      // Named a step an earlier edit in this list removed: nothing to do.
+      if (at === -1) continue;
+      const was = nodes[at]!;
+      const abilityId = change.ability ?? was.abilityId;
+      if (!getAbility(abilityId)) return { ok: false, reason: `Unknown ability "${abilityId}".` };
+      if (abilityId === was.abilityId && (change.prompt === undefined || change.prompt === was.prompt)) continue;
+      const next: PipelineNode = { ...was, abilityId, prompt: change.prompt ?? was.prompt };
+      // Another ability is another step in the same place: the account it
+      // was set to belonged to what it used to do.
+      if (abilityId !== was.abilityId) delete next.account;
+      nodes = nodes.map((n, i) => (i === at ? next : n));
+      edges = edges.filter((e) => (e.from !== was.id && e.to !== was.id) || fits(e.from, e.to));
+    } else if (change.op === "remove") {
+      if (!nodes.some((n) => n.id === change.id)) continue;
+      const before = edges.filter((e) => e.to === change.id).map((e) => e.from);
+      const after = edges.filter((e) => e.from === change.id).map((e) => e.to);
+      nodes = nodes.filter((n) => n.id !== change.id);
+      edges = edges.filter((e) => e.from !== change.id && e.to !== change.id);
+      for (const from of before) for (const to of after) link(from, to);
+    } else {
+      if (!getAbility(change.ability)) return { ok: false, reason: `Unknown ability "${change.ability}".` };
+      const id = freshId();
+      const step: PipelineNode = { id, abilityId: change.ability, prompt: change.prompt };
+      const names = (id: string | undefined) => (id && nodes.some((n) => n.id === id) ? id : null);
+      // A place that names no step, here or added above, is not guessed at.
+      for (const where of [change.before, change.after]) {
+        if (where && !names(where)) return { ok: false, reason: `The change put a step next to "${where}", which is not a step here.` };
+      }
+      const anchorBefore = names(change.before);
+      const asked = anchorBefore ? null : names(change.after);
+      const anchorAfter = asked ? (tail.get(asked) ?? asked) : null;
+      if (anchorBefore) {
+        const feeders = edges.filter((e) => e.to === anchorBefore).map((e) => e.from);
+        nodes.splice(nodes.findIndex((n) => n.id === anchorBefore), 0, step);
+        // Take the anchor's place behind what fed it, where that fits.
+        for (const from of feeders) {
+          if (fits(from, id) && fits(id, anchorBefore)) edges = edges.filter((e) => !(e.from === from && e.to === anchorBefore));
+          link(from, id);
+        }
+        link(id, anchorBefore);
+      } else {
+        // After a named step, or after the last one when none is named.
+        const last = anchorAfter ?? nodes.filter((n) => !edges.some((e) => e.from === n.id)).at(-1)?.id ?? nodes.at(-1)?.id ?? null;
+        const fed = last ? edges.filter((e) => e.from === last).map((e) => e.to) : [];
+        nodes.splice(last ? nodes.findIndex((n) => n.id === last) + 1 : nodes.length, 0, step);
+        if (last) {
+          for (const to of fed) {
+            if (fits(last, id) && fits(id, to)) edges = edges.filter((e) => !(e.from === last && e.to === to));
+            link(id, to);
+          }
+          link(last, id);
+        }
+        if (asked) tail.set(asked, id);
+      }
+    }
+  }
+  return { ok: true, nodes, edges };
+}
+
 /* -------------------------------------------------------------- artifacts */
 
 /**

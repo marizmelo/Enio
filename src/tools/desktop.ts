@@ -995,6 +995,10 @@ async function resolveOpenTarget(asked: string): Promise<{ ok: true; name: strin
   return resolved.ok ? { ok: true, name: resolved.name, note } : { ok: false, reason: resolved.reason };
 }
 
+/** How the tool's answer begins when it declined to open an app nobody
+ *  asked for and asked for a plan instead. The turn loop reads it. */
+export const NOT_OPENED = "Not opened.";
+
 const openAppTool: BuiltinTool = {
   name: "open_app",
   description:
@@ -1039,6 +1043,22 @@ const openAppTool: BuiltinTool = {
         return (
           `${resolved.name}${note} is already open. Nothing was opened or brought forward: the user did not ask for that. ` +
           `Carry on with what they asked: read from it, or propose the plan.`
+        );
+      }
+      // Not open. The first time in a turn, the model is asked for the
+      // whole job as ONE plan whose first step opens the app, so that the
+      // person approves once. Proposing "Open Notes" by itself and ending
+      // the turn meant two approvals for one request: run that, say "go
+      // on", then approve the plan for the rest. That one-step plan is
+      // still what happens when the model does not come back with a plan
+      // (the harness asks for it with `propose`), and when there is no
+      // propose_plan to call, which is the case with desktop control off.
+      if (args.propose !== true && desktopEnabled()) {
+        return (
+          `${NOT_OPENED} ${resolved.name}${note} is not open, and the user did not ask to open it. ` +
+          `If what they asked needs ${resolved.name}, call propose_plan now with the whole job as one plan: ` +
+          `its first step {"summary": "Open ${resolved.name}", "open": "${resolved.name}"}, then the steps that do the rest. ` +
+          `Do not call open_app again.`
         );
       }
       const summary = `Open ${resolved.name}${note}`;
@@ -1186,8 +1206,24 @@ const proposeTool: BuiltinTool = {
     const opened: string[] = [];
     const openedAs = new Map<string, string>();
 
-    for (const s of raw) {
-      const stepSummary = String(s?.summary ?? "").trim();
+    for (const given of raw) {
+      const stepSummary = String(given?.summary ?? "").trim();
+      // A step that says "open" and names an app, with no action key:
+      // {"summary": "open", "app": "Notes"}. Watched on the 4B, where the
+      // refusal with its worked example was answered by the same step
+      // again and then by the plan written out as prose. The step can
+      // mean one thing, so it is read as that. Only this shape: a summary
+      // that begins with the verb, an app, and no script of any kind.
+      const bare =
+        given &&
+        !STEP_ACTIONS.some(([key]) => given[key]) &&
+        !given.script &&
+        !given.shell &&
+        !given.python &&
+        /^open(?:s|ing)?\b/i.test(stepSummary) &&
+        typeof given.app === "string" &&
+        given.app.trim();
+      const s: Record<string, unknown> = bare ? { ...given, open: String(given.app).trim() } : given;
       const action = STEP_ACTIONS.find(([key]) => typeof s?.[key] === "string" && s[key]);
 
       if (action) {

@@ -6058,3 +6058,488 @@ read a page in the person's own browser, so "check my email in the
 browser" still ends on "I cannot read that" — honestly now, and without
 opening anything. The terminal can read, run and discard a plan (`/run`,
 `/discard`) but not edit one.
+
+
+### A plan opens in the automation editor, and a change is shown before it is made (November 2026)
+
+The owner asked whether plans were automations behind the scenes, and said
+what they wanted from editing one: it should open the automation editor,
+and they should be able to ask for a change, see what it would be, and
+revert or approve it.
+
+They are not the same thing underneath. A computer plan is a list of
+scripts in the `plans` table, run in order by its own approval route,
+gated by desktop control. An automation is a graph of agent steps in
+`pipelines`, run by the executor one narrow turn per step. The record
+above lists folding one into the other as deliberately not built, "when
+desktop-action steps become composable into flows". Offered three ways to
+go -- the editor first, one engine now, or leave it -- the owner chose the
+editor first.
+
+**What was built.**
+- *Edit on a plan's card opens the Automations editor.* The steps are on
+  the canvas as script nodes, top to bottom in run order. A step is
+  changed by hand there (its text, its interpreter, tested alone, moved,
+  removed, added). "Use in chat" hands the steps back to the card, which
+  holds them as it holds a hand edit; the plan is run from the card as
+  before, through the same route and gates. Nothing in the editor runs,
+  saves or schedules a plan.
+- *A change can be asked for, for plans and automations alike.* What
+  comes back is not put on the canvas. It is held beside it as rows: each
+  step kept, changed, added or removed, a changed step as it is now above
+  what it would become (`lib/changes.js`, `ChangeProposal.jsx`). Approve
+  applies it and runs nothing; Discard leaves the canvas; Revert takes an
+  approved change back.
+- *For an automation the model lists edits and the harness applies them*
+  (`revisePipeline`, `applyChanges`). See below for why.
+
+**Measured: the whole graph against a list of edits.** The first version
+asked the 4B for the whole revised automation, with a rule to leave
+unmentioned steps exactly as they were (the way a plan is revised). Twelve
+requests over two automations, twice each, identical both times:
+- Right in 7 of 12.
+- "Search for a chili recipe instead" came back as the search step alone;
+  the document step was gone. "Use my work account" returned one step of
+  three. "Remove the search step" renumbered what was left. "Put a step
+  before the document" dropped the first step and all the wiring.
+The same requests with the model returning operations (edit this step,
+add one after or before that step, remove this one): all 10 concrete
+requests right, every unmentioned step identical, ids stable, wiring
+following the step ("put a step before the document" gave search, the new
+step, the document, wired in that order). It was also two to five times
+faster, since the reply is a few lines and not the whole graph. The two
+that are not concrete: "make it better" edited two steps and added two
+(shown, for the person to judge), and "use my work account" wrote those
+words into a step's guidance, where they do nothing. A request that names
+an account is now refused before the model is asked, with where an
+account is set.
+
+A plan is still revised as a whole list (`revise.ts`, unchanged): a
+script has no id to address an edit to, and the before/after is what
+catches a rewrite that went too far. On the model through the editor:
+"do the second step in Python" came back 1 changed, 1 kept; "add a step
+at the end that prints done", 1 added, 2 kept.
+
+**One plan when the app is closed.** The entry above ended on "two
+approvals when the app was closed is clumsy". An app-open the person did
+not ask for, of an app that is not running, no longer becomes a one-step
+plan straight away. The tool declines and asks the model for one plan
+whose first step opens the app and whose other steps do the rest. If it
+comes back to `open_app`, or ends the turn in words with no plan and no
+other work, the harness proposes the open alone, as before; if it went on
+to answer another way (asked for mail "in the browser" it read the Mail
+app and said so), that answer stands. On the 4B, stand-in desktop tools,
+on the final code, five passes: "write a note with my grocery list" and
+"create a new note in Notes that says buy milk" gave one whole plan in 10
+of 10 (an "Open Notes" plan in 6 of 6 before for the first, 3 of 6 for
+the second); "try again on chrome" came back to `open_app` and got the
+one-step plan, 3 of 3; nothing was opened unasked in any turn.
+
+One pass on the way there went wrong in a way worth keeping: the model
+skipped `open_app`, sent the plan with its first step as
+`{"summary": "open", "app": "Notes"}` (no action key), was refused with
+the worked example, sent the same step again, and then wrote the plan
+out as prose. A step whose summary begins with "open", that names an app
+and carries no script, can mean one thing and is now read as it. The plans it writes for a
+closed app name menu items it has not read (`File > New Note`). When one
+is wrong the plan stops at that step and says so, with the app now open.
+
+**The plan routes have a module and tests** (`routes/plans-routes.ts`).
+They were moved out of `server.ts` as they stood so that they could be
+served by a test: approving is the one request that runs scripts, and
+none of its refusals had been exercised through a request. A plan is now
+run by one request at a time, for every client.
+
+**Clicked, not only rendered.** The cards and the editor were driven in a
+browser against a scratch agent (the real routes and stores, a stand-in
+mailbox and `osascript`): Send, edit-then-close, a failed send and its
+retry, Discard, a card behind an edit made elsewhere, Run from the card,
+edited steps, Try again, a plan that stops; then Edit, a step tested
+alone, a change asked for and approved, reverted, and handed back to the
+card and run. It found three things the render had not: the failure
+reason printed twice on the mail card, the card's state line cut to "Not
+s…" by its own buttons, and a plan card saying "changed" for a plan that
+was opened and handed back untouched.
+
+**Found by review** (four reviewers, each finding checked by a second: 31
+findings, 23 confirmed with several found twice, 7 refuted) and fixed:
+- *A change kept for reverting, or still on screen, followed the person to
+  another automation.* Revert on B put A's steps on B's canvas, and Update
+  saved them under B's name. Everything a change holds now belongs to the
+  canvas it was made on and is dropped when the canvas shows something
+  else, including an answer still on its way from the model.
+- *The before/after covered the canvas and nothing else.* A step edited in
+  the side panel while a change was being read was thrown away by
+  Approve, unshown. It covers the whole editor now, as does the wait.
+- *Two steps asked for in one request came out reversed*, both placed
+  behind the same step. A later one now goes behind the earlier, and a
+  place may name a step added a line above.
+- *A step put in the middle was drawn exactly on the step it displaced.*
+  A change that adds steps lays the automation out again.
+- *The fallback after a declined open.* A call to a tool it does not hold
+  counted as "answering another way", so "I opened Chess" stood with
+  nothing opened and no card; and a true "Calculator is open" was replaced
+  by "nothing has run" when that app had been asked for and opened in the
+  same turn. What spares the reply is work that happened.
+- *Two closed apps in one round* left a card for the second and no word
+  of the first. The rule for a second call is about the same app.
+- *A plan could be written over, discarded or set aside while it ran*, and
+  a request refused as "already running" had already stored its own steps.
+  The claim is made before anything is written, after the body is read.
+- *"Test this step" always failed for a step added in the editor* (it was
+  looked up in the stored plan). *Any request with the word "account" was
+  refused*; only a request to use one is. *An automation of more than
+  eight steps could not be revised at all.* *"Say go on"* was still said
+  after an open-only plan had been edited into the whole job.
+- *"Nothing runs from here"* was said beside a button that runs a step.
+
+The plan sheet's own rewrite box applied a change at once, with Undo. It
+is gone; the sheet's "Change it in the editor" opens the editor.
+
+**Rejected:**
+- *One engine now.* It is the right end state and the owner's picture of
+  it. It also changes how scripts are approved and scheduled: a script
+  step in an automation runs when the automation runs, which today means
+  when a schedule fires, and "a plan the model has just composed always
+  goes to the approval sheet" has no sheet there. That needs its own
+  design (what vouching means for an automation with script steps, what a
+  schedule may run, what happens to saved scripts), agreed before it is
+  built.
+- *Applying a revision at once, with Undo.* That is what the plan sheet
+  did. A person comparing from memory approves a rewrite that also
+  dropped a step.
+- *A summary of the change written by the model.* The rows are computed
+  from the two lists; a sentence about them would be one more generation
+  able to say nothing else changed.
+- *Edits for plans too.* Without ids an edit would address steps by
+  number, and a number is exactly what an insert moves.
+
+**Still open:** the editor cannot run a plan, by design, so changing one
+is Edit, Use in chat, Review, Run. A plan proposed inside an automation
+step still has no card. "Set a reminder to call Tom at 5pm" still ends on
+prose with no plan behind it (5 of 5): a plan described in a reply and
+not proposed is the next thing to close, and it needs its own replay
+because the check has to tell a described plan from an answer. The App-level wiring (restoring cards,
+the outcome appended to the thread, Try again re-sending) was driven
+through a stand-in for `App.jsx`, not the app itself.
+
+
+### A note with nowhere said is asked about, and the editor lists every step by what it is for (November 2026)
+
+Two things the owner saw in the app on the day the plan editor was first
+shown there.
+
+**"Write a note with my grocery list: milk, eggs, bread" became a plan in
+the Notes app.** Enio has notes of its own (`notes.ts`) and never
+mentioned them. It could not have: that sentence is nearly word for word
+the shared routing example that names the operator, the operator's
+description says "write a note", the `propose_plan` tool's own example is
+"Open Notes / New Note / type the list", and no agent holds a tool that
+makes an Enio note. Nothing was wrong with any one of those; together
+they made the Notes app the only reading.
+
+**What was built.**
+- *The question.* `note-home.ts` reads a message by grammar: a verb of
+  making and one note, nobody it is addressed to, no file it is meant to
+  be; then a closed list of how a home is named. With none named, and
+  both able to act, the turn ends on a harness-written question and a
+  `choice` card with two buttons. No model is asked whether it is a note
+  or where it goes.
+- *The answer keeps no state.* A button sends the request again with its
+  home said in words ("…, in Enio's notes"), as an ordinary message. A
+  typed "Enio" or "the app" is turned into the same sentence, and only
+  when the reply before was the question. A draft left waiting once made
+  every later turn about itself; this cannot, because there is nothing
+  left waiting.
+- *Enio's notes: the model writes, the harness places.* One request to
+  the model for a title line and the note; `createNote(title, body)`
+  stores it; the harness says so and the window opens it through the
+  same artifact frame as any file a turn wrote (a `note_saved` step in
+  the write_file dialect).
+- *The Notes app: the operator, pinned.* The plan keeps the request with
+  its home, so Try again and the saved-script match find it; and a note
+  with no home said, for which a script was saved from the app, is
+  offered as that script instead of asked about again.
+- *One home able to act* (desktop control off): no question, the note
+  goes into Enio's notes and the reply says where.
+
+**Measured on the 4B** (`scripts/note-bench.mjs`, fourteen requests: ten
+that carry what the note says, two that ask for a note of what the
+conversation just held, two that ask Enio to come up with it):
+- The first instruction said "do not add items, advice or a closing
+  remark". It passed 21 of 21 on a check that counted lines and looked
+  for each item. Read by eye, 6 of the 21 notes said things nobody had
+  said: "taxes, gym, call mom" came back as "Pay taxes online by 8 PM",
+  "Gym at 6 AM – 7 AM", "Call mom after work"; garden ideas gained
+  drainage and pest advice. The check was the defect: a note with every
+  item present and three invented times is the failure a person finds a
+  week later.
+- The instruction now says each item is the person's words and stops
+  there, and names what must not be added. Instruction alone, on the
+  final code and eighteen requests: 51 of 54 said nothing the person
+  did not (one request, "note: remember to back up the photos before
+  the trip", gains advice about drives and cloud storage every time).
+- The harness does not rely on that. `noteAdds` reads the note against
+  the request (and the conversation, for a note about it): a number
+  they never held, a word of when they never used ("Friday", "tonight",
+  "urgent"), or a run of new words is an addition. Tidying is not: a
+  plural, a label or two, the numbering of a numbered list, the same
+  number written another way (1,500 / 1500, twelve / 12, 5pm / 5:00).
+  On an addition the note is asked for again from the start, at
+  temperature 0, and not by showing the model its first try, which this
+  model answers instead of rewriting (the names-without-evidence
+  lesson). A second addition keeps the person's own words as the note,
+  when the request carries them after a colon or a dash, and the reply
+  says that is what was kept; otherwise nothing is saved and the reply
+  says so. Saved notes on the final code: 54 of 54 right, 3 of them (that
+  one request, three passes) the person's own words kept by the floor.
+- The check applies where there is something to hold the note to
+  (`noteSource`): its words are in the request after a colon or a dash,
+  or it points at the conversation. "A packing list for a weekend at
+  the beach" asks Enio to supply it, and a first version refused every
+  such note as "things you did not say". A request with its words after
+  "with" and no colon ("a note with the wifi code 4410-ZX") cannot be
+  told from one to come up with, and is not checked: that is a known
+  hole, covered only by the instruction.
+
+**Found by review** (four reviewers, each finding run or read by a
+second: 32 findings, all confirmed, many found twice) and fixed. The
+first grammar was any of fourteen verbs followed within sixty characters
+by "a note", and it claimed far too much:
+- *Questions, refusals and notes that exist.* "How do I make a note in
+  Enio?", "did I write a note about the trip?", "don't write a note", "I
+  want to delete a note": with desktop control off each was written down
+  as a note. The message now has to open with the making.
+- *"Note:" as a preface.* "Note: I'm on macOS 15, why does the build
+  fail?" was a note to save. Only a plain statement after it is.
+- *Another agent's work.* "Write a note and email it to Ana", "add a note
+  in the README", "put a note on the calendar for Friday", and every
+  note whose text has to be looked up ("with what's on my calendar
+  tomorrow", "with the latest bitcoin price"): a model with no tools was
+  writing them. The words before the note's own text may not name a
+  message, a file, the code, a calendar or task, another notes app, or
+  something to look up.
+- *What the note says chose its home.* "Note: cancel my icloud
+  subscription" went to the Notes app unasked. A home is read only from
+  the words before the note's text, and from the answer.
+- *A request naming both homes could never be answered*: the answer was
+  appended and the request still named both. The exact phrase a button
+  appends decides first.
+- *After one note, every later one edited it.* The saved note opens
+  beside the chat, the window tags each message "@canvas", and the coder
+  was handed the first note as the file to change. A message that asks
+  for a note, or answers where one goes, is not about the open file
+  (`notAboutTheCanvas`).
+- *Enio chosen, nothing usable written, and the router proposed the
+  Notes app.* The turn now always ends in the note path.
+- *The floor rewrote what it called "your own words"*: "3:30" and
+  "1,500" were split at the colon and the comma, "salt and pepper" at the
+  "and". *A reply with no title line lost its first item to the title*,
+  and a one-line reply was never read for what it added.
+- *A scheduled prompt asking for a note* would have ended on the question
+  every time it fired. A run nobody is watching is never asked.
+- *A waiting plan's restored line* ("This is still waiting for your
+  approval.") was the last reply after a reload, so a typed answer was a
+  new message.
+- In the editor: leaving a changed plan threw the changes away without a
+  word (it is asked about once now); the note about an agent step was
+  said at the top of a scrolled list; the step being edited was not the
+  one drawn selected; a narrow window gave the canvas no width; a card's
+  button cleared a half-typed message.
+
+**How the request is handed to the model**, found by asking for one more
+note in the app. "Take a note: renew the passport in January" came back,
+twice, as the instructions themselves recited as the note (the check
+caught it and the person's words were kept, with a reply that said so).
+Three framings were replayed and read:
+- *The request as said, under a bulleted instruction:* the recitation,
+  on that request.
+- *The request inside a sentence* ("The person said: …. Write that
+  note."): no recitation, 54 of 54 by the check, and worse notes. "Take a
+  note" was copied in as an item and one thing was split into three
+  bullets. The check cannot see that, because every word is the
+  person's: the numbers were clean and the notes were not.
+- *What the note says, and what it is for, without the command* ("A note
+  with my errands:" then the text), under the instruction written as
+  prose with "never these instructions": no recitation, and the notes
+  read as they should. This is what ships (`noteAsk`).
+The lesson is the one this file keeps recording: a check that passes is
+not the note having been read.
+
+**Found in the app after the review**, by doing it twice in a row:
+- The thread the window posts still carries "@canvas" on earlier
+  messages, and a note written from one began "Action item from canvas".
+- The second note was titled "I wrote this in Enio's notes, as …". The
+  model had been shown the harness's reply about the first note and
+  wrote the same sentence: the dry-run lesson again, a harness line read
+  back as an example. The conversation is now shown only to a note that
+  is about it, and never with the harness's own note replies in it.
+
+**Rejected:**
+- *Pin an empty note and let the coder write into it.* The path chat
+  already uses for an open note. It asks a small model for three things
+  at once (the right file, by a tool, not in prose) where this asks for
+  text; and with a project open `write_file` to `.notes/x.md` resolves
+  to the project's assets, so the note would have stayed empty beside a
+  stray file.
+- *A `create_note` tool.* Every specialist already holds six tools.
+- *Teach the router.* Changing "write a note with my grocery list" →
+  operator, or the operator's description, moves every other request,
+  and still leaves a guess where the words hold no answer.
+- *Ask whenever the word "note" appears.* Of the twelve note-bearing
+  lines in the route bench, three are a note being made with no home
+  said. "Send Ana a note", "note that I prefer…", "the meeting notes",
+  "release notes as a markdown file" and "find my notes about…" are a
+  message, a memory, two files and a search.
+- *Remember the answer.* A default home would be state deciding a later
+  turn. A saved script is the one answer that is kept, because the
+  person kept it.
+
+**The editor's list.** The owner asked what had happened to the editor's
+many options: opened on a plan it showed one "Add a step" button. They
+were hidden there because a plan runs scripts only. Now every kind of
+step is listed in both, grouped by a category each ability declares
+(`ABILITY_CATEGORIES`: Think, Find, Make, Mail and calendar, This
+computer, Remember; the window draws what the agent sends and puts an
+unknown category under "Other", so a new ability cannot fall off the
+list). In an automation a step that cannot be added is listed dimmed
+with "set up" or "soon". In a plan the script steps (AppleScript, Shell
+command, Python) are in "This computer", which comes first, and the
+agent steps are marked "agent": picking one says why it cannot join a
+plan. Shown in the app, a plan's steps laid left to right did not fit:
+the canvas beside the step panel is about 330 points wide, three steps
+fitted at half size and a fourth was cut off at both edges. They run top
+to bottom now, at full size.
+
+**Still open:**
+- *An agent step inside a plan.* Listed, not addable. The engine was
+  mapped for it: the smallest safe form is a script node that exists
+  only in an unsaved draft, runs only from the conversation's flow card
+  after the card has shown its full text, and makes `savePipeline`
+  refuse the graph, which closes the schedule, `run_pipeline`, the CLI
+  and skill export with one check, with a default-deny argument on
+  `runPipeline` behind it. It replaces "a script node must never reach
+  the automation executor", so it is the owner's to agree first. It
+  also needs a one-shot record of the consent (a draft run has none: the
+  card offers Run again), script output defanged before the next step
+  reads it, and no upstream text interpolated into a script.
+- The question is English only: "crie uma nota com…" is routed as
+  before.
+- The choice card is not redrawn when a conversation is reopened; the
+  reply above it says both answers and a typed one works.
+- The bubble of a message sent beside an open note still shows the
+  "@canvas" the window added, when the message was a new note.
+- Three test notes made while showing this are in the owner's notes.
+
+### A place in the app for a cloud model's key (November 2026)
+
+The owner pressed "ask a bigger model" and had nowhere to put a key. The
+agent had held keys since August (`cloud.ts`: Anthropic and OpenAI, an
+owner-only `cloud.json`, `/cloud` routes with a key that goes in and never
+comes out), and the window never grew a way to reach any of it. Meanwhile
+the hand-off button was built on the other path (`handoffs.ts`: the
+person's own CLI agent, "Enio holds no API keys"), so the only way to use a
+key was to export it in the shell that started the app.
+
+**What was built.**
+- *Connections → Cloud models.* Per provider (Claude, OpenAI, Gemini,
+  Grok): whether a key is held, a password field that is cleared the
+  moment the key is saved, Remove key, the model that answers, and "Check
+  the key".
+- *The check is the provider's model list.* It costs nothing, a key that
+  lists models is a key that works, and the list is what the model is
+  picked from. So no list of models is kept here to go stale: the default
+  is only what is asked for until the person chooses, and a check says at
+  once when the default is not a model the key can use.
+- *A key is a third way to run a hand-off.* `startApiRun` is the same
+  background job as a CLI run: same limits on the file, same answer file
+  beside it, same cancel. On the button it is "Claude API · your key",
+  because who is billed is the difference that matters.
+- *What comes back is read, not just saved.* Every request is streamed,
+  because a long answer that arrives all at once keeps the connection
+  silent past the point where it is dropped; and a 200 that says the model
+  declined, or ran out of room, is reported as that rather than saved as
+  an empty or a truncated answer.
+
+**Kept from the original decision.** Nothing is sent on its own, no tool
+reaches any of it, and the payload is the file the person can read first.
+What was rejected in August was a key wired in as an automatic fallback:
+"quiet is the problem". A key that a person saves, to be used when a
+person presses a button on a file, is not that.
+
+**Rejected:**
+- *The macOS keychain.* The agent is a Node process that also runs
+  headless and on Linux, and the key is read by it, not by the window. An
+  owner-only file is what `browser-state.json` and the token already are.
+- *A "default cloud model" the hand-off goes to without the menu.* The
+  button remembers the last one picked, which is a habit of the window,
+  not a setting that sends.
+- *A fixed list of models in the code.* See the check, above.
+- *Showing the last four characters of a saved key.* It is the common way
+  to tell two keys apart, and it is also the key leaving the agent a
+  little. "Check the key" answers the question that matters.
+
+**Not verified, and why.** No request has been made to either provider:
+that needs a real key, which is the owner's to enter. The request shapes
+are tested against a stand-in for the network. The Anthropic call keeps
+the API version it already sent (`2023-06-01`) and sends no thinking,
+effort or fallback settings, so that whichever model the person chooses
+is asked the same plain way; a decline is reported, not rerouted to
+another model.
+
+**Four providers, and the one that has no key** (asked for the same day:
+"Gemini apistudio, Grok, Copilot"). Each was read from its own reference
+before a line was written:
+- *Gemini.* Google serves chat completions for an AI Studio key at its
+  own address, so it is the OpenAI style with another URL.
+- *Grok.* xAI's reference documents only the Responses form
+  (`POST /v1/responses`, `input`, `output[].content[]`), no chat
+  completions and no list of models. Assumed to be "OpenAI-compatible" it
+  would have been written against an endpoint the reference does not
+  have. It has its own reader, and no "Check the key".
+- *Copilot.* There is no key to save. GitHub's key-based model service
+  was retired in July 2026; what exists is the Copilot CLI, signed in as
+  the person. It is added where Claude Code, Codex and the Gemini CLI
+  are, and the settings say why it has no key field.
+The Gemini API is `google` in the code because `gemini` is already the
+Gemini CLI: with one id for both, the CLI's hand-off runs would have gone
+to the API.
+
+**Found by review** (two reviewers, each finding checked by a second: 14
+findings, 13 confirmed) and fixed:
+- *"No agent can reach it" was false.* The coder's shell runs as the
+  person, with `cat`, `jq`, `python3` and `curl` on its list: one command
+  read the key file into the model's context, the transcript and the
+  trace. The shell now refuses a command that names the key file or the
+  token, and runs without the exported keys. That is a guard, not a wall,
+  and the docs now say exactly that instead of the claim.
+- *An exported key was a billed sender nobody chose.* Enio started from a
+  shell that exports a key showed "Ask Claude API" on the hand-off button
+  with nothing saved and nothing to remove. An exported key is offered,
+  and used only after "Use that key".
+- *The key could be quoted in an error.* A held key with a line break in
+  it made the runtime refuse the header with a message that printed it
+  whole. A key that is not one unbroken string is not used, and every
+  error shown is scrubbed of the key, the runtime's included.
+- *A key pasted into the Model box* was stored in the clear, shown back
+  and sent as a model name. Refused, with where it goes.
+- *OpenAI's request was not streamed*, so a long answer died at five
+  minutes as "could not reach", and one cut off at the length limit was
+  saved as whole. Every style is streamed and read for why it stopped.
+- *A stream that simply ended was a whole answer.* Only one that says it
+  finished is; the rest are marked, or reported when nothing was written.
+- *The key file was made with the default mode and then narrowed.* It is
+  owner-only from the moment it exists.
+- *OpenAI's model list offered models that cannot be asked this way.*
+  *A hand-off stopped while its answer was being written said "cancelled"
+  and then became "done".* *Connections reopened at Cloud models after
+  being sent there once.*
+
+**Still open:** the two request styles that are not Anthropic's were read
+from references and tested against a stand-in, never against the
+provider; Grok's streamed events in particular are named nowhere in its
+reference, so its reader takes the finished response from any event that
+carries one and falls back to the deltas. The ↗ under a reply still starts
+by having the local model package the task, which takes a turn before
+anything can be sent. A provider not on the list needs a row, not a
+setting: a free-form base URL would send a key wherever it was typed.

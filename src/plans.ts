@@ -615,7 +615,12 @@ export function planOutcomeReply(plan: Plan, outcome: ApprovalOutcome): string {
           : "")
       : "") +
     // An app opened on the way to something else: the rest is still owed.
-    (plan.source === "open" && plan.request ? `\n\nThat was the first step of what you asked. Say "go on" and I will carry on with it.` : "")
+    // Only when what ran was still the open by itself. Edited in the
+    // editor into the whole job, it is not a first step any more, and
+    // "go on" would ask for the rest a second time.
+    (plan.source === "open" && plan.request && opensAnAppOnly(plan)
+      ? `\n\nThat was the first step of what you asked. Say "go on" and I will carry on with it.`
+      : "")
   );
 }
 
