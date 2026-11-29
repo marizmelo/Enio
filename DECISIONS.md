@@ -6719,5 +6719,103 @@ know, and an empty list is "you do not have any active reminders".
 
 **Still open:** the due dates are not read, so a question about a day
 gets the whole list. Reading them means a script that has not been run
-against the owner's reminders, and this one has.
+against the owner's reminders, and this one has. (Read since: next
+entry.)
+
+### Reminder dates are sorted by day before the model sees them (November 2026)
+
+"Do I have any reminders today?" could only be answered "the dates are
+not read". The reading now has each reminder's date, and the question is
+answered from it.
+
+**The model is not given dates to compare.** Which reminders are
+today's, tomorrow's or next week's is arithmetic against the clock, and
+this model size was already calling every open reminder "today's" from a
+list of names. Handing it rows of dates and the day's date was
+considered and not tried: it is the judgement this project moves out of
+the model wherever it can. `remindersByDay` does the comparison and
+hands over headings (today, tomorrow, later this week, next week, after
+that, overdue, no date), with a week running Monday to Sunday and the
+heading saying which days it means.
+
+**The script writes dates from numbers.** Asked for a date as text,
+AppleScript answers in the machine's own format. The rows are
+`YYYY-MM-DD HH:MM`, a tab, the name, built from the date's year, month,
+day, hours and minutes. A reminder with an alert and no due date (how
+the setting script makes a timed one) is read by its alert. If the dates
+do not come back one per name the rows say so, and the model is told it
+has names only: calling those "no date" would be a second way of saying
+something that was not read.
+
+**What the first layouts got wrong, on the 4B, with stand-in
+reminders.** Each line is one replay; every reply was read.
+- *Headings only, empty ones left out.* With nothing due today and one
+  reminder tomorrow, "any reminders today?" was answered "one reminder
+  today: Buy milk at 09:00", 3 of 3. With nothing overdue, "any overdue
+  reminders?" was "one overdue reminder: Buy milk", 3 of 3. The heading
+  "Today: none" was there for the first and was not enough.
+- *Each row says its own day* ("Buy milk, tomorrow at 09:00"), *and
+  today, tomorrow and overdue always written out* ("none. Nothing is
+  overdue."). Today, tomorrow, next week and overdue were then right 24
+  of 24. "This week" was not: "no reminders are due this week" followed
+  by tomorrow's, or the whole list under "this week", 6 of 6.
+- *A line that adds the week up, above the day headings.* No better: the
+  whole list again when there was more than a little of it.
+- *The week as one block* (its total, then today, tomorrow and the days
+  after directly under it) *and a note that says to leave the rest out.*
+  This is what ships. Six questions on two sets of reminders, three
+  times each through the router: 36 of 36 reach the operator and none
+  gives a reminder a day it does not have. Asked about this week with
+  one due tomorrow and one next Tuesday, the reply gives both, each
+  under its own week (3 of 3): more than was asked, and not wrong. With
+  no reminders at all, every reply says there are none (6 of 6).
+
+**Week questions needed a routing example of their own.** "Any
+reminders this week?" went to the planner, 6 of 6, beside "what are my
+tasks for this week". The first example tried, "do I have any reminders
+this week", fixed it and took "has the bank written to me this week"
+from the mail agent in the fast tier (boundary 72 of 81 at the shipped
+threshold, from 73). "List my reminders for the week" fixes the same
+questions and moves nothing: run the same day against the code without
+it, the benchmark's misses are the same list (held-out 44 of 46,
+boundary 73 of 81), and the fast tier answers one request fewer. Ten
+further phrasings never used in any of this: eight reach the operator.
+"Is anything due on my reminders this weekend?" and "anything on my
+reminders list for today?" still go to the planner, and its answer to
+the first was the two words "my own account". That is not fixed.
+
+**Run once on a real machine, and it is slow.** The row handler is run
+by the tests on made-up dates through osascript. The whole script was
+then run once against the owner's Reminders, printing counts only: 38
+open reminders, every row well formed, 2 dated (one with a time, one at
+midnight), 36 with no date, none unread. So `due date of (reminders
+whose completed is false)` does return one entry per reminder with
+`missing value` for the undated ones.
+
+Each fetch from Reminders took about 4 seconds there (272 reminders,
+completed ones included, all filtered), and the reading makes three:
+about 12 seconds, where names alone took 4. What was measured and is
+not worth trying again: the three properties in one request, the same
+12; three osascript processes at once, 48; filtering once and asking
+each reminder by reference, not finished in 110. The app also slowed
+under that load (two fetches, 32 seconds), against a limit of 60.
+
+The alert fetch is the one that might go. Both dated reminders had an
+alert equal to the due date and none had an alert alone. It stays
+because a timed reminder is made here with `remind me date`, and
+whether Reminders gives that a due date is only settled by making one,
+which was not done. Without the fetch and without that, the reminder
+Enio just set would be read as having no date. Reading through
+EventKit instead of scripting the app would be fast and needs its own
+permission for Reminders; not built.
+
+Not settled by the run: a day set with no time is read from its
+midnight instead of from the `allday due date` property, whose value
+for a timed reminder is not something the documentation settles; the
+cost of being wrong is a reminder set for 00:00 listed without its
+hour.
+
+**Still open:** a reminder's list is not read, so "what is on my Bills
+list?" gets everything. The grammar of the headings is English. A
+weekend is not a heading.
 

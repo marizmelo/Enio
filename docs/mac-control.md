@@ -86,7 +86,7 @@ selected by name rather than written on the spot:
 | `unread_count` | How many unread messages are in the Mail app's inbox | Automation |
 | `latest_email_body` | Full text of the most recent message in the Mail app | Automation |
 | `todays_events` | Calendar events starting today | Automation |
-| `open_reminders` | Reminders not yet completed | Automation |
+| `open_reminders` | Reminders not yet completed, with the day each is due | Automation |
 | `recent_notes` | Titles of recent notes | Automation |
 | `desktop_files` | Files on the Desktop | Automation |
 | `running_apps` | Which apps are open | nothing |
@@ -280,9 +280,15 @@ be made this way, and Enio says so. A time it is not sure of ("next week",
 "at five or six") sends the request to the operator agent to plan as before.
 English phrasings only.
 
-"What reminders do I have?" reads the Reminders app and lists every reminder
-not yet completed, by name. The dates are not read yet, so a question about
-a day ("any reminders for tomorrow?") gets the whole list and says so.
+"What reminders do I have?" reads the Reminders app: every reminder not yet
+completed, and when each is due. You can ask about a day or a week ("any
+reminders today?", "what is due next week?"). Enio sorts them by day before
+the model sees them: today, tomorrow, the rest of this week, next week,
+later, overdue, and the ones with no date. A week runs Monday to Sunday.
+A reminder set for a day with no time is listed without an hour. If the
+dates cannot be read, you get the names and are told the dates are missing.
+The reading can take ten seconds or more: the Reminders app answers slowly,
+and more slowly the more reminders it holds, completed ones included.
 
 The first run asks macOS for permission to control Reminders.
 
