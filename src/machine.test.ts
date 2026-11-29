@@ -110,6 +110,33 @@ test("desktop control off: the apps are read, nothing is proposed, and a note ha
   assert.equal(home(job(p, "browser"), "enio-browser").needs, "The page-driving browser is not installed, so pages are fetched and read only.");
 });
 
+test("an account connected by Google sign-in: every line says it is unchecked, and contacts are not claimed", () => {
+  // Nothing on this route has been run against Google, and a `can` is
+  // worded for what was measured. Contacts are not done by sign-in at all.
+  const tools = new Set([...mac().tools, ...ACCOUNT_TOOLS.filter((t) => t !== "find_contact")]);
+  const p = machineProfile(mac({ accounts: [{ ...SAM, signIn: { todos: true, addTodo: true } }], tools }));
+  const unchecked = " (not yet checked to work)";
+  assert.deepEqual(home(job(p, "calendar"), "account-sam@example.com").can, [`read the days ahead${unchecked}`, `add an event, with a Meet link when asked${unchecked}`]);
+  assert.deepEqual(home(job(p, "mail"), "account-sam@example.com").can, [`read and search mail${unchecked}`, `write a message for you to send${unchecked}`]);
+  assert.deepEqual(home(job(p, "todos"), "account-sam@example.com").can, [`read open todos (Google Tasks)${unchecked}`, `add a todo${unchecked}`]);
+  assert.deepEqual(home(job(p, "contacts"), "account-sam@example.com"), {
+    id: "account-sam@example.com",
+    name: "Your account (sam@example.com)",
+    kind: "account",
+    found: true,
+    can: [],
+    needs: "Contacts are not read through a Google sign-in. An account connected with the script can.",
+  });
+  // A sign-in from before the calendar tick asked for todos.
+  const older = machineProfile(mac({ accounts: [{ ...SAM, signIn: { todos: false, addTodo: false } }], tools }));
+  assert.deepEqual(home(job(older, "todos"), "account-sam@example.com").can, []);
+  assert.equal(home(job(older, "todos"), "account-sam@example.com").needs, "Signed in without permission for todos. Connect it again in Connections with the calendar ticked.");
+  // Reading without adding: the permission to read was given, to add was not.
+  const reads = machineProfile(mac({ accounts: [{ ...SAM, signIn: { todos: true, addTodo: false } }], tools }));
+  assert.deepEqual(home(job(reads, "todos"), "account-sam@example.com").can, [`read open todos (Google Tasks)${unchecked}`]);
+  assert.equal(home(job(reads, "todos"), "account-sam@example.com").needs, "Connected without calendar changes: it cannot add todos.");
+});
+
 test("a connected account: each row says what its grants allow, and where a change goes", () => {
   const p = machineProfile(mac({ accounts: [SAM], tools: new Set([...mac().tools, ...ACCOUNT_TOOLS]), mailFrom: "your account (sam@example.com)", emailSend: true }));
   const calendar = job(p, "calendar");

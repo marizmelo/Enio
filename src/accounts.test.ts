@@ -379,9 +379,9 @@ describe("the read/act line for non-mail tools", () => {
         ],
       }),
     );
-    assert.ok(accounts.scriptAccountWith(null), "the account exists");
-    assert.ok(accounts.scriptAccountWith("calendar.read"), "reading is granted");
-    assert.equal(accounts.scriptAccountWith("calendar.write"), null, "writing is not");
-    assert.equal(accounts.scriptMailAccount("send"), null, "and neither is sending");
+    assert.ok(accounts.connectedAccountWith(null), "the account exists");
+    assert.ok(accounts.connectedAccountWith("calendar.read"), "reading is granted");
+    assert.equal(accounts.connectedAccountWith("calendar.write"), null, "writing is not");
+    assert.equal(accounts.connectedMailAccount("send"), null, "and neither is sending");
   });
 });

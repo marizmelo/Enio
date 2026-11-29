@@ -1,5 +1,6 @@
-import { agentOnlyAccount, anyAccountWith, pinnedAccountNow, scriptAccountWith, type PickedAccount } from "../accounts.js";
-import { callScript } from "../appsscript.js";
+import { agentOnlyAccount, anyAccountWith, pinnedAccountNow, connectedAccountWith, type PickedAccount } from "../accounts.js";
+import { callAccount } from "../account-call.js";
+import type { Operation } from "../appsscript.js";
 import { dayLabel } from "../day-check.js";
 import type { BuiltinTool } from "../types.js";
 
@@ -26,10 +27,12 @@ import type { BuiltinTool } from "../types.js";
  * is how it was reported. So the fallback reads, every result says whose it
  * was, and the notice carries the way to connect one of the person's.
  */
-function accountFor(grant: Parameters<typeof agentOnlyAccount>[0]): { account: PickedAccount; fallback: boolean } | null {
-  const own = scriptAccountWith(grant);
+function accountFor(grant: Parameters<typeof agentOnlyAccount>[0], op: Operation): { account: PickedAccount; fallback: boolean } | null {
+  // The operation is named because an account connected by Google sign-in
+  // can do only some of them (google-api.ts): one that cannot is not picked.
+  const own = connectedAccountWith(grant, op);
   if (own) return { account: own, fallback: false };
-  const agent = agentOnlyAccount(grant);
+  const agent = agentOnlyAccount(grant, op);
   return agent ? { account: agent, fallback: true } : null;
 }
 /**
@@ -58,10 +61,10 @@ const readCalendarTool: BuiltinTool = {
     required: [],
   },
   async run(args) {
-    const pick = accountFor("calendar.read");
+    const pick = accountFor("calendar.read", "calendar.upcoming");
     if (!pick) return noAccount("No connected account can read a calendar.");
     const { account, fallback } = pick;
-    const result = await callScript(account.url, account.secret, "calendar.upcoming", {
+    const result = await callAccount(account, "calendar.upcoming", {
       days: Math.min(60, Math.max(1, Number(args.days ?? 7) || 7)),
     });
     if (!result.ok) return `Could not read the calendar: ${result.error}`;
@@ -76,7 +79,10 @@ const readCalendarTool: BuiltinTool = {
       const start = String(e.start ?? "").slice(0, 16).replace("T", " ");
       const end = String(e.end ?? "").slice(11, 16);
       const when = start.length >= 10 ? `${dayLabel(start, now)}${start.slice(10)}` : start;
-      return `${when}–${end}  ${e.title || "(untitled)"}${e.location ? ` — ${e.location}` : ""}`;
+      // Only the sign-in route marks an event as having no time; printed
+      // with a dash and nothing after it, it read as an event cut short.
+      const span = String(e.allDay) === "true" ? `${when} (all day)` : `${when}–${end}`;
+      return `${span}  ${e.title || "(untitled)"}${e.location ? ` — ${e.location}` : ""}`;
     });
     return { text: `${events.length} event(s) on the calendar of ${account.spoken}:\n${lines.join("\n")}`, notice };
   },
@@ -100,10 +106,10 @@ const addEventTool: BuiltinTool = {
     required: ["title", "start", "end"],
   },
   async run(args) {
-    const pick = accountFor("calendar.write");
+    const pick = accountFor("calendar.write", "calendar.add");
     if (!pick) return noAccount("The connected account was not granted calendar changes.");
     const { account, fallback } = pick;
-    const result = await callScript(account.url, account.secret, "calendar.add", {
+    const result = await callAccount(account, "calendar.add", {
       title: String(args.title ?? ""),
       start: String(args.start ?? ""),
       end: String(args.end ?? ""),
@@ -126,10 +132,10 @@ const listTodosTool: BuiltinTool = {
   origin: "builtin",
   parameters: { type: "object", properties: {}, required: [] },
   async run() {
-    const pick = accountFor(null);
-    if (!pick) return noAccount("No account is connected.");
+    const pick = accountFor(null, "tasks.list");
+    if (!pick) return noAccount("No connected account can read todos.");
     const { account, fallback } = pick;
-    const result = await callScript(account.url, account.secret, "tasks.list", {});
+    const result = await callAccount(account, "tasks.list", {});
     if (!result.ok) return `Could not read todos: ${result.error}`;
     const lists = (result.result as Array<{ list: string; tasks: Array<Record<string, string>> }>) ?? [];
     const total = lists.reduce((n, l) => n + l.tasks.length, 0);
@@ -164,10 +170,10 @@ const addTodoTool: BuiltinTool = {
     // calendar.write is the "may change your day" grant: todos have no scope
     // of their own in the grant list, and an account connected read-only must
     // not gain a write path through the side door.
-    const pick = accountFor("calendar.write");
+    const pick = accountFor("calendar.write", "tasks.add");
     if (!pick) return noAccount("The connected account was not granted changes.");
     const { account, fallback } = pick;
-    const result = await callScript(account.url, account.secret, "tasks.add", {
+    const result = await callAccount(account, "tasks.add", {
       title: String(args.title ?? ""),
       due: args.due ? new Date(String(args.due)).toISOString() : undefined,
       notes: args.notes ? String(args.notes) : "",
@@ -193,10 +199,10 @@ const findContactTool: BuiltinTool = {
     required: ["query"],
   },
   async run(args) {
-    const pick = accountFor(null);
-    if (!pick) return noAccount("No account is connected.");
+    const pick = accountFor(null, "contacts.find");
+    if (!pick) return noAccount("No connected account can look up contacts.");
     const { account } = pick;
-    const result = await callScript(account.url, account.secret, "contacts.find", {
+    const result = await callAccount(account, "contacts.find", {
       query: String(args.query ?? ""),
     });
     if (!result.ok) return `Could not search contacts: ${result.error}`;
@@ -221,10 +227,10 @@ const searchDriveTool: BuiltinTool = {
     required: ["query"],
   },
   async run(args) {
-    const pick = accountFor("drive.read");
+    const pick = accountFor("drive.read", "drive.find");
     if (!pick) return noAccount("The connected account was not granted Drive reading.");
     const { account } = pick;
-    const result = await callScript(account.url, account.secret, "drive.find", {
+    const result = await callAccount(account, "drive.find", {
       query: String(args.query ?? ""),
     });
     if (!result.ok) return `Could not search Drive: ${result.error}`;
@@ -250,9 +256,9 @@ const readDriveTool: BuiltinTool = {
     required: ["id"],
   },
   async run(args) {
-    const account = scriptAccountWith("drive.read");
+    const account = connectedAccountWith("drive.read", "drive.read");
     if (!account) return noAccount("The connected account was not granted Drive reading.");
-    const result = await callScript(account.url, account.secret, "drive.read", {
+    const result = await callAccount(account, "drive.read", {
       id: String(args.id ?? ""),
     });
     if (!result.ok) return `Could not read the file: ${result.error}`;
@@ -287,10 +293,12 @@ export function refreshGoogleTools(): BuiltinTool[] {
   googleTools.splice(
     0,
     googleTools.length,
-    ...(anyAccountWith("calendar.read") ? [readCalendarTool] : []),
-    ...(anyAccountWith("calendar.write") ? [addEventTool, addTodoTool] : []),
-    ...(anyAccountWith("drive.read") ? [searchDriveTool, readDriveTool] : []),
-    ...(anyAccountWith(null) ? [listTodosTool, findContactTool] : []),
+    ...(anyAccountWith("calendar.read", "calendar.upcoming") ? [readCalendarTool] : []),
+    ...(anyAccountWith("calendar.write", "calendar.add") ? [addEventTool] : []),
+    ...(anyAccountWith("calendar.write", "tasks.add") ? [addTodoTool] : []),
+    ...(anyAccountWith("drive.read", "drive.find") ? [searchDriveTool, readDriveTool] : []),
+    ...(anyAccountWith(null, "tasks.list") ? [listTodosTool] : []),
+    ...(anyAccountWith(null, "contacts.find") ? [findContactTool] : []),
   );
   return googleTools;
 }

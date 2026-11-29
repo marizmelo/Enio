@@ -38,7 +38,10 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
   // Which way to connect. Script first, because it is the shorter road and
   // needs no Google Cloud project at all -- the OAuth route's five Console
   // steps buy an application identity that a script does not need.
-  const [how, setHow] = useState("script");
+  // With an app already registered the sign-in is one button, so it comes
+  // first; the script stays a tab away, since it does things a sign-in does
+  // not (contacts) and it was unreachable once an app had been saved.
+  const [how, setHow] = useState(null);
   // Whether the add-account card is open. Collapsed once anything is
   // connected: the first success used to leave the setup form on screen with
   // the new account rendered nowhere -- the panel branched on the OAuth
@@ -95,7 +98,10 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
     onError?.("");
     setConnecting(true);
     try {
-      const { flowId, url } = await startConnect([...picked]);
+      // Whose it is goes with the sign-in, as it does with a script: the
+      // form above asked, and an account saved without the answer came back
+      // as "whose account is this?".
+      const { flowId, url } = await startConnect([...picked], newOwner, newLabel);
       // The system browser, never an embedded one: Google refuses OAuth from
       // a webview outright (disallowed_useragent), because an embeddable
       // browser can man-in-the-middle its own login page.
@@ -107,7 +113,10 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
           clearInterval(pollRef.current);
           setConnecting(false);
           if (status.status === "failed") onError?.(status.error);
-          else setAdding(false);
+          else {
+            setAdding(false);
+            setNewLabel("");
+          }
           refresh();
         } catch (err) {
           clearInterval(pollRef.current);
@@ -189,10 +198,10 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">
-                {a.email === "unknown" ? "Google account (via script)" : a.email}
+                {a.email !== "unknown" ? a.email : a.provider === "appsscript" ? "Google account (via script)" : "Google account"}
               </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {a.provider === "appsscript" ? "script · " : ""}
+                {a.provider === "appsscript" ? "script · " : "sign-in · "}
                 {a.grants.map((g) => GRANT_LABELS[g] ?? g).join(" · ") || "nothing granted"}
               </p>
               {/* Whose it is, and what you call it. Unset means it was
@@ -300,6 +309,36 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
     </div>
   );
 
+  const way = how ?? (state.client ? "oauth" : "script");
+  const ways = (options) => (
+    <div className="flex gap-1">
+      {options.map(([id, label]) => (
+        <button
+          key={id}
+          onClick={() => setHow(id)}
+          className={`rounded-md px-2 py-1 text-xs ${
+            way === id ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  const scriptSetup = (
+    <ScriptSetup
+      grants={state.grants}
+      owner={newOwner}
+      label={newLabel}
+      onError={onError}
+      onConnected={() => {
+        setAdding(false);
+        setNewLabel("");
+        refresh();
+      }}
+    />
+  );
+
   if (!state.client) {
     return (
       <div className="space-y-2">
@@ -313,35 +352,13 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
           </>
         ) : (
         <>
-        <div className="flex gap-1">
-          {[
-            ["script", "Deploy a script"],
-            ["oauth", "Register an app"],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setHow(id)}
-              className={`rounded-md px-2 py-1 text-xs ${
-                how === id ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {ways([
+          ["script", "Deploy a script"],
+          ["oauth", "Register an app"],
+        ])}
         {whose}
-        {how === "script" ? (
-          <ScriptSetup
-            grants={state.grants}
-            owner={newOwner}
-            label={newLabel}
-            onError={onError}
-            onConnected={() => {
-              setAdding(false);
-              setNewLabel("");
-              refresh();
-            }}
-          />
+        {way === "script" ? (
+          scriptSetup
         ) : (
       <div className="space-y-3 rounded-md border p-3">
         <div>
@@ -361,7 +378,7 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
               console.cloud.google.com
             </button>
           </li>
-          <li>2. In APIs &amp; Services → Library, enable the Gmail, Calendar and Drive APIs</li>
+          <li>2. In APIs &amp; Services → Library, enable the Gmail, Google Calendar, Google Tasks and Google Drive APIs</li>
           <li>3. In OAuth consent screen, choose External and add yourself under Test users</li>
           <li>4. In Credentials, create an OAuth client ID of type Desktop app</li>
           {/* The step everyone misses, and it fails a week later rather than
@@ -441,7 +458,14 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
 
   return (
     <div className="space-y-3">
+      {ways([
+        ["oauth", "Sign in with Google"],
+        ["script", "Deploy a script"],
+      ])}
       {whose}
+      {way === "script" ? (
+        scriptSetup
+      ) : (
       <div className="space-y-2 rounded-md border p-3">
         <p className="text-sm font-medium">What Enio may do with it</p>
         <div className="grid grid-cols-2 gap-1">
@@ -480,6 +504,7 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
           </button>
         )}
       </div>
+      )}
     </div>
   );
 }

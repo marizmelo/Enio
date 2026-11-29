@@ -7314,3 +7314,106 @@ are several to distribute together and not before"). This is not that:
 a plugin bundled the four extension points, tools included. A pack
 holds no tool, no specialist and no server, and exists because one
 app's parts were scattered, not because there are many to ship.
+
+### An account connected by Google sign-in is used (November 2026)
+
+The owner, adding Enio's account: it seems I have to paste a script for
+Google; can we not simply use Google single sign-on?
+
+**What was there.** Both routes were built in August: the script, and a
+sign-in with the person's own registered client (above, "Whose client is
+a publishing question"). Only the script did anything. The sign-in
+completed, stored a refresh token and showed a green dot, and every
+selector in `accounts.ts` asked for `provider === "appsscript"` with a
+URL and a secret, written out eight times. `accessTokenFor` had one
+caller, the route that draws the dot. So an account connected by sign-in
+was connected and used by nothing, and `docs/accounts.md` described it
+as an alternative that worked. Nobody had tried it: the script was the
+shorter road and the panel opened on it.
+
+**What was built.** `google-api.ts` answers the operations the tools
+call (mail recent, read and send; calendar upcoming and add; todos list
+and add; Drive find and read) from Google's own services, in the shape
+the script answers in, so no tool knows which route it was given.
+`account-call.ts` is the one place a credential is attached. The eight
+filters are one predicate (`can`), and the three selectors lost "script"
+from their names.
+
+**Decided on the way.**
+
+- *The contract is the script's.* The alternative was a second set of
+  tools, or a branch in each tool. Either doubles what the model is
+  shown or what has to be replayed. With one shape, nothing the model
+  reads changed for a script account, which is why nothing was replayed.
+- *An operation a sign-in cannot do withholds the tool.* Contacts need a
+  scope no tick in the panel stands for, so `find_contact` is not
+  registered when only signed-in accounts are connected. Offering it to
+  fail is the dead-end tool this file keeps warning about.
+- *Todos ride on the calendar ticks.* The tools already held `add_todo`
+  to the calendar-write grant ("may change your day"), and a script does
+  todos with whatever it was given. A sign-in needs a scope, so reading
+  the calendar asks for `tasks.readonly` and changing it for `tasks`.
+  A grant of its own was the alternative: it would have changed what a
+  tick means for every script account already connected, to serve a
+  route nobody has used yet. Google's screen shows the Tasks permission
+  as its own box either way.
+- *What Google granted is what is recorded.* Its screen lets each box be
+  unticked. The account used to be saved with the grants that were
+  asked for.
+- *The same address signing in again stays the same account.* The id is
+  kept, with the label and whose it is. It used to be replaced by a new
+  one, which leaves a conversation, the default and an automation's
+  step pointing at "an account that is no longer connected". This
+  includes an address that was connected with the script: the door
+  changes and the script's URL is dropped.
+- *Whose account it is goes with the sign-in.* The form asked and the
+  request did not carry it, so a sign-in through the Settings door came
+  back as "whose account is this?".
+- *A cc is delivered on this route.* Gmail is handed the whole message.
+  The card's "this account cannot cc" is now said only of a script
+  account.
+- *Calendar times are this computer's.* The script answers with
+  `toISOString()`, which is UTC, and the tool prints the first sixteen
+  characters. That was not copied (below).
+- *The script stays reachable.* With a client saved, the panel showed
+  only the sign-in. It has both, sign-in first.
+
+**The trade the docs now state.** A script's limit is the script: it has
+no function that deletes, and a test holds that. A sign-in's permission
+to change events or todos is Google's, and Google's includes deleting.
+Enio has no code that does (a test holds that `google-api.ts` only ever
+reads and adds), but it is Enio's restraint and not Google's.
+
+**What this does not change.** One click for a stranger still needs a
+client Enio ships, which needs Google's review and the yearly assessment
+(above). With the person's own client it is five Console steps once and
+then an ordinary sign-in for each account. That is the honest answer to
+"can we simply use single sign-on": for you, after five minutes; for
+everyone, only when somebody publishes a verified client.
+
+**Not verified, and it should be said plainly.** Nothing here has been
+run against Google. No sign-in exists to run it with: the owner has no
+registered client yet, and making one, like entering its secret, is
+theirs to do. What is tested is the contract against a stand-in: each
+operation asks the documented question with the token attached and
+answers in the script's shape; the refusals Google gives on a first day
+(an API not enabled, a box left unticked, a sign-in that lapsed) each
+say what to do. The request and response shapes are from Google's
+reference as I know it, not from a call. So Settings → This computer
+marks every line of a signed-in account "not yet checked to work", and
+the first real sign-in is the test. The window's form was driven in a
+stand-alone preview with a stand-in agent, not in the packaged app.
+
+**Found on the way, not changed.**
+
+- On the script route, calendar times are printed in UTC. `ev
+  .getStartTime().toISOString()` is UTC and `read_calendar` cuts the
+  string, so an event at 14:00 in a UTC-3 calendar reads 17:00. Adding
+  goes the other way (the script parses the words in its own time zone)
+  and is right. Read from the code, not confirmed on a calendar. The fix
+  is one conversion in the tool.
+- The owner's connected account is labelled "Enio's" and stored as the
+  person's (`owner: "user"`), so "my inbox" reads it as theirs.
+- The mail list on this route shows Gmail's own preview line, about 200
+  characters, where the script cuts the body at 300; and a deck read
+  from Drive comes without the script's "slide N" markers.
