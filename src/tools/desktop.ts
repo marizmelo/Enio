@@ -356,6 +356,9 @@ interface Recipe {
   /** Rows that open with "N days ago": the newest is checked, so that a
    *  mailbox that stopped syncing months back is not read out as today's. */
   dated?: true;
+  /** Said to the model above the result: what this reading is and is not.
+   *  For a reading that leaves out something a question may be about. */
+  note?: string;
   /** Needs an app; the *resolved* name is interpolated, never the raw input. */
   needsApp?: true;
   /** Reads the accessibility tree, so it is withheld until macOS allows that. */
@@ -364,6 +367,11 @@ interface Recipe {
    *  reaches apps System Events cannot see at all. */
   direct?: (ctx: { count: number; app: string }) => Promise<string | null>;
 }
+
+/** What the reminders reading is, for the model that answers from it. */
+export const REMINDERS_NOTE =
+  "Every reminder in the Reminders app that is not completed, by name. When each one is due is not read: " +
+  "do not say which are for today, tomorrow or any other day. If the user asked about a day, list them all and say the dates are not read.";
 
 const RECIPES: Record<string, Recipe> = {
   // Every Mail recipe opens with the same line, counted by Mail: how many
@@ -487,6 +495,10 @@ const RECIPES: Record<string, Recipe> = {
   },
   open_reminders: {
     summary: "Reminders not yet completed",
+    // Asked "do I have any reminders today?", the answer was "you have
+    // three reminders today": every open reminder, each called today's.
+    // The reading is names only, and the model was not told so.
+    note: REMINDERS_NOTE,
     script: () => `tell application "Reminders" to get name of (reminders whose completed is false)`,
   },
   recent_notes: {
@@ -907,11 +919,15 @@ const recipeTool: BuiltinTool = {
       if (!text) {
         return recipe.reads
           ? { text: `${sourceLine(recipe, "")}\n\n(nothing there)`, notice: sourceNotice(recipe, "") }
-          : "(nothing to report)";
+          : recipe.note
+            ? `${recipe.note}\n\n(nothing there)`
+            : "(nothing to report)";
       }
       return recipe.reads
         ? { text: `${sourceLine(recipe, text)}\n\n${text}`, notice: sourceNotice(recipe, text) }
-        : text;
+        : recipe.note
+          ? `${recipe.note}\n\n${text}`
+          : text;
     } catch (err) {
       const message = osascriptFailure(err);
       return permissionHint(message) ?? `Could not read that: ${message}`;

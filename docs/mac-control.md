@@ -280,6 +280,10 @@ be made this way, and Enio says so. A time it is not sure of ("next week",
 "at five or six") sends the request to the operator agent to plan as before.
 English phrasings only.
 
+"What reminders do I have?" reads the Reminders app and lists every reminder
+not yet completed, by name. The dates are not read yet, so a question about
+a day ("any reminders for tomorrow?") gets the whole list and says so.
+
 The first run asks macOS for permission to control Reminders.
 
 ## Turning a plan into a saved script

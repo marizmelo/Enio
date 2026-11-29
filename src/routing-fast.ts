@@ -225,6 +225,9 @@ export const FAST_EXEMPLARS: RoutingExample[] = [
   { text: "take a screenshot", specialist: "operator" },
   { text: "play some music", specialist: "operator" },
   { text: "set a reminder to call mum at 6", specialist: "operator" },
+  // Reading them is the operator's too (the open_reminders recipe). With
+  // only the setting example here, the question went to the planner.
+  { text: "what reminders do I have", specialist: "operator" },
   { text: "start a 10 minute timer", specialist: "operator" },
   { text: "mute the sound", specialist: "operator" },
   { text: "what's on my screen right now", specialist: "operator" },
