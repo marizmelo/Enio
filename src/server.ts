@@ -124,6 +124,7 @@ import { callDetail, callStatus } from "./tool-detail.js";
 import { loadSkills } from "./skills.js";
 import { synthesize, transcribeWav, warmVoice, whisperInstalled } from "./voice.js";
 import { appsStatus } from "./apps.js";
+import { thisMachine } from "./machine.js";
 import { avatarStatus } from "./avatar.js";
 import type { Message } from "./types.js";
 
@@ -871,6 +872,17 @@ async function handle(
    * all, the other whether it may act without stopping to ask. Turning both
    * on in a single gesture would be bundled consent.
    */
+  /**
+   * What is on this computer and what Enio can do with it (machine.ts).
+   * Read-only, and derived on each request: a tile's availability is
+   * derived the same way, so the two cannot disagree for longer than a
+   * page stays open.
+   */
+  if (req.method === "GET" && url.pathname === "/machine") {
+    sendJson(res, 200, thisMachine(registry));
+    return;
+  }
+
   if (req.method === "GET" && url.pathname === "/automation") {
     sendJson(res, 200, { autoRun: autoRunEnabled(), desktopActions: desktopEnabled() });
     return;
