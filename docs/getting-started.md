@@ -144,6 +144,10 @@ The page is read-only. It is the first half of a setup: what is here. Choosing
 which place Enio uses when you do not say is not on it yet; under each job it
 states what happens today.
 
+An app can be turned off, one at a time, for the apps Enio has a full
+description of. Reminders is the first: `enio packs off reminders`, and the
+page says it is turned off ([Controlling your Mac](mac-control.md#turning-reminders-off)).
+
 ## Permissions, on a Mac
 
 Enio asks macOS for three separate things, and they are genuinely separate —

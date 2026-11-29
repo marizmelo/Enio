@@ -1,5 +1,17 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// The scripts are read through the packs, which read Enio's settings.
+const scratch = mkdtempSync(join(tmpdir(), "enio-reminders-"));
+process.env.ENIO_DATA_DIR = join(scratch, "data");
+process.env.ENIO_WORKSPACE = join(scratch, "ws");
+process.env.ENIO_MACHINE_STATE_DIR = join(scratch, "machine");
+process.env.ENIO_MCP_CONFIG = join(scratch, "no-mcp.json");
+process.env.ENIO_BUILTIN_SKILLS = join(scratch, "skills");
+for (const d of ["data", "ws", "machine"]) mkdirSync(join(scratch, d), { recursive: true });
 
 /**
  * A reminder read off the person's words and compiled to a script.
@@ -10,9 +22,21 @@ import assert from "node:assert/strict";
  * the grammar is not sure of has to come back as "not read" rather than
  * as a guess.
  */
-const { reminderRequest, readWhen, reminderScript, reminderSummary, sayWhen, remindersByDay, REMINDER_ROWS_HANDLERS, OPEN_REMINDERS_SCRIPT } =
-  await import("./reminders.js");
+const { reminderRequest, readWhen, sayWhen, remindersByDay } = await import("./reminders.js");
+const { loadPacks, compileAction } = await import("./packs.js");
 const { execFileSync } = await import("node:child_process");
+
+// The two scripts are the Reminders pack's own files (packs/reminders),
+// read here as Enio reads them: what these tests pin is what runs.
+const pack = loadPacks().packs.find((p) => p.id === "reminders")!;
+const adds = pack.actions.find((a) => a.name === "reminder")!;
+const OPEN_REMINDERS_SCRIPT = pack.actions.find((a) => a.name === "open_reminders")!.script;
+// The handlers that turn dates into rows stand above the three fetches.
+const REMINDER_ROWS_HANDLERS = OPEN_REMINDERS_SCRIPT.slice(0, OPEN_REMINDERS_SCRIPT.indexOf("set theDues to {}"));
+type Ask = NonNullable<ReturnType<typeof reminderRequest>>;
+const compiled = (ask: Ask) => compileAction(adds, { title: ask.title, date: ask.when, list: ask.list });
+const reminderScript = (ask: Ask) => compiled(ask).script;
+const reminderSummary = (ask: Ask) => compiled(ask).summary;
 
 // Saturday 28 November 2026, 14:30, in this machine's own time.
 const NOW = new Date(2026, 10, 28, 14, 30);

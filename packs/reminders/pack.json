@@ -1,0 +1,56 @@
+{
+  "pack": 1,
+  "id": "reminders",
+  "name": "Reminders",
+  "job": "todos",
+  "app": { "macos": ["Reminders.app"] },
+  "asks": "The first time, macOS asks whether Enio may control Reminders.",
+  "words": ["reminder", "reminders", "remind", "remind me"],
+  "actions": [
+    {
+      "name": "open_reminders",
+      "does": "reads",
+      "summary": "Reminders not yet completed, with the day each is due",
+      "can": "read open reminders, sorted by the day each is due",
+      "checked": "Run once on the owner's Reminders, counts only (38 open, every row well formed). Day and week questions replayed on the 4B and read.",
+      "script": "open.applescript",
+      "shape": "due-by-day",
+      "note": "Every reminder in the Reminders app that is not completed, under the day it is due. Asked about one day or one week, answer with what is under that heading only and leave the rest out: a heading that says none means there are none for it. A reminder under \"No date\" has no due date: do not give it one."
+    },
+    {
+      "name": "reminder",
+      "does": "changes",
+      "noun": "reminder",
+      "summary": "Set a single reminder, with or without a day and a time",
+      "can": "set a reminder",
+      "script": "add.applescript",
+      "args": [
+        {
+          "name": "title",
+          "type": "text",
+          "key": "reminder",
+          "description": "What to be reminded of, e.g. \"Call Tom\". This step makes the reminder itself, with no clicking: use it for every reminder, and say the time in \"when\"."
+        },
+        {
+          "name": "date",
+          "type": "date",
+          "key": "when",
+          "optional": true,
+          "description": "With \"reminder\": when, in plain words, e.g. \"today 5pm\", \"tomorrow 9am\", \"friday 10:00\". Leave out for no date."
+        },
+        {
+          "name": "list",
+          "type": "text",
+          "key": "list",
+          "optional": true,
+          "description": "With \"reminder\": the list to put it in, if the user named one."
+        }
+      ],
+      "example": { "summary": "remind to call Tom", "reminder": "Call Tom", "when": "today 5pm" },
+      "plan": "Add a reminder{{#list}} to the {{list}} list{{/list}} in Reminders",
+      "step": "Remind: {{title}}{{#date}}, {{date}}{{/date}}{{#list}}, in the {{list}} list{{/list}}",
+      "grammar": "reminder",
+      "drops": ["remind me to", "remind me", "reminder to", "remind to", "reminder", "remind"]
+    }
+  ]
+}

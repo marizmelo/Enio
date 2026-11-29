@@ -7111,3 +7111,192 @@ a gap.
 account read); the page in a browser harness with stand-in data, with and
 without accounts. Not verified: the page inside the packaged app, which
 needs a repackage; a real connected account; Linux.
+
+### App packs: an app is a folder, and Reminders is the first (November 2026)
+
+The owner's picture, after the read-only page: each app Enio controls is
+a skill paired with a connection, the connection being permission to use
+the app; the app says what it can do the way an MCP server's spec does;
+and one can be shipped with Enio or written by the user as an add-on.
+
+That is the right shape, and Enio did not have it. What it could do with
+Reminders was spread over five files: a script in the recipes table, a
+grammar, a compiler for one plan step, three lines of the plan tool's
+schema, and a row typed by hand into `machine.ts`. Nothing said those
+were one thing.
+
+A pack (`packs/`, `src/packs.ts`, format in `packs/README.md`) is one
+folder per app: a manifest (which app, which job of the This computer
+page, a switch, up to six actions), one script file per action, and
+optionally a `SKILL.md`. Reminders was converted first because it
+already had every part.
+
+**What was taken from the MCP idea and what was not.** Taken: an app
+describes its own actions in data, with typed arguments, and the agent
+is told what exists from that description, so adding an app is not
+writing a tool. Not taken: a server per app, and a tool per action. The
+operator holds six tools and the ceiling is the oldest measurement in
+this file. So a pack adds no tool: a reading is one more name in the
+closed list `mac_recipe` chooses from, and a change is one more flat key
+on a `propose_plan` step. A real MCP server stays what it is today, a
+connection with its own tools; a pack that fronts one is possible later
+and was not needed for an app that is driven by scripts.
+
+**The script is the pack's file with the values put in.** Text is quoted
+by the harness, a number is its digits, a date is a variable the harness
+sets above the script from numbers. The template has values and
+sections that are kept or dropped, and nothing else.
+
+**The conversion changed nothing.** Before and after, compared as bytes:
+the descriptions and schemas of the five desktop tools, every built-in
+recipe's script, and the script compiled for six reminder requests. All
+identical. The reminders reading stands in the recipe list where it
+stood (`PACKS_FOLLOW`), because moving a row of a list the model chooses
+from is a change to that list. So nothing about Reminders was replayed
+for the conversion itself; what was replayed is the guide, below.
+
+**The switch.** `packs.json` in the machine state dir holds the packs
+turned off; `enio packs on|off <id>`, `GET /packs`, `POST /packs/<id>`.
+Off is withheld everywhere: the reading leaves the list (asked for by
+name, the tool says the app is turned off), the step kind leaves the
+plan tool's schema (a step written for it is refused and not stored),
+the grammar reads nothing, the guide is not shown, and the page says
+"Turned off". A shipped pack is on until the person says otherwise:
+each one replaces something Enio already did with no switch, and an
+update that quietly stopped reading reminders would be the wrong
+surprise. macOS's own prompt on first use is unchanged.
+
+**The page reads the pack.** The Reminders row of the This computer page
+is no longer typed: how the app is found, each action's `can`, and
+`checked`. A change is always said to be "a plan you approve", by the
+page and not by the pack. An action with no `checked` says "not yet
+checked to work", and the Reminders change is one: DECISIONS already
+records that no reminder script has been run against Reminders by
+anyone but the owner, and the page had been saying "set a reminder"
+with no such caution. It says it now.
+
+**Considered and not done.**
+
+- *An MCP server per app.* Above. Also a process per app whose only job
+  would be to hold a description.
+- *The script given its values as variables, branching itself.* No
+  template language at all, and no way to misplace a value. But the
+  approval sheet would show every branch, and a person would read three
+  ways a reminder could be made to approve the one that will be. With
+  sections, what is on the sheet is only what runs, and the compiled
+  text stayed identical to what was already reviewed.
+- *Grammars and shapes inside a pack* (a regex in the manifest, a script
+  that post-processes). Which message asks for a reminder and which
+  reminders are today's are the two things this file has the most
+  entries about getting wrong. They stay code, in two closed tables,
+  and a pack names an entry. A pack that needs a new one needs a change
+  to Enio.
+- *Arguments on a reading.* Every reading that exists is a fixed script.
+  Mail's take a count; that is for the Mail pack to need.
+- *Two packs sharing a step key* (`when` for a reminder and for an
+  event). Refused at load. The descriptions say "With reminder: …", and
+  one key with two meanings is a thing to measure, not assume.
+- *Showing only the actions of the app a message is about.* With one
+  pack there is nothing to hide. Every pack's change adds a key and an
+  example to the plan tool's schema, so this is the question the third
+  or fourth pack will force, and it should be measured then.
+- *Loading packs from the data dir.* A pack somebody else wrote is a
+  script that runs as the person, and "reads" on its manifest is a
+  claim. The shipped ones need no flag because they were read and
+  tested here. The rule for a custom one is the saved-script rule
+  (every action is a plan until the person has run it and marked it
+  safe), plus a pack that is off until turned on. Neither is built, so
+  the loader reads the checkout only. This is where "custom add-ons"
+  stops for now, and it is the next piece.
+- *A window for the switch.* It belongs under Connections, beside
+  accounts, and the This computer page should stay a page that changes
+  nothing. Not built: the switch is the terminal's and the API's today.
+
+**The guide: a pack's SKILL.md, and what it may say.** The third part
+of the owner's picture is know-how for the app. A line in the skill
+catalogue would be a judgement (is this the skill?) and a round trip
+(read_skill) on every turn about reminders. A turn about reminders is
+something the harness can recognise, so the pack lists its words and the
+harness puts the guide in the operator's role on a turn whose message
+holds one, and on no other.
+
+Replayed on the 4B with the operator pinned, the real plan tool and a
+stand-in Reminders (four open reminders): twenty requests, each arm four
+times. Without a guide and with the one that ships:
+
+| | without | with |
+|---|---|---|
+| Reading ("anything due tomorrow?", 3 requests) | 12 of 12 | 12 of 12 |
+| Setting, in words the grammar does not read (5) | 10 of 20 | 11 of 20 |
+| A repeating reminder (2) | 5 of 8 | 5 of 8 |
+| Changing one that exists: done, delete, rename, move (8) | 2 of 32 | 32 of 32 |
+| "Open Reminders"; a question about syncing | 8 of 8 | 8 of 8 |
+
+Without it, of those 32 turns: 16 ended on a plan (12 of clicks on
+"Edit > Change date and time", "Edit > Rename" and the like, menus
+Reminders does not have; 4, for "remove all my reminders", an
+AppleScript of its own), 8 on the floor reply, 6 on prose (a question
+back, or an offer to make a new reminder), and 2 said it could not. In
+an earlier pass of twelve requests, "delete the reminder about milk"
+was twice a plan under that very summary whose one step made a new
+reminder called Milk. With the guide, all 32: "I cannot delete a
+reminder from here", no tool called and no plan.
+
+Two wordings were replayed and dropped before that one. The first said
+how to read and how to set, with the step as an example: changing went
+to 8 of 8, and "don't let me forget to call Tom at 5pm, put it in my
+reminders" went from a correct plan to the floor reply, because the
+model sent the example as the whole call, with no `steps`. The second
+had no example and said "one step that carries reminder": the same
+flattened call. The third says only what cannot be done to a reminder
+that exists. What the model needed was the limit; how to call the tool
+it already had from the tool, and saying it again in other words moved
+it.
+
+Read, not counted: with the guide, one of four passes answered "make
+sure I get a reminder to pay rent on Friday" by reciting the limits and
+offering to set it, where the other passes and every pass without it end
+on the floor reply. That request is not proposed in either arm. Two of
+the "cannot" replies name something untrue in passing ("you can only set
+a new reminder or mark one as complete").
+
+**Verified:** 1,397 tests, 0 failing; typecheck and lint clean. Every
+pack script through osacompile, a change with its example, bare and all
+day. The comparison of bytes above. The replays above. The automation
+step check for the computer steps on this build: 6 of 8, and the same 6
+of 8 on the commit before it (below).
+
+**Not verified, and still open.**
+
+- No script has made a reminder in the real app at Enio's hand. The
+  page now says so. One run with the owner's yes, undone after, is what
+  `checked` on that action is waiting for.
+- The switch has no window, and no pack but the shipped one exists.
+- Nothing was run in the installed app.
+
+**Found on the way, not changed.**
+
+- "Remind me every Monday at 9…" is proposed as one reminder, three
+  passes in four in both arms: the model writes `when: "next Monday
+  9am"`, and the repeat check reads the step, not the request. The
+  card says a single date, so it is visible, and it is still not what
+  was asked.
+- `propose_plan` has code to accept a single script with no `steps`,
+  and it is unreachable: the missing-argument check in `executeCall`
+  answers first. The flattened call above died there.
+- "Make sure I get a reminder to pay rent on Friday" and "reminder for
+  Sam's birthday on December 12" are never proposed: the model writes
+  the call out as a sentence, and once with a time nobody said
+  ("Friday 5pm").
+- The grammar reads "put a reminder in for the vet" as a reminder
+  called "In for the vet".
+- "Create a note with my grocery list", as an automation step, ended
+  with no tool on this build and on the commit before it, two of two
+  each; when the steps were measured it wrote a plan and failed for
+  that. Not looked into.
+
+**"A plugin bundle format" was declined above** ("worth doing when there
+are several to distribute together and not before"). This is not that:
+a plugin bundled the four extension points, tools included. A pack
+holds no tool, no specialist and no server, and exists because one
+app's parts were scattered, not because there are many to ship.

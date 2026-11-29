@@ -125,6 +125,7 @@ import { loadSkills } from "./skills.js";
 import { synthesize, transcribeWav, warmVoice, whisperInstalled } from "./voice.js";
 import { appsStatus } from "./apps.js";
 import { thisMachine } from "./machine.js";
+import { packStatus, setPackOn } from "./packs.js";
 import { avatarStatus } from "./avatar.js";
 import type { Message } from "./types.js";
 
@@ -880,6 +881,38 @@ async function handle(
    */
   if (req.method === "GET" && url.pathname === "/machine") {
     sendJson(res, 200, thisMachine(registry));
+    return;
+  }
+
+  /**
+   * The app packs (packs.ts): which apps Enio has actions for, what each
+   * action is, and whether the person has the app turned on. The switch
+   * is theirs, made on purpose and one app at a time; no tool reads or
+   * sets it, and nothing here probes an app.
+   */
+  if (req.method === "GET" && url.pathname === "/packs") {
+    sendJson(res, 200, packStatus());
+    return;
+  }
+
+  const packSwitch = /^\/packs\/([a-z][a-z0-9-]{0,31})$/.exec(url.pathname);
+  if (req.method === "POST" && packSwitch) {
+    let on: unknown;
+    try {
+      on = JSON.parse((await readBody(req)) || "{}")?.on;
+    } catch {
+      on = undefined;
+    }
+    // Said outright, true or false: a body that says neither changes nothing.
+    if (typeof on !== "boolean") {
+      sendJson(res, 400, { error: 'Send {"on": true} or {"on": false}.' });
+      return;
+    }
+    if (!setPackOn(packSwitch[1]!, on)) {
+      sendJson(res, 404, { error: `No app pack named ${packSwitch[1]}.` });
+      return;
+    }
+    sendJson(res, 200, packStatus());
     return;
   }
 

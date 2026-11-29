@@ -540,6 +540,24 @@ async function main(): Promise<void> {
       process.exit(0);
     }
 
+    case "packs": {
+      // The app packs: which apps Enio has actions for, and the switch
+      // for each. `enio packs off reminders` is the person's standing
+      // answer to "may Enio use this app", and it is theirs alone.
+      const { describePacks, packStatus, setPackOn } = await import("./packs.js");
+      if (rest[0] === "on" || rest[0] === "off") {
+        if (!rest[1] || !setPackOn(rest[1], rest[0] === "on")) {
+          console.error(`No app pack named "${rest[1] ?? ""}". One of: ${packStatus().packs.map((p) => p.id).join(", ") || "(none)"}`);
+          process.exit(1);
+        }
+        console.log(`${rest[1]} is ${rest[0]}. A running Enio uses this from its next message.`);
+        process.exit(0);
+      }
+      if (rest[0] === "--json") console.log(JSON.stringify(packStatus(), null, 2));
+      else console.log(describePacks(packStatus()));
+      process.exit(0);
+    }
+
     case "gaps": {
       // What was asked that nothing covered: the questions memory should
       // have had an answer to. Most asked first.
@@ -1934,6 +1952,7 @@ enio — a local agent with tools and persistent memory
   enio gaps               what was asked that memory did not have
   enio accounts           connected accounts: whose each is, and the default
   enio machine            what is on this computer, and what Enio can do with each thing
+  enio packs              the apps Enio has actions for; "packs off <id>" turns one off
   enio sources            how each source of knowledge has fared (facts kept, superseded, good answers)
 
   enio prefs              list standing instructions

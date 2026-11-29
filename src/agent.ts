@@ -13,7 +13,7 @@ import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
 import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
 import { matchSavedRecipe, planSteps, plansSetAside, proposePlan } from "./plans.js";
-import { reminderRequest, reminderScript, reminderSummary } from "./reminders.js";
+import { packGuide, packRequest, planFor } from "./packs.js";
 import { desktopEnabled, NOT_OPENED, offerSavedRecipe, planReply } from "./tools/desktop.js";
 import { anyBrowser, isBrowser } from "./browsers.js";
 import { NEVER_RAN, neverRan } from "./tool-detail.js";
@@ -1954,10 +1954,11 @@ async function runTurnInner(
     return writeEnioNote(userInput, history, sessionId, handlers);
   }
 
-  // "Set a reminder to call Tom at 5pm" (reminders.ts). What to be reminded
-  // of and when are read off the words by grammar, and the plan is one
-  // step compiled from them: Reminders is told directly, with no window to
-  // click through. The operator's own plan for this was a guess at that
+  // A change one of the app packs can make, read off the whole message
+  // by the harness (packs.ts). The first is "Set a reminder to call Tom at
+  // 5pm" (reminders.ts): what to be reminded of and when are read by
+  // grammar, and the plan is one step compiled from them. Reminders is
+  // told directly, with no window to click through. The operator's own plan for this was a guess at that
   // window (a Save button it does not have, the time typed into the
   // title), and before that a promise with no plan at all. Proposed, like
   // any plan: the card shows the date that was read and the script that
@@ -1974,17 +1975,18 @@ async function runTurnInner(
     !(overrides.files?.length) &&
     plansSetAside(sessionId, userInput).length === 0
   ) {
-    const ask = reminderRequest(userInput, new Date());
-    if (ask) {
+    const asked = packRequest(userInput, new Date());
+    if (asked) {
       const startedAt = Date.now();
-      const summary = ask.list ? `Add a reminder to the ${ask.list} list in Reminders` : "Add a reminder in Reminders";
-      const steps = [{ summary: reminderSummary(ask), script: reminderScript(ask), kind: "applescript" as const }];
-      // Its own source: a script saved from this holds one date, and must
-      // not be offered again for the same words on another day.
-      const plan = proposePlan({ sessionId, summary, kind: "applescript", steps, request: userInput, source: "reminder" });
+      const { summary, steps } = planFor(asked.action, asked.values);
+      // Its own source, the action's name: a script saved from this holds
+      // one date, and must not be offered again for the same words on
+      // another day.
+      const source = asked.action.name;
+      const plan = proposePlan({ sessionId, summary, kind: "applescript", steps, request: userInput, source });
       const reply = planReply(summary, steps);
       handlers.onRoute?.("operator");
-      handlers.onWidget?.({ type: "plan", id: plan.id, summary, steps, request: userInput, source: "reminder" });
+      handlers.onWidget?.({ type: "plan", id: plan.id, summary, steps, request: userInput, source });
       handlers.onContent?.(reply);
       logMessage(sessionId, "user", userInput);
       logMessage(sessionId, "assistant", reply);
@@ -1995,13 +1997,13 @@ async function runTurnInner(
           question: userInput,
           reply,
           specialist: "operator",
-          systemPrompt: "(harness: reminder)",
+          systemPrompt: `(harness: ${source})`,
           memoryBlock: "",
           startedAt,
           durationMs: Date.now() - startedAt,
           iterations: 0,
           model: currentModelId(),
-          steps: [{ seq: 0, kind: "harness", name: "reminder_plan", args: JSON.stringify({ planId: plan.id, title: ask.title, when: ask.when ? ask.when.at.toISOString() : null, allDay: ask.when?.allDay ?? false, list: ask.list }), output: reply, error: null, durationMs: Date.now() - startedAt }],
+          steps: [{ seq: 0, kind: "harness", name: `${source}_plan`, args: JSON.stringify({ planId: plan.id, pack: asked.pack.id, ...asked.values }), output: reply, error: null, durationMs: Date.now() - startedAt }],
         });
       } catch {
         /* Tracing must never break a turn. */
@@ -2274,6 +2276,10 @@ async function runTurnInner(
     if (specialist.name === "planner" && activeTools.some((t) => t.name === "add_event" || t.name === "add_todo")) {
       roleSystem += `\n\n${daysAhead(new Date(), contextBudget() <= 2000 ? 8 : 14)}`;
     }
+    // An app the message is about, when it has a pack with a guide
+    // (packs.ts): how to use it, for this turn only.
+    const guide = packGuide(userInput, activeTools.map((t) => t.name));
+    if (guide) roleSystem += `\n\n${guide}`;
     if (overrides.assembled) roleSystem += `\n\n${STEP_RULES}`;
     handlers.onRoute?.(specialist.name);
   }
