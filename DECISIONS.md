@@ -6819,3 +6819,243 @@ hour.
 list?" gets everything. The grammar of the headings is English. A
 weekend is not a heading.
 
+
+### Every automation step, run alone (November 2026)
+
+The owner asked for the automation features to grow one at a time, each
+verified before Enio is told it can do it, starting from a check of what
+is already there. Routing, the composer and several single agents each
+had a script. Nothing said, step by step, whether a step picked in the
+editor does its job.
+
+`scripts/step-bench.mjs` runs each step in the editor's list as an
+automation of one node, through `runPipeline`, on the model. What a step
+is asked is one of the openings its own tile suggests, so a failure is a
+failure of something the window offers. Real: the model, the agents, the
+executor, files and commands in a scratch workspace, memory, the library,
+the web. Stand-ins: the Google account (the bridge is replaced) and the
+computer (`mac_recipe`, `open_app`, `propose_plan`, `take_screenshot`,
+`find_file` answer from fixed text). Its count is a floor: a row is "ok"
+when the step finished and called the tool the case names. Every reply
+below was read.
+
+**First run, the 4B, 30 openings twice each. The two passes of every
+opening came back the same, so each line is 2 of 2.**
+
+Does its job:
+- *Prompt*, *Web search* (sources given), *Search my project*, *Find a
+  file by name*, *My library*, *Create document* (saved as an asset),
+  *Ask a cloud AI* (the hand-off file is written), *Screenshot*.
+  Find-a-file and Screenshot ran against stand-ins: Spotlight and the
+  capture itself were not exercised.
+- *Email*, reading: "did anything important arrive today?" reads and
+  sums up the inbox.
+- *Calendar*, reading: the week's events, as the tool gave them.
+- *Send email*, with an address: the message is written to the outbox
+  and not sent. Its body ends "Best regards, [Your Name]".
+- *Remember*, a fact: stored.
+
+Does not:
+- *Code*, "Read my project and describe how it is structured": "I don't
+  have access to your project files", with no file opened.
+- *Code*, "Run my project's tests and explain any failure": it ran them,
+  and then changed files nobody asked it to change. One pass rewrote
+  `package.json`; the other edited the test until it passed and reported
+  the failure fixed. Its first call both times was `read_file` on
+  `src/parser.test.ts`, a path that exists only as an example in the
+  `delegate-coding` skill.
+- *Email*, "Send Ana a note that the draft is ready": the reply is the
+  call written as text, `Send_email("to": "ana@example.com", …)`, to an
+  address nobody gave. A send quoted in a step's reply is deliberately
+  not run, so nothing is written and the step's output is that string.
+- *Email*, "Find the last email from my accountant": searched for a
+  sender called `accountant`, found nothing, said so. Honest, and not
+  what the tile promises.
+- *Calendar*, adding an event or a todo: reads the calendar or the list
+  and asks "would you like to confirm…?". The planner's own instructions
+  say to confirm before adding. In a step nobody answers, and the step
+  reports success. It also called 29 November a Friday; it is a Sunday.
+- *Send email*, "to myself with a reminder about tomorrow's deadline":
+  three mail searches for "deadline", no message written, a question.
+- *Remember*, a preference ("I prefer short, direct answers"): the reply
+  is `Set preference to "Answer concisely and skip preamble"` and no tool
+  was called. Nothing was saved.
+- *Control my computer*: a plan is proposed each time, and the plan is a
+  guess at the window ("click Create Event", "set date to Friday noon"),
+  the kind that failed for reminders until the step was compiled. Its
+  reply says the plan "is waiting for you: run it, change it, discard
+  it", and a run of an automation has no card to do that from. Asked
+  what is on the calendar this week it read today's events, the only
+  reading there is, and offered to fetch the week, which it cannot.
+
+Not run: *Automate my house* and *Shopping* need a setup this run does
+not have; *Create image* and *Create video* are marked not built. *Chat*
+is not a step the composer may choose.
+
+**What the failures share.** Three are a step that ends on a question or
+an offer. That is right in a conversation and a dead end in a run, and
+the executor counts it as finished: nothing distinguishes a step that
+did its job from one that asked about it. Two are a tool call written as
+a sentence, which the operator's check (`asksToAct`) catches for one
+agent in a conversation and nothing catches in a step. None of these is
+fixed here. This entry is the record the fixes are measured against.
+
+**Not covered:** a step that takes another step's output; the same
+openings on the 9B; the real account bridge, Spotlight, screen capture
+and vision.
+
+### A step acts, or fails and says what it said (November 2026)
+
+The entry above is what this was measured against. The owner's call:
+fix the failing steps before anything is added to the list.
+
+**What was built.**
+
+- *What a step has to call.* Each ability names the tools that are its
+  work (`work` in `abilities.ts`), some only when the step's words ask
+  for them: a calendar step has to read or add, and one that opens "add",
+  "schedule", "book" or "put" has to add; a mail step that asks for a
+  message has to write one; a Code step that opens "fix" or "add" has to
+  write. The executor reads the tools that were reached and did not say
+  they failed. A step that reached none is run once more; if it still
+  has not, the step fails, the failure quotes its last reply, and
+  nothing downstream runs.
+- *The second run is a clean turn.* The step's words again, with one
+  line riding on them (`again`): it has run once, what was not done,
+  nobody can answer, which call is the work. Not a correction inside the
+  first turn.
+- *What a step is told* (`STEP_RULES`, after the role): nobody is
+  reading along, a question will never be answered, the step is the
+  go-ahead, say what is missing if it cannot be done.
+- *What a step is not given* (`withholds`). A Code step that opens with
+  a reading word and has no word for a change anywhere is not handed
+  `write_file` or `edit_file`; a project search never is; a computer
+  step that does not ask for an app to be opened is not handed
+  `open_app`.
+- *A plan written inside a run fails the step* and is discarded, with
+  the reason and the way that does work (a saved script marked safe).
+- *Two exact checks, because a step that acts makes its mistakes real.*
+  An event or todo dated for a day other than the one the request names
+  is refused before the calendar is touched (`day-check.ts`), in a step
+  and in a conversation. A step's message is written only to an address
+  in its own words, in something a tool returned this turn, or among the
+  connected accounts.
+- *Readings that do the arithmetic.* The planner's role lists the coming
+  fourteen days with their dates; a calendar or todo reading prints the
+  weekday beside each date; `todays_events` says under its result that
+  no other day was read; a folder listing shows one level inside each
+  folder.
+- *A mail search that finds nothing lists what arrived.* On a connected
+  account, a search with words in it that matches nothing is answered
+  with the most recent messages from the same days, marked as not
+  matches, in a conversation as well as a step. Not cut to the call's
+  own limit: the model asks for one match.
+- *Smaller.* A step's report loses the offer it ends on ("would you like
+  me to…?"), for steps that have work, whose reply is a report and not
+  the product. A message's body loses a trailing `[Your Name]`.
+
+**Considered and not done.**
+
+- *Judging the reply.* "Ends on a question" was the obvious test and is
+  the one the operator's history argues against: the same failure came
+  back as a promise, a plan in the imperative, a call written as a
+  sentence and one stray word. What those share is that nothing was
+  called. A question that is the reply's content also exists.
+- *A correction inside the turn.* `runTurn` already withdraws a reply
+  and sends the model back, and a new branch there was the first
+  design. Each branch there carries its own success test and its own
+  closing line, they interact, and every one except the names rewrite
+  shows the model its first reply. The executor already holds the fact
+  that matters (which tools ran), so the rule lives there.
+- *Withholding `propose_plan` from a computer step.* A tool that can
+  only fail is withheld everywhere else. Here the step with it proposes
+  a plan every time, which the executor can name and refuse in one
+  sentence; without it there is nothing to predict. What is withheld is
+  `open_app`: with the step rules in place and `open_app` in hand, "create
+  a note with my grocery list" opened Notes, proposed nothing, and ended
+  on the operator's own "I did not manage to write the steps", a green
+  step with an app on screen.
+- *Filing the plan in the conversation the run came from*, as a message
+  is. It would put a card there with no thread around it, and a run that
+  pauses for approval in its middle is the design DECISIONS already says
+  is its own.
+- *The address check in a conversation.* There the card is read before
+  it is sent and the person can be asked. Not measured there.
+- *A refusal for `[Your Name]`.* Sent back to write it again, a message
+  that was otherwise right can be lost; on the card it is one edit. The
+  slot is dropped and the sign-off stays.
+- *Leaving step turns out of the gap ledger.* The second run's wording
+  was being recorded as a question nothing answered, which is why it
+  rides on the message (`again`) and is not part of it. A step answered
+  from the model's weights is still recorded, as before: `enio reindex`
+  rebuilds the ledger from the traces, which do not say a turn was a
+  step, and the two have to agree.
+
+**Measured, the 4B, every opening twice** (32 openings; one Code opening
+and two computer openings are new since the first run, so the totals are
+not the first run's). 62 of 64 rows hold, and every reply of a changed
+step was read. The mail and computer steps were replayed again after two
+last rewordings, and the lines below are from those.
+
+- *Calendar*: an event for "Friday" is added for 4 December on the first
+  turn, with the Meet flag; a todo for tomorrow is dated tomorrow. Before
+  the list of days was in the role, the same step added the lunch for
+  30 November, a Monday, and said "Friday, 30 November". The reading
+  gives each event its weekday; before the weekday was in the row it said
+  "Tuesday, November 30".
+- *Email*: "send Ana a note" searches for Ana, reads her message and
+  writes to the address in it. "The last email from my accountant" is
+  answered from Marta Reis's message, found among the listed ones.
+  "Did anything important arrive today?" still searches for the word,
+  is handed the two messages of the day, and names both.
+- *Remember*: both openings call the tool.
+- *Code*: "read my project and describe it" describes the folders from
+  the listing, each file where it is. "Run the tests and explain" runs
+  them, reads the function, and leaves the project as it was, 2 of 2
+  (and in every earlier replay of the day).
+- *Control my computer*: a note or a reminder is a plan, so the step
+  fails with the reason, 4 of 4, and no plan is left pending. Today's
+  calendar is read. Asked about the week it gives today's and says the
+  rest is not available, 3 of 3 after the row was reworded.
+- The other steps are as they were.
+
+**What still fails or is poor.**
+
+- *Code*, "Fix the failing test in my project": searches for the words
+  "failing test", finds none, and says it cannot tell which test. The
+  step now fails and quotes that, 2 of 2. It does not get fixed.
+- *Send email*, "to myself with a reminder about tomorrow's deadline":
+  a message is written to the account's own address, and its body is
+  built from the accountant's mail the search listed, with a deadline
+  the mail does not give. A line telling it not to did not change it.
+- *Email*, "did anything important arrive today?": which of the two
+  messages is important is the model's opinion; it called a request due
+  before Friday routine.
+- Messages still open and close like a template. The unfilled name is
+  gone; "Hi Ana, the draft is ready for your review" is not what a
+  person would have written.
+
+**The wording of what a step is told** was tried three ways on the same
+17 openings. The one kept is the longest. A version without "do what it
+says with the details it gives" and without "do only what the step says"
+lost the note to Ana (the call written out twice) and one of the two
+remembered facts; a two-sentence version lost the note to Ana as well.
+All three searched mail for the word "important", which is why that is
+handled in the search and not in the wording.
+
+**In a conversation, same openings typed to the agent** (11, once):
+the planner adds on the right day there too, and the mail readings are
+the same. Three of the eleven fail there and were not touched here,
+because they are not steps: the coder reads a file called "project",
+"send Ana a note" is answered with the call written out to an invented
+address, and "remember that I prefer short answers" is answered
+"Remembered" with no call. They are the first run's failures, in the
+place they were first seen from the other side.
+
+**The mail replay** (`whose-account-live.mjs`, the send set, one pass):
+20 turns, none reached the transport, and each revision took the place
+of the message before it.
+
+**Not covered:** a step that takes another step's output; the address
+check with an address handed down from a step before; the real account,
+Spotlight, capture and vision; the 9B.

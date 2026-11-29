@@ -158,6 +158,30 @@ turn run the draft, and do not put the composer in front of every message: alone
 single-agent requests a flow and costs two seconds, which is why a grammar
 check stands in front of it (`scripts/flow-bench.mjs`).
 
+**A step is finished when it did its work, and nobody answers a step.** The
+executor called a step finished when its turn returned, and a turn returns
+whatever the agent did. Every step run alone on the model
+(`scripts/step-bench.mjs`): asked to add an event, the calendar step read the
+calendar and ended on "would you like to confirm?"; the mail step wrote a
+send out as a sentence; the Code step, asked to explain a failing test,
+rewrote `package.json`. Each was a green step. So each ability names the
+tools that are its work (`work` in `abilities.ts`) and the executor judges a
+step on what it called, never on its reply, which has too many shapes. A
+step that reached none of them is run once more and then fails with what it
+said, and what is downstream of it does not run. The second run is a clean
+turn with one line added (`again`), not a correction that shows the model
+its first reply: shown "would you like to confirm?" and told it was wrong, a
+model this size answers the correction. A step that ends in a plan fails
+too, because a plan needs approval and a run has no card; do not let it sit
+pending, and do not run it. A step that only asks to be told something is
+not handed the tools that write (`withholds`): a line in the prompt did not
+hold. Making a step act made its mistakes real, which is why two exact
+checks sit in front of the tools: an event or todo dated for another day
+than the one named is refused (`day-check.ts`, next entry's lesson again),
+and a step's message goes only to an address somebody gave. Replay the bench
+and read the replies before changing `STEP_RULES`, an ability's `work`, or
+either check; the count it prints is a floor.
+
 **Memory extraction uses a closed vocabulary** (`src/memory/schema.ts`, nine
 relations, six entity types). Open-ended extraction produces `USES` / `uses` /
 `USES_TOOL` as three separate relations and a graph that degrades as it grows.
@@ -487,6 +511,7 @@ src/
   notes.ts        the managed note store: transforms, comment anchors
   note-home.ts    which notes a "write a note" means; what a note may say
   reminders.ts    a reminder read off the request and compiled to a script
+  day-check.ts    a day's name against a date: the list to copy from, the check
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
   tasks.ts        scheduler
@@ -690,6 +715,41 @@ MCP server. People reach for MCP when they needed a skill.
   rows are written from numbers, for the reason the setting script is.
   Replay day and week questions and read the replies before changing
   the headings; a week question needed its own routing example as well.
+- A weekday is arithmetic, and the model does not do it in either
+  direction. Asked on a Sunday to add lunch "on Friday", the calendar step
+  called `add_event` for the next day and reported "Friday, 30 November", a
+  Monday; asked what was on this week, it read `2026-11-30` and said
+  "Tuesday, November 30". So the planner's role carries the coming days
+  with their dates to copy from, a reading prints the weekday beside each
+  date (`dayLabel`), and an addition for the wrong day is refused before it
+  reaches the calendar. This is the reminders lesson again: do not hand the
+  model a date and expect the day, or a day and expect the date.
+- A reading that covers less than the question says so in its result, not
+  in a note above it. `todays_events` reads today. Asked about the week,
+  the reply offered to "fetch the week next"; told in a note that only
+  today is read, it said "no events are scheduled for this week beyond
+  today's". With a row in the result saying the other days were NOT READ
+  it said "no events are listed for the rest of the week". The row now
+  says they are unknown and names the sentence not to write, and three
+  replays of three say the other days are not available. It is the same
+  move as "none" written out under a reminders heading. A note on a
+  recipe that has `reads` was also never shown at all: the source line
+  took its place.
+- A question about mail that is a judgement is not a query. "Did anything
+  important arrive today?" was searched as the word "important", then
+  "meeting", then "project update", and answered "nothing important
+  arrived" with three messages in the inbox; "the last email from my
+  accountant" was searched as a sender called accountant. Which message
+  is important is a choice among the ones that are there, which this model
+  makes well, and not a query it can write. So a worded search that finds
+  nothing in a connected account hands over the most recent messages from
+  the same days, marked as not matches (`tools/mail.ts`). Do not try to
+  make the query better in the prompt: three wordings of what a step is
+  told all searched for "important". Not cut to the call's own limit: the
+  model asks for one match, and one recent message is the newest in the
+  inbox whoever wrote it. What it costs: a step asked to write "a reminder
+  about tomorrow's deadline" searched for "deadline", was handed the
+  accountant's mail, and built the reminder out of it.
 - Page text for the model is never `textContent`. That is a subtree's text
   nodes end to end, so a minified `<li>ANC</li><li>30-hour battery</li>`
   read "ANC30-hour battery" and two stacked spans read "Lucid AirGrand

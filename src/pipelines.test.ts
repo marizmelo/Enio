@@ -21,6 +21,8 @@ mkdirSync(process.env.ENIO_WORKSPACE, { recursive: true });
 mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 
 const pipelines = await import("./pipelines.js");
+const abilities = await import("./abilities.js");
+const specialists = await import("./specialists.js");
 const { validatePipeline, extractArtifacts, composePipeline } = pipelines;
 
 const node = (id: string, abilityId: string) => ({ id, abilityId, prompt: `do ${id}` });
@@ -490,11 +492,13 @@ test("executor: a two-node chain hands node 1's document to node 2, with the rig
   });
 
   try {
-    // Node 1: model calls write_file (a REAL tool run against the scratch
-    // workspace), then answers. Node 2: just answers.
+    // Each node's model calls write_file (a REAL tool run against the
+    // scratch workspace), then answers. A document step that only answers
+    // has not made its document (the test after the next one).
     scriptModel([
       { toolCall: { name: "write_file", args: { path: "report.md", content: "hello world" } } },
       { content: "Report written." },
+      { toolCall: { name: "write_file", args: { path: "report-2.md", content: "hello again" } } },
       { content: "Extended the report." },
     ]);
 
@@ -560,6 +564,316 @@ test("executor: a failed node skips its downstream and persists partial results"
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+/** A scripted model that also keeps what each request asked of it. */
+function recordingModel(turns: Array<{ content?: string; toolCall?: { name: string; args: unknown } }>, during?: (n: number) => void) {
+  const asked: Array<{ last: string; system: string; tools: string[] }> = [];
+  const queue = [...turns];
+  globalThis.fetch = (async (url: unknown, init?: { body?: unknown }) => {
+    // Only the model's own requests are scripted: a remembered fact asks
+    // for an embedding through the same fetch, and took a scripted turn.
+    if (!/chat\/completions/.test(String(url))) return new Response("{}", { status: 503 });
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      messages?: Array<{ role: string; content: unknown }>;
+      tools?: Array<{ function: { name: string } }>;
+    };
+    const messages = body.messages ?? [];
+    asked.push({
+      last: String(messages.filter((m) => m.role === "user").at(-1)?.content ?? ""),
+      system: String(messages.find((m) => m.role === "system")?.content ?? ""),
+      tools: (body.tools ?? []).map((t) => t.function.name),
+    });
+    during?.(asked.length);
+    const turn = queue.shift() ?? { content: "(exhausted)" };
+    const frames: string[] = [];
+    if (turn.toolCall) {
+      frames.push(
+        `data: ${JSON.stringify({
+          choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", function: { name: turn.toolCall.name, arguments: JSON.stringify(turn.toolCall.args) } }] } }],
+        })}\n\n`,
+      );
+    }
+    if (turn.content) frames.push(`data: ${JSON.stringify({ choices: [{ delta: { content: turn.content } }] })}\n\n`);
+    frames.push("data: [DONE]\n\n");
+    return new Response(frames.join(""), { status: 200 });
+  }) as typeof fetch;
+  return asked;
+}
+
+test("executor: a step that calls none of its own tools is asked once more, then fails and says what it said", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const registry = await buildRegistry();
+  const draft = (prompt: string, then?: string) => ({
+    id: `work-${Math.random().toString(36).slice(2)}`,
+    name: "(draft)",
+    description: "",
+    nodes: [
+      { id: "n1", abilityId: "remember", prompt },
+      ...(then ? [{ id: "n2", abilityId: "prompt", prompt: then }] : []),
+    ],
+    edges: then ? [{ from: "n1", to: "n2" }] : [],
+    createdAt: Date.now(),
+    lastRunAt: null,
+  });
+  try {
+    // The reply that was a green step: the call written out as a sentence.
+    let asked = recordingModel([
+      { content: 'Set preference to "Answer concisely"' },
+      { content: "Would you like me to save that?" },
+    ]);
+    let events: RunEvent[] = [];
+    let outcome = await pipelines.runPipeline(draft("Remember that I prefer short answers", "Say it back"), registry, (e) => events.push(e));
+    assert.equal(outcome.status, "failed");
+    const failed = events.find((e) => e.type === "node_failed") as Extract<RunEvent, { type: "node_failed" }>;
+    assert.equal(failed.error, 'The step ended and nothing was saved. It said: "Would you like me to save that?"');
+    // Nothing downstream runs on a step that did not happen.
+    assert.ok(events.some((e) => e.type === "node_skipped" && e.nodeId === "n2"));
+    // Asked twice, the second time with the two facts it lacked.
+    assert.equal(asked.length, 2);
+    assert.doesNotMatch(asked[0]!.last, /has run once already/);
+    assert.match(asked[1]!.last, /^Remember that I prefer short answers\n\n\(Today is [^)]+\)\n\n\(This is one step of an automation, and it has run once already: nothing was saved\. Nobody is here to answer/);
+    assert.match(asked[1]!.last, /Call remember or set_preference now/);
+    // Not shown its own first reply: a clean second turn.
+    assert.doesNotMatch(JSON.stringify(asked[1]), /Set preference to/);
+    // And the trace holds the step's own words, not what it was told the
+    // second time: that text was once recorded as a question nobody answered.
+    const { getDb } = await import("./memory/db.js");
+    const logged = getDb().prepare("SELECT content FROM messages WHERE role = 'user' AND content LIKE 'Remember that I prefer%'").all() as Array<{ content: string }>;
+    assert.ok(logged.length >= 2 && logged.every((m) => m.content === "Remember that I prefer short answers"), JSON.stringify(logged));
+
+    // The second asking is enough when it makes the call.
+    asked = recordingModel([
+      { content: "Noted!" },
+      { toolCall: { name: "remember", args: { fact: "The user prefers short answers" } } },
+      { content: "Saved." },
+    ]);
+    events = [];
+    outcome = await pipelines.runPipeline(draft("Remember that I prefer short answers"), registry, (e) => events.push(e));
+    assert.equal(outcome.status, "succeeded");
+    assert.equal((events.find((e) => e.type === "node_finished") as Extract<RunEvent, { type: "node_finished" }>).reply, "Saved.");
+
+    // And a step that does its work the first time is asked once.
+    asked = recordingModel([
+      { toolCall: { name: "remember", args: { fact: "The team demo is every Thursday" } } },
+      { content: "Saved." },
+    ]);
+    outcome = await pipelines.runPipeline(draft("Remember that my team demo is every Thursday"), registry, () => {});
+    assert.equal(outcome.status, "succeeded");
+    assert.equal(asked.length, 2);
+    assert.ok(asked.every((a) => !/has run once already/.test(a.last)));
+
+    // A step whose reply IS its work is never held to a call.
+    recordingModel([{ content: "Three names." }]);
+    const plain = { ...draft("x"), nodes: [{ id: "n1", abilityId: "prompt", prompt: "Write three names for a bakery" }] };
+    assert.equal((await pipelines.runPipeline(plain, registry, () => {})).status, "succeeded");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("executor: a step is told nobody can answer, and a step that only asks is not handed the tools that write", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const registry = await buildRegistry();
+  const code = (prompt: string) => ({
+    id: `code-${Math.random().toString(36).slice(2)}`,
+    name: "(draft)",
+    description: "",
+    nodes: [{ id: "n1", abilityId: "develop-app", prompt }],
+    edges: [],
+    createdAt: Date.now(),
+    lastRunAt: null,
+  });
+  try {
+    let asked = recordingModel([{ toolCall: { name: "search_code", args: { query: "test" } } }, { content: "They pass." }]);
+    await pipelines.runPipeline(code("Run my project's tests and explain any failure"), registry, () => {});
+    assert.ok(asked[0]!.tools.includes("run_command") && asked[0]!.tools.includes("read_file"));
+    assert.ok(!asked[0]!.tools.includes("write_file") && !asked[0]!.tools.includes("edit_file"), asked[0]!.tools.join(","));
+    assert.match(asked[0]!.system, /This turn is one step of an automation the user set up, and nobody is reading along\./);
+
+    // Asked for a change, it holds them as it always did.
+    asked = recordingModel([{ toolCall: { name: "search_code", args: { query: "test" } } }, { content: "Fixed." }]);
+    await pipelines.runPipeline(code("Fix the failing test in my project"), registry, () => {});
+    assert.ok(asked[0]!.tools.includes("write_file") && asked[0]!.tools.includes("edit_file"));
+
+    // A withheld tool cannot be reached by naming it anyway.
+    asked = recordingModel([
+      { toolCall: { name: "write_file", args: { path: "sneaked.md", content: "x" } } },
+      { toolCall: { name: "search_code", args: { query: "test" } } },
+      { content: "Done." },
+    ]);
+    await pipelines.runPipeline(code("Explain how the tests in my project are run"), registry, () => {});
+    const { existsSync } = await import("node:fs");
+    assert.ok(!existsSync(join(scratch, "workspace", "sneaked.md")));
+
+    // A conversation is not told any of it.
+    const { runTurn } = await import("./agent.js");
+    const { startSession } = await import("./memory/store.js");
+    asked = recordingModel([{ content: "Hello." }]);
+    await runTurn("Run my project's tests and explain any failure", [], registry, startSession(), {}, { specialist: "coder" });
+    assert.ok(asked[0]!.tools.includes("write_file"));
+    assert.doesNotMatch(asked[0]!.system, /one step of an automation/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("executor: a plan proposed inside a run fails the step and is discarded", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const { getDb } = await import("./memory/db.js");
+  const { proposePlan, getPlan, listPendingPlans } = await import("./plans.js");
+  const registry = await buildRegistry();
+  let planId = "";
+  try {
+    // What propose_plan leaves behind, written while the step's turn is
+    // running and under the run's own session: desktop control is off in
+    // this suite, so the tool itself is not there to write it.
+    recordingModel([{ content: "Here is what I would do." }], () => {
+      const session = (getDb().prepare("SELECT id FROM sessions ORDER BY rowid DESC LIMIT 1").get() as { id: string }).id;
+      planId = proposePlan({ sessionId: session, summary: "Create a note", kind: "applescript", steps: [{ summary: "new note", script: "-- never run" }] }).id;
+    });
+    const events: RunEvent[] = [];
+    const outcome = await pipelines.runPipeline(
+      { id: "plan-in-step", name: "(draft)", description: "", nodes: [{ id: "n1", abilityId: "prompt", prompt: "Create a note with my grocery list" }], edges: [], createdAt: Date.now(), lastRunAt: null },
+      registry,
+      (e) => events.push(e),
+    );
+    assert.equal(outcome.status, "failed");
+    const failed = events.find((e) => e.type === "node_failed") as Extract<RunEvent, { type: "node_failed" }>;
+    assert.match(failed.error, /^This step wrote a plan for this computer, and a plan runs only after you approve it\. An automation has nowhere to ask, so nothing ran and the plan was discarded\./);
+    // Not left waiting for a card no window will draw.
+    assert.equal(getPlan(planId)?.status, "declined");
+    assert.ok(!listPendingPlans().some((p) => p.id === planId));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("what a step has to call, and what it is not given, are read off its words", () => {
+  const { getAbility } = abilities;
+  const work = (id: string, prompt: string) => pipelines.stepWork(getAbility(id)!, prompt).map((w) => w.undone);
+  const withheld = (id: string, prompt: string) => pipelines.stepWithheld(getAbility(id)!, prompt);
+
+  // A calendar step is done by a reading unless it asks for an addition.
+  assert.deepEqual(work("calendar", "What's on my calendar this week?"), ["the calendar and the todos were not read"]);
+  for (const adds of [
+    "Add lunch with Ana on Friday at noon, with a Meet link",
+    "Add finish the deck to my todos for tomorrow",
+    "Schedule a call with Tom on Monday at 10",
+    "please book the dentist for Tuesday 9am",
+    "Can you put the demo on my calendar for Thursday?",
+    "Create an event for the launch on the 12th",
+    "Set up a meeting with the team tomorrow at 3",
+  ]) {
+    assert.ok(pipelines.asksForAddition(adds), adds);
+    assert.equal(work("calendar", adds)[0], "nothing was added", adds);
+  }
+  // The same verbs meaning something else, and things a calendar step makes
+  // that are not on the calendar.
+  for (const not of [
+    "Add up the hours of meetings this week",
+    "Put together an agenda from this week's events",
+    "Schedule for next week, as a list",
+    "Create a summary of my week",
+    "Make a list of everything due tomorrow",
+    "What did I add yesterday?",
+    "Tell me whether I can add a lunch on Friday",
+  ]) {
+    assert.ok(!pipelines.asksForAddition(not), not);
+  }
+
+  // A mail step that asks for a message has to write one.
+  assert.deepEqual(work("read-email", "Did anything important arrive today?"), ["the mailbox was not read"]);
+  // The narrower work first: it is what the second run and the failure name.
+  assert.equal(work("read-email", "Send Ana a note that the draft is ready")[0], "no message was written");
+  assert.deepEqual(work("send-email", "the team with a summary"), ["no message was written"]);
+
+  // A Code step is held to a call when it asks for something done or names
+  // something in the project; handed another step's result to explain, it
+  // is not.
+  assert.equal(work("develop-app", "Read my project and describe how it is structured").length, 1);
+  assert.deepEqual(work("develop-app", "Fix the failing test in my project").at(-1), "nothing in the project was changed");
+  assert.equal(work("develop-app", "Describe how the tests are organised").length, 1);
+  assert.equal(work("develop-app", "Explain what the step before this found").length, 0);
+
+  // Steps whose reply is their work.
+  assert.deepEqual(work("prompt", "Write three names"), []);
+  assert.deepEqual(work("ask-bigger-model", "write a 5,000-word strategy memo from my notes"), []);
+
+  // The tools that write: kept from a Code step that only asks, and from
+  // every search.
+  for (const reads of [
+    "Run my project's tests and explain any failure",
+    "Read my project and describe how it is structured",
+    "What does src/login.js do?",
+    "Can you check whether the tests pass?",
+    "List the TODO comments",
+  ]) {
+    assert.deepEqual(withheld("develop-app", reads), ["write_file", "edit_file"], reads);
+  }
+  for (const changes of [
+    "Fix the failing test in my project",
+    "Run the tests and fix what fails",
+    "Check the config and bump the version",
+    "Read the README and add an install section",
+    "Write a script that prints the totals",
+    "Run the linter with --fix",
+    "Run the tests until they pass",
+    "Serve this page locally so I can look at it",
+    "Turn these results into a CSV file",
+  ]) {
+    assert.deepEqual(withheld("develop-app", changes), [], changes);
+  }
+  assert.deepEqual(withheld("file-search", "Fix every TODO you find"), ["write_file", "edit_file"]);
+
+  // A computer step opens an app when that is what it asks, and is not
+  // handed open_app otherwise.
+  assert.deepEqual(work("control-mac", "Open Spotify"), ["no app was opened"]);
+  assert.deepEqual(withheld("control-mac", "Open Spotify"), []);
+  assert.deepEqual(work("control-mac", "Create a note with my grocery list"), ["nothing on this computer was read, and no saved script was run"]);
+  assert.deepEqual(withheld("control-mac", "Create a note with my grocery list"), ["open_app"]);
+  assert.deepEqual(withheld("control-mac", "What is on my calendar today?"), ["open_app"]);
+  assert.deepEqual(withheld("create-document", "Describe the project"), []);
+
+  // Every tool a step is held to is one its agent holds: a name that
+  // drifted would make the step impossible to finish.
+  for (const ability of abilities.ABILITIES) {
+    const held = new Set(specialists.SPECIALISTS.find((sp) => sp.name === ability.specialist)?.tools ?? []);
+    // Withheld-when-unconfigured tools are still the agent's by name; two
+    // are the researcher's on some installs only.
+    for (const w of ability.work ?? []) {
+      for (const t of w.tools) {
+        assert.ok(held.has(t) || ["web_fetch_rendered", "find_file", "take_screenshot"].includes(t), `${ability.id}: ${t} is not a tool of ${ability.specialist}`);
+      }
+    }
+    for (const t of ability.withholds?.tools ?? []) assert.ok(held.has(t), `${ability.id} withholds ${t}`);
+  }
+});
+
+test("a step's report loses the offer it ends on, and nothing else", () => {
+  const cut = pipelines.withoutOffer;
+  // The endings the steps gave when run on the model.
+  assert.equal(
+    cut("The most urgent one appears to be Marta's request. Would you like me to draft a response to any of these?"),
+    "The most urgent one appears to be Marta's request.",
+  );
+  assert.equal(
+    cut("- **30 November**: Dentist\n- **1 December**: Quarterly planning\n\nLet me know if you'd like to adjust or add anything!"),
+    "- **30 November**: Dentist\n- **1 December**: Quarterly planning",
+  );
+  assert.equal(
+    cut("Check the implementation in `src/total.js`.\n\nIf you'd like, I can help you locate and fix the issue in `src/total.js`. Would you like me to proceed?"),
+    "Check the implementation in `src/total.js`.",
+  );
+  assert.equal(cut("Got it — your team demo is every Thursday. Let me know if you'd like to set a reminder or check anything related to it."), "Got it — your team demo is every Thursday.");
+  // A question that is the content, and an offer that is not at the end.
+  assert.equal(cut("Which of the three names fits a bakery best?"), "Which of the three names fits a bakery best?");
+  assert.equal(cut("Would you like fries with that? is the line the page opens with."), "Would you like fries with that? is the line the page opens with.");
+  assert.equal(cut("Let me know is the name of the file.\nIt has three lines."), "Let me know is the name of the file.\nIt has three lines.");
+  // A reply that is nothing but the offer is left whole: the step's work
+  // is judged on what it called, and its failure quotes what it said.
+  assert.equal(cut("Would you like to confirm the lunch with Ana?"), "Would you like to confirm the lunch with Ana?");
+  assert.equal(cut("Done."), "Done.");
 });
 
 test("run_pipeline: selection from the vouched list, and never from inside a run", async () => {
@@ -914,6 +1228,10 @@ test("single-agent mode keeps web_search inside the 16-tool ceiling", async () =
 
 test("a step's {{gaps}} expands to the most-asked open gaps, or says there are none", async () => {
   const gaps = await import("./memory/gaps.js");
+  // The executor tests above answer some steps with no tool at all, which
+  // is what the ledger records: this starts from an empty one.
+  const { getDb } = await import("./memory/db.js");
+  getDb().prepare("DELETE FROM gaps").run();
   assert.equal(pipelines.expandPromptTokens("Research:\n{{gaps}}\nDone."), "Research:\n(there are no open gaps right now)\nDone.");
   assert.equal(pipelines.expandPromptTokens("no token here"), "no token here");
   gaps.noteTurn({ question: "when is the Halvorsen contract renewal?", specialist: "generalist", basis: "model", toolNames: [], skillsInvoked: false, at: 1 });

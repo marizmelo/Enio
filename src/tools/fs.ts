@@ -571,6 +571,9 @@ export const listDirTool: BuiltinTool = {
  * made the affordance instead. It costs nothing against the tool ceiling and
  * needs no prompt line describing a tool the model cannot see.
  */
+/** Folders named for what fills them, not for what the project is. */
+const BULKY = new Set(["node_modules", ".git", "dist", "build", "out", ".next", "target", "vendor", "venv", ".venv", "__pycache__", "coverage"]);
+
 export async function listFolder(target: string): Promise<string> {
   const entries = await readdir(target, { withFileTypes: true });
 
@@ -588,9 +591,28 @@ export async function listFolder(target: string): Promise<string> {
       : [];
 
   if (entries.length === 0 && mounts.length === 0) return `${rel(target)} is empty.`;
+  // One level into each folder, when the listing is small enough to carry
+  // it. Asked to describe how a project is structured, the coder read the
+  // root, saw "src/" and "library/", and described what was "likely" in
+  // them: one of the two was wrong. What is in a folder is a reading, so
+  // it is in the listing. Not for the folders that hold other people's
+  // code or build output: their size is all that is worth saying.
+  const roomy = entries.length <= 40;
   const described = await Promise.all(
     entries.slice(0, 200).map(async (e) => {
-      if (e.isDirectory()) return `${e.name}/`;
+      if (e.isDirectory()) {
+        if (!roomy) return `${e.name}/`;
+        try {
+          const inside = await readdir(join(target, e.name), { withFileTypes: true });
+          if (inside.length === 0) return `${e.name}/ (empty)`;
+          if (BULKY.has(e.name)) return `${e.name}/ (${inside.length} entries, not listed)`;
+          const shown = inside.slice(0, 12).map((c) => `  ${c.name}${c.isDirectory() ? "/" : ""}`);
+          const rest = inside.length > 12 ? [`  [...${inside.length - 12} more]`] : [];
+          return [`${e.name}/`, ...shown, ...rest].join("\n");
+        } catch {
+          return `${e.name}/`;
+        }
+      }
       try {
         const st = await stat(join(target, e.name));
         return `${e.name} (${st.size} bytes)`;

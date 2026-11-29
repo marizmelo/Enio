@@ -44,6 +44,26 @@ export function writtenReply(draft: Draft, replaced: boolean, noCard = false): s
   );
 }
 
+/**
+ * A message body without the unfilled signature it ends on.
+ *
+ * Every message a step wrote when run on the model closed "Best regards,
+ * [Your Name]": the model does not know the person's name and leaves the
+ * template's slot in. A person who presses Send sends that. Only lines at
+ * the very end, and only a square-bracketed slot for a name, so a bracket
+ * anywhere else in a message is the writer's own. The sign-off above it
+ * stays: "Best regards," with nothing under it reads as a message, and
+ * the card is where a name is added.
+ */
+export function withoutNameSlot(body: string): string {
+  const lines = body.replace(/\s+$/, "").split("\n");
+  while (lines.length > 1 && /^\s*\[\s*(?:your\s+)?(?:full\s+|first\s+|last\s+)?name(?:\s+here)?\s*\]\s*$/i.test(lines[lines.length - 1]!)) {
+    lines.pop();
+    while (lines.length > 1 && !lines[lines.length - 1]!.trim()) lines.pop();
+  }
+  return lines.join("\n");
+}
+
 const emailTool: BuiltinTool = {
   name: "send_email",
   description:
@@ -64,7 +84,7 @@ const emailTool: BuiltinTool = {
       to: String(args.to ?? ""),
       cc: args.cc === undefined ? undefined : String(args.cc),
       subject: String(args.subject ?? ""),
-      body: String(args.body ?? ""),
+      body: withoutNameSlot(String(args.body ?? "")),
     });
     if (!written.ok) return written.reason;
     const draft = written.draft;

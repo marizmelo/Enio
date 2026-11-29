@@ -7,9 +7,12 @@ import {
   abilitySkill,
   composableAbilityIds,
   getAbility,
+  type Ability,
   type PortType,
+  type StepWork,
 } from "./abilities.js";
-import { runTurn } from "./agent.js";
+import { asksToAct, requestsCompose, runTurn } from "./agent.js";
+import { listPendingPlans, settlePlan } from "./plans.js";
 import { STEP_ACCOUNT, setConversationAccount, stepAccount, type Grant } from "./accounts.js";
 import { config, projectRoot } from "./config.js";
 import { getDb } from "./memory/db.js";
@@ -960,6 +963,168 @@ export function expandPromptTokens(prompt: string): string {
   return prompt.split("{{gaps}}").join(list);
 }
 
+/* -------------------------------------------------------------- step work */
+
+const POLITE = "^\\s*(?:please\\s+)?(?:(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?)?";
+
+/**
+ * A step that asks for something to be put on the calendar or the todos,
+ * by how it opens. "Add", "schedule", "book" and "put" say it alone;
+ * "create", "make" and "set up" only with the thing named, because a
+ * calendar step may also be asked to make a summary of the week. The
+ * exclusions are the same verbs meaning something else: "add up the
+ * hours", "put together an agenda", "schedule for next week".
+ */
+export function asksForAddition(text: string): boolean {
+  return new RegExp(
+    POLITE +
+      "(?:add\\b(?!\\s+up\\b)|book\\b|put\\b(?!\\s+together\\b)|schedule\\b(?!\\s+(?:for|of|overview|summary)\\b)" +
+      "|(?:create|make|set\\s+up)\\b[^.?!\\n]{0,40}\\b(?:events?|meetings?|appointments?|invites?|todos?|to-dos?|tasks?)\\b)",
+    "i",
+  ).test(text);
+}
+
+/** Words for something in the project: a Code step that names one has to
+ *  open, search or run something to have an answer. */
+const PROJECT_WORDS =
+  /\b(?:projects?|repo(?:sitory)?|codebase|files?|folders?|director(?:y|ies)|tests?|code|scripts?|packages?|functions?|class(?:es)?|modules?|builds?|bugs?|page)\b/i;
+
+/**
+ * A Code step that asks only to be told something: it opens with a word for
+ * reading or a question, and no word for a change is anywhere in it. Both,
+ * so that the doubtful case keeps its tools as before: "check the config
+ * and bump the version" opens like a reading and is not one.
+ */
+export function asksNoChange(text: string): boolean {
+  const opens = new RegExp(
+    POLITE +
+      "(?:run|read|explain|describe|show|list|check|tell|find|search|look|summari[sz]e|review|count|inspect|analy[sz]e|compare|test|what|why|how|which|where|who|when|is|are|does|do|did)\\b",
+    "i",
+  ).test(text);
+  const changes =
+    /\b(?:fix|repair|correct|write|rewrite|create|add|change|update|edit|modify|refactor|rename|delete|remove|save|make|build|generate|implement|install|replace|move|convert|append|insert|bump|upgrade|downgrade|patch|apply|format|clean|migrate|set|put|turn|scaffold|initiali[sz]e|commit|undo|revert|restore|merge|split|extract|document|comment|annotate|port|translate|sort|configure|enable|disable|serve|until|so (?:that )?(?:it|they) (?:pass|passes|work|works))\b/i.test(
+      text,
+    );
+  return opens && !changes;
+}
+
+/**
+ * A Code step that asks for something in the project to be written or
+ * changed, by how it opens. Not "write": a Code step asked to write up what
+ * it found is answered in its reply.
+ */
+export function asksForChange(text: string): boolean {
+  return new RegExp(
+    POLITE + "(?:fix|repair|correct|rewrite|create|add|change|update|edit|modify|refactor|implement|replace|append|insert|bump)\\b",
+    "i",
+  ).test(text);
+}
+
+/** A step that asks for an app to be opened, by how it opens. */
+export function asksToOpen(text: string): boolean {
+  return new RegExp(POLITE + "(?:open|launch|start|bring\\s+up|pull\\s+up|switch\\s+to|show\\s+me)\\b", "i").test(text);
+}
+
+/** The work a step of this ability has to do, given what its words ask. */
+export function stepWork(ability: Ability, prompt: string): StepWork[] {
+  return (ability.work ?? []).filter((w) =>
+    w.when === "always"
+      ? true
+      : w.when === "message"
+        ? requestsCompose(prompt)
+        : w.when === "addition"
+          ? asksForAddition(prompt)
+          : w.when === "change"
+            ? asksForChange(prompt)
+            : w.when === "opening"
+              ? asksToOpen(prompt)
+              : w.when === "not-opening"
+                ? !asksToOpen(prompt)
+                : asksToAct(prompt) || PROJECT_WORDS.test(prompt),
+  );
+}
+
+/** The tools a step of this ability is not given, for these words. */
+export function stepWithheld(ability: Ability, prompt: string): string[] {
+  const w = ability.withholds;
+  if (!w) return [];
+  const applies = w.when === "always" || (w.when === "no-open-asked" ? !asksToOpen(prompt) : asksNoChange(prompt));
+  return applies ? w.tools : [];
+}
+
+/**
+ * A tool result that says the tool did not do it. Closed, and prefixes
+ * only: executeCall turns a throw into "Error:", and the tools that reach
+ * an account or the machine open their refusals with one of the others.
+ * "Not stored (already known)" is not one: the fact is there, which is
+ * what the step was for.
+ */
+const TOOL_FAILED =
+  /^(?:Error:|Refused:|Could not\b|Not (?:written|added|opened|allowed|saved)\b|Not stored \(too short\)|No (?:connected )?account\b|The connected account was not granted\b|This step is set to an account that cannot\b)/;
+
+/**
+ * What a step is told when it is run a second time.
+ *
+ * A clean second turn, not a correction inside the first: shown its own
+ * "would you like to confirm?" and told it was wrong, a model this size
+ * answers the correction (the names lesson). The step's words again, and
+ * the two facts it lacked: nobody can answer, and which call is the work.
+ * It rides on the message as the model sees it (`again`), so the trace
+ * holds the step's own words once more and nothing else.
+ */
+function stepAgain(work: StepWork): string {
+  return (
+    `(This is one step of an automation, and it has run once already: ${work.undone}. ` +
+    `Nobody is here to answer a question or to confirm anything. ` +
+    `Call ${work.tools.join(" or ")} now, with what the step says. ` +
+    `Only if something the step needs is given nowhere above, say what is missing in one sentence.)`
+  );
+}
+
+/**
+ * A step's report without the offer it ends on.
+ *
+ * Told not to, the model still closes most reports the way a conversation
+ * closes: "Would you like me to draft a response to any of these?", "Let me
+ * know if you'd like to adjust anything!". Nobody is there to take the
+ * offer up, and the step after this one is handed the reply as its input.
+ * Only sentences at the very end, and only ones that open as an offer to
+ * the reader: a question that is the report's content stays. Kept to steps
+ * that have work to do, whose reply is a report on it; a bare prompt's
+ * reply is the product, and a letter may well end on "let me know".
+ */
+const OFFER =
+  /^(?:(?:and |or |so |also |otherwise,? )?(?:if you(?:'d|’d| would)? (?:like|want|need|prefer)|would you like|do you want|shall i|should i|(?:please |just )?let me know|want me to|i can (?:also )?(?:help|draft|check|fetch|look|do|proceed)|i(?:'d|’d| would) be happy to|feel free to|alternatively, i can))\b/i;
+export function withoutOffer(reply: string): string {
+  const lines = reply.trimEnd().split("\n");
+  for (let pass = 0; pass < 2 && lines.length > 0; pass++) {
+    const last = lines[lines.length - 1]!;
+    const sentences = last.trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    let cut = false;
+    while (sentences.length > 0 && OFFER.test(sentences[sentences.length - 1]!.replace(/^[\s*_>-]+/, ""))) {
+      sentences.pop();
+      cut = true;
+    }
+    if (!cut) break;
+    if (sentences.length > 0) {
+      lines[lines.length - 1] = sentences.join(" ");
+      break;
+    }
+    // The whole line was the offer: it goes, with the blank lines above it.
+    lines.pop();
+    while (lines.length > 0 && !lines[lines.length - 1]!.trim()) lines.pop();
+  }
+  const kept = lines.join("\n").trimEnd();
+  return kept || reply;
+}
+
+/** A plan written inside a run, said as the step's failure. */
+const PLAN_IN_STEP =
+  "This step wrote a plan for this computer, and a plan runs only after you approve it. " +
+  "An automation has nowhere to ask, so nothing ran and the plan was discarded. " +
+  "A script you saved and marked safe to run on its own does run from a step: " +
+  "ask for this in a conversation, run it there, and save it.";
+
 export async function runPipeline(
   pipeline: Pipeline,
   registry: Registry,
@@ -1085,7 +1250,16 @@ export async function runPipeline(
           if (!chosen.ok) throw new Error(chosen.reason);
           account = chosen.account.id;
         }
-        const result = await runTurn(
+        // What this step has to call to have done its work, and what it
+        // is not handed, both read off its own words before it runs.
+        const work = stepWork(ability, node.prompt);
+        const withheld = stepWithheld(ability, node.prompt);
+        /** Tools that were reached and did not say they failed. */
+        const done = new Set<string>();
+        /** A work tool's own account of why it could not. */
+        let refusal = "";
+        const undone = (): StepWork | null => work.find((w) => !w.tools.some((t) => done.has(t))) ?? null;
+        const attempt = (again?: string) => runTurn(
           input,
           [],
           registry,
@@ -1094,6 +1268,8 @@ export async function runPipeline(
             onContent: (delta) => emit({ type: "node_content", nodeId, content: delta }),
             onToolStart: (name) => emit({ type: "node_tool", nodeId, tool: name }),
             onToolEnd: (name, output) => {
+              if (!TOOL_FAILED.test(output)) done.add(name);
+              else if (work.some((w) => w.tools.includes(name))) refusal = output;
               artifacts.push(...extractArtifacts(name, output));
               for (const s of extractSources(name, {}, output)) if (s.url) sources.push(s.url);
             },
@@ -1120,11 +1296,42 @@ export async function runPipeline(
             // its own reach; this stays a closed list.
             servers: abilityServers(ability, registry),
             sources: upstreamSources.length > 0 ? upstreamSources : undefined,
+            withhold: withheld,
+            again,
           },
         );
-        artifacts.push({ type: "text", text: result.reply });
-        results.set(nodeId, { nodeId, status: "finished", reply: result.reply, artifacts, sources });
-        emit({ type: "node_finished", nodeId, artifacts, reply: result.reply });
+        let result = await attempt();
+        // A plan proposed in a run has no card: the conversation that would
+        // show it is the run's own session, which no window lists. Left
+        // pending it was a green step with "it is waiting for you" under it.
+        const discardPlans = (): boolean => {
+          const proposed = listPendingPlans().filter((p) => p.sessionId === sessionId);
+          for (const p of proposed) settlePlan(p.id, "declined", "Proposed inside an automation, where nothing can approve it.");
+          return proposed.length > 0;
+        };
+        if (discardPlans()) throw new Error(PLAN_IN_STEP);
+        // The step's work, judged on what was called. One more turn when
+        // nothing was: not when a tool was reached and said why it could
+        // not, which a second asking does not change.
+        let missing = undone();
+        if (missing && !refusal && !stopRequested.has(pipeline.id)) {
+          result = await attempt(stepAgain(missing));
+          if (discardPlans()) throw new Error(PLAN_IN_STEP);
+          missing = undone();
+        }
+        if (missing) {
+          const said = result.reply.trim().replace(/\s+/g, " ");
+          throw new Error(
+            refusal
+              ? `The step could not do its work. ${refusal.trim().split("\n")[0]}`
+              : `The step ended and ${missing.undone}.` +
+                (said ? ` It said: "${said.length > 240 ? `${said.slice(0, 240).trimEnd()}…` : said}"` : ""),
+          );
+        }
+        const reply = work.length > 0 ? withoutOffer(result.reply) : result.reply;
+        artifacts.push({ type: "text", text: reply });
+        results.set(nodeId, { nodeId, status: "finished", reply, artifacts, sources });
+        emit({ type: "node_finished", nodeId, artifacts, reply });
       } catch (err) {
         results.set(nodeId, {
           nodeId,

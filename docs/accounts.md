@@ -257,6 +257,13 @@ whatever the backend: **Enio never sends a message itself**, and an account
 connected without the send grant is not a send path — the grant is checked
 where the send happens, not in a prompt.
 
+**A search that finds nothing shows what did arrive.** Asked "did anything
+important arrive today?", a small model searches for the word "important".
+When a search with words in it matches nothing in a connected account, Enio
+is handed the most recent messages from the same days, marked as not having
+matched, and picks from those or says nothing matched. The notice under the
+reply says when that happened.
+
 **Writing and sending.** Ask Enio to send, reply or draft, and it writes the
 message and stops. The reply shows the whole message and says it has not been
 sent; under it is a card with **Send**, **Edit** and **Discard**. Nothing
@@ -272,6 +279,9 @@ card — if you edited it, your edit.
   or "You discarded the message to …".
 - A message you have not decided on survives a restart; its card comes back
   when you reopen the conversation.
+- Enio does not know your name unless you told it, and a model that does not
+  know it signs "[Your Name]". That line is dropped before the message is
+  shown; the sign-off stays, and the card is where you add a name.
 
 **Send works once `ENIO_EMAIL_SEND=1` is set.** Until then the message is
 written, shown, kept as a draft (and saved as a `.eml` file among your
@@ -297,7 +307,11 @@ is left in that conversation: its card appears under the run's outcome, and
 comes back when you reopen the conversation. When the automation ran on a
 schedule or from the Automations panel there is no conversation to put a card
 in, so the message waits in the outbox and the step's reply says so:
-`enio outbox` lists it and `enio outbox send ID` sends it.
+`enio outbox` lists it and `enio outbox send ID` sends it. In a step a
+message is written only to an address the step gives, one the step before it
+found, or one read from the mailbox: asked to "send Ana a note" with no
+address anywhere, the step looks for her in the mailbox, and fails if she is
+not there. It does not guess one.
 
 **A Cc on a connected Google account is not delivered.** The script route
 sends to the To line only. When a message has a Cc, Enio says so before you
@@ -317,6 +331,12 @@ Reading works with any connected account. Adding events and todos needs the
 write path, and the agent will say so rather than trying anyway. Todos need
 the Tasks service enabled once in the script editor; the error tells you
 exactly where when it is missing.
+
+A day's name is turned into a date by Enio's own code, not by the model.
+Readings show the weekday beside each date, and an event or todo for "Friday"
+or "tomorrow" is checked before it is added: a date that falls on another day
+is refused and asked for again. Only when the request names one day and
+writes no date out; "the 12th" or "every Thursday" is taken as given.
 
 Drive is readable from chat too: "find my Q3 deck and tell me what it
 claims" searches by name and reads Docs, Slides and Sheets as text (script
