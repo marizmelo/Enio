@@ -669,6 +669,15 @@ MCP server. People reach for MCP when they needed a skill.
   with no time, and a repeating one made as a single one would look set
   and fire once. The tests pin every reading against a fixed clock; add a
   case there before widening the grammar.
+- "What reminders do I have?" went to the planner, which cannot read
+  them and answered with a redirect. The only reminder among the routing
+  examples was one being set, so the question had no neighbour; one
+  example fixed it (eight phrasings of eight). Taking "reminders" out of
+  the planner's description was measured too and left out: the totals
+  did not move and one contact lookup changed agent. The reading then
+  called every open reminder "today's" when asked about today, because
+  it is names only and the model was not told: a recipe that leaves out
+  something a question may be about says so above its result (`note`).
 - Page text for the model is never `textContent`. That is a subtree's text
   nodes end to end, so a minified `<li>ANC</li><li>30-hour battery</li>`
   read "ANC30-hour battery" and two stacked spans read "Lucid AirGrand

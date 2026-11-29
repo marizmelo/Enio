@@ -49,7 +49,7 @@ const plans = await import("./plans.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
 const { runTurn, openAsked, promisesActionWithoutActing, asksToAct } = await import("./agent.js");
-const { buildDesktopTools, setPlanSession, planReply } = await import("./tools/desktop.js");
+const { buildDesktopTools, setPlanSession, planReply, REMINDERS_NOTE } = await import("./tools/desktop.js");
 const { SPECIALISTS } = await import("./specialists.js");
 after(() => {
   closeDb();
@@ -862,5 +862,20 @@ describe("a reminder is proposed from the request itself, as one step that tells
       assert.equal(out.asked.length, 1, said);
       assert.equal(chat.waiting().length, 0, said);
     }
+  });
+});
+
+describe("the reminders reading says what it is", { skip: notMac }, () => {
+  test("the model is told there are no dates in it, with reminders and with none", async () => {
+    // Asked "do I have any reminders today?", the answer was "you have
+    // three reminders today": every open reminder, each called today's.
+    machine(true);
+    const recipe = registry.byName.get("mac_recipe")!;
+    const out = await recipe.run({ recipe: "open_reminders" } as never);
+    const text = typeof out === "string" ? out : out.text;
+    assert.ok(text.startsWith(REMINDERS_NOTE), text);
+    assert.match(REMINDERS_NOTE, /When each one is due is not read: do not say which are for today/);
+    // The stand-in answers with nothing: an empty reading still carries it.
+    assert.ok(text.endsWith("(nothing there)"), text);
   });
 });

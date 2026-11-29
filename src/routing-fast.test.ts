@@ -152,6 +152,17 @@ describe("the router's examples follow who can act", () => {
     withWriteGrant(false);
   });
 
+  test("a reminder is the operator's to read as well as to set", () => {
+    // "What reminders do I have?" went to the planner, which has no way
+    // to read them and answered with a redirect. The only reminder among
+    // the examples was one being set, so the question had no neighbour.
+    const all = fast.resolveExamples([...fast.ROUTING_EXAMPLES, ...fast.FAST_EXEMPLARS]);
+    const about = all.filter((e) => /\breminders?\b/i.test(e.text));
+    assert.ok(about.some((e) => /^what\b/i.test(e.text)), "an example that asks, not only ones that set");
+    assert.ok(about.some((e) => /^set\b/i.test(e.text)));
+    for (const e of about) assert.equal(e.specialist, "operator", e.text);
+  });
+
   test("an example is stated once: the two tables share no text", () => {
     const texts = [...fast.ROUTING_EXAMPLES, ...fast.FAST_EXEMPLARS].map((e) => e.text.trim().toLowerCase());
     assert.equal(new Set(texts).size, texts.length);

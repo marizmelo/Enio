@@ -6685,3 +6685,39 @@ real run is the owner's. A repeating reminder is refused, not made. A
 list that does not exist fails at run time with Reminders' own error.
 English only. "I should call the bank on Friday, make sure I remember"
 goes to the planner, which narrates.
+
+### Reading reminders goes to the agent that can read them (November 2026)
+
+"What reminders do I have?" was routed to the planner, which holds no
+tool for the Reminders app and answered "@operator list my reminders".
+The operator has had a recipe for it all along (`open_reminders`).
+
+**Why it went there.** The only reminder among the routing examples was
+one being set ("set a reminder to call mum at 6"), so a question about
+reminders had no neighbour, and the planner's description lists
+"reminders".
+
+**What was changed, and what was measured and left.**
+- *One example* ("what reminders do I have" → operator), in the fast
+  tier's own set. Eight ways of asking now reach the operator and eight
+  planner questions still reach the planner (16 of 16). The routing
+  benchmark is identical to the run before it, miss for miss: held-out 44
+  of 46 combined, boundary 73 of 81.
+- *Taking "reminders" out of the planner's description* was tried with
+  the example. The totals were the same and one case changed agent in
+  each direction ("look up Ricardo's phone number" went to the
+  librarian). The example alone fixed the question without that, so the
+  description is as it was. The word is still a small lie there, and a
+  cheaper one than a contact lookup that goes astray.
+
+**The reading had to say what it is.** With the route fixed, "do I have
+any reminders today?" was answered "you have three reminders today", 3
+of 3: every open reminder, each called today's. The recipe returns names
+only and nothing told the model so. A recipe can now carry a `note`,
+said above its result; with it, 9 of 9 replies name no day they cannot
+know, and an empty list is "you do not have any active reminders".
+
+**Still open:** the due dates are not read, so a question about a day
+gets the whole list. Reading them means a script that has not been run
+against the owner's reminders, and this one has.
+
