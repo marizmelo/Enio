@@ -459,6 +459,24 @@ content. A new place that creates files goes through `placeNewFile`, never
 `join(config.workspace, name)`: that line is how the workspace root became a
 pile of `screen-1786307090790.png` with nothing saying what any of it was.
 
+**What Enio knows about this computer is looked up, and the model cannot
+change it.** `machine.ts` answers, job by job, where a thing could be done
+here (Enio itself, an app, a connected account) and what Enio can do in each
+place today. Every row is a closed table entry and a fact the harness holds:
+a bundle on disk, a tool in the live registry, a grant, a switch. It is
+shown to the person (Settings → This computer, `enio machine`), not put in
+any prompt, and no tool reads or writes it. Three things not to undo. A
+`can` line is worded for what was measured, so a plan the model writes for a
+window is called a guess that often fails, and something never run is
+called unchecked; do not round these up. Nothing is probed: whether macOS
+lets Enio into an app is learned when the app is used, and a check at
+launch would be a permission prompt nobody chose. And it is read-only until
+choosing is built: a default home is state that decides a later turn, which
+DECISIONS already declined once for a turn's answer, so when it comes it is
+a setting the person makes on purpose, in one place, never something kept
+from a reply. Linux has the same jobs with its own apps and no claim that
+Enio can use them.
+
 **The model proposes scripts; it does not run them.** No specialist has
 `run_applescript`. The operator calls `propose_plan`, which stores the script
 and stops; execution happens server-side only after the user approves, and
@@ -512,6 +530,7 @@ src/
   note-home.ts    which notes a "write a note" means; what a note may say
   reminders.ts    a reminder read off the request and compiled to a script
   day-check.ts    a day's name against a date: the list to copy from, the check
+  machine.ts      what is on this computer, job by job, and what Enio can do with each
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
   tasks.ts        scheduler

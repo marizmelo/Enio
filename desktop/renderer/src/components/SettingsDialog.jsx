@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AccountsPanel } from "@/components/AccountsPanel";
+import { MachinePanel } from "@/components/MachinePanel";
 import { getApps, invalidateApps, setEditor } from "@/lib/apps";
 
 /**
@@ -49,7 +50,21 @@ export function SettingsDialog({ open, onOpenChange, initialView = "list" }) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[80vh] flex-col gap-3 sm:max-w-lg">
         <DialogHeader className="shrink-0">
-          {view === "add-account" ? (
+          {view === "computer" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setView("list")}
+                className="mb-1 inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5" /> Settings
+              </button>
+              <DialogTitle>This computer</DialogTitle>
+              <DialogDescription>
+                What Enio found here, and what it can do with each thing today.
+              </DialogDescription>
+            </>
+          ) : view === "add-account" ? (
             <>
               <button
                 type="button"
@@ -77,7 +92,13 @@ export function SettingsDialog({ open, onOpenChange, initialView = "list" }) {
 
         {error && <p className="shrink-0 text-xs text-destructive">{error}</p>}
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        {view === "computer" && (
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <MachinePanel onError={setError} />
+          </div>
+        )}
+
+        <div className={view === "computer" ? "hidden" : "min-h-0 flex-1 space-y-4 overflow-y-auto"}>
           {view !== "add-account" && (
             <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
               Enio's account
@@ -89,6 +110,27 @@ export function SettingsDialog({ open, onOpenChange, initialView = "list" }) {
             onView={(v) => setView(v === "add" ? "add-account" : "list")}
             onError={setError}
           />
+
+          {view === "list" && (
+            <section className="space-y-2">
+              <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                This computer
+              </h3>
+              <button
+                type="button"
+                onClick={() => setView("computer")}
+                className="flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left hover:bg-muted/50"
+              >
+                <span>
+                  <span className="block text-sm font-medium">What Enio found here</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    Your apps and accounts, job by job, and what Enio can do with each today.
+                  </span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </section>
+          )}
 
           {view !== "add-account" && apps && (
             <section className="space-y-2">

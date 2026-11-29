@@ -530,6 +530,16 @@ async function main(): Promise<void> {
       break;
     }
 
+    case "machine": {
+      // What is on this computer and what Enio can do with each thing: the
+      // page under Settings, for an install that has no window.
+      const { describeMachine, thisMachine } = await import("./machine.js");
+      const registry = await buildRegistry();
+      if (rest[0] === "--json") console.log(JSON.stringify(thisMachine(registry), null, 2));
+      else console.log(describeMachine(thisMachine(registry)));
+      process.exit(0);
+    }
+
     case "gaps": {
       // What was asked that nothing covered: the questions memory should
       // have had an answer to. Most asked first.
@@ -1923,6 +1933,7 @@ enio — a local agent with tools and persistent memory
   enio forget "..."       remove a fact
   enio gaps               what was asked that memory did not have
   enio accounts           connected accounts: whose each is, and the default
+  enio machine            what is on this computer, and what Enio can do with each thing
   enio sources            how each source of knowledge has fared (facts kept, superseded, good answers)
 
   enio prefs              list standing instructions
