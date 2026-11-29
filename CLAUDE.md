@@ -555,6 +555,8 @@ src/
   reminders.ts    a reminder read off the request and compiled to a script
   day-check.ts    a day's name against a date: the list to copy from, the check
   machine.ts      what is on this computer, job by job, and what Enio can do with each
+  account-call.ts one call to a connected account, by script or by sign-in
+  google-api.ts   the sign-in route: the script's operations, from Google's own services
   packs.ts        app packs: loads packs/, compiles an action's script, the per-app switch
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
@@ -806,6 +808,19 @@ MCP server. People reach for MCP when they needed a skill.
   inbox whoever wrote it. What it costs: a step asked to write "a reminder
   about tomorrow's deadline" searched for "deadline", was handed the
   accountant's mail, and built the reminder out of it.
+- An account connected by Google sign-in was connected and used by
+  nothing, for three months. The sign-in worked, the token was stored,
+  the panel showed a green dot, and every selector asked for a script
+  account, in eight places, so no tool could be handed one; the docs
+  called it the alternative. A second way into a concept is not built
+  until something asks for it by a name that does not say which way.
+  The eight filters are one predicate now (`can` in `accounts.ts`) and
+  a tool calls `callAccount`, never a route. The sign-in route answers
+  in the script's shape (`google-api.ts`); when adding an operation to
+  one, add it to the other or leave it out of `OP_SCOPES`, where an
+  account that cannot do it is not picked and the tool is withheld.
+  Nothing on that route has been run against Google yet: the page says
+  so on every line, and the first real sign-in is the test.
 - Page text for the model is never `textContent`. That is a subtree's text
   nodes end to end, so a minified `<li>ANC</li><li>30-hour battery</li>`
   read "ANC30-hour battery" and two stacked spans read "Lucid AirGrand

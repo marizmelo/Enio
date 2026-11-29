@@ -31,8 +31,8 @@ export const listAccounts = () => call("/accounts");
 export const saveClient = (id, secret) =>
   call("/accounts/client", { method: "POST", body: JSON.stringify({ id, secret }) });
 
-export const startConnect = (grants) =>
-  call("/accounts/connect", { method: "POST", body: JSON.stringify({ grants }) });
+export const startConnect = (grants, owner, label) =>
+  call("/accounts/connect", { method: "POST", body: JSON.stringify({ grants, owner, label }) });
 
 export const connectStatus = (flowId) => call(`/accounts/connect/${flowId}`);
 
