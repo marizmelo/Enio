@@ -108,7 +108,7 @@ describe("whose account it is", () => {
   });
 
   test("with only the agent's account, reading 'my mail' finds nothing of yours and says which account exists", async () => {
-    assert.equal(acc.scriptMailAccount("read"), null, "Enio's own is never the fallback for reading");
+    assert.equal(acc.connectedMailAccount("read"), null, "Enio's own is never the fallback for reading");
     assert.match(acc.nothingOfYoursNotice() ?? "", /only Enio's own.*\[Connections\]\(enio:\/\/panel\/accounts\/add\)/);
     assert.equal(acc.anyMailReadAccount(), true, "but the tools exist — the answer is a sentence, not a missing tool");
     const { mailTools } = await import("./tools/mail.js");
@@ -123,35 +123,35 @@ describe("whose account it is", () => {
     const rr = await read.run({ id: "abc" });
     assert.match(typeof rr === "string" ? rr : rr.text, /No account of yours is connected/);
     assert.equal(acc.agentOnlyMailAccount()!.email, "enio@example.com");
-    assert.equal(acc.scriptMailAccount("send")!.email, "enio@example.com", "sending as the agent is the default");
+    assert.equal(acc.connectedMailAccount("send")!.email, "enio@example.com", "sending as the agent is the default");
     // Chosen on purpose, it reads.
     acc.setActiveAccount(acc.listAccounts()[0]!.id);
-    assert.equal(acc.scriptMailAccount("read")!.email, "enio@example.com");
+    assert.equal(acc.connectedMailAccount("read")!.email, "enio@example.com");
     acc.setActiveAccount(null);
   });
 
   test("reading prefers the person's account, sending prefers the agent's", () => {
     const mine = script("mariz@example.com", { owner: "user", label: "personal" });
     assert.equal(acc.nothingOfYoursNotice(), null, "with an account of the person's there is nothing to say");
-    assert.equal(acc.scriptMailAccount("read")!.email, "mariz@example.com", "my inbox is mine");
-    assert.equal(acc.scriptMailAccount("send")!.email, "enio@example.com", "mail goes out as the agent");
-    assert.equal(acc.scriptAccountWith("calendar.read")!.email, "mariz@example.com", "my calendar is mine");
-    assert.match(acc.scriptMailAccount("read")!.described, /^your account personal/);
+    assert.equal(acc.connectedMailAccount("read")!.email, "mariz@example.com", "my inbox is mine");
+    assert.equal(acc.connectedMailAccount("send")!.email, "enio@example.com", "mail goes out as the agent");
+    assert.equal(acc.connectedAccountWith("calendar.read")!.email, "mariz@example.com", "my calendar is mine");
+    assert.match(acc.connectedMailAccount("read")!.described, /^your account personal/);
     // A machine default outranks owner preference; a conversation's choice outranks both.
     acc.setDefaultAccount(acc.listAccounts().find((a) => a.email === "enio@example.com")!.id);
-    assert.equal(acc.scriptMailAccount("read")!.email, "enio@example.com");
+    assert.equal(acc.connectedMailAccount("read")!.email, "enio@example.com");
     acc.setActiveAccount(mine.id);
-    assert.equal(acc.scriptMailAccount("read")!.email, "mariz@example.com");
+    assert.equal(acc.connectedMailAccount("read")!.email, "mariz@example.com");
     acc.setActiveAccount(null);
     acc.setDefaultAccount(null);
-    assert.equal(acc.scriptMailAccount("read")!.email, "mariz@example.com");
+    assert.equal(acc.connectedMailAccount("read")!.email, "mariz@example.com");
   });
 
   test("a grant the chosen account lacks falls through rather than failing", () => {
     const readOnly = script("ro@example.com", { owner: "user", label: "work", grants: ["mail.read"] });
     acc.setActiveAccount(readOnly.id);
-    assert.equal(acc.scriptMailAccount("read")!.email, "ro@example.com");
-    assert.equal(acc.scriptMailAccount("send")!.email, "enio@example.com", "work cannot send; the agent's own can");
+    assert.equal(acc.connectedMailAccount("read")!.email, "ro@example.com");
+    assert.equal(acc.connectedMailAccount("send")!.email, "enio@example.com", "work cannot send; the agent's own can");
     acc.setActiveAccount(null);
   });
 
@@ -345,17 +345,17 @@ describe("whose account it is", () => {
     try {
       // Nothing chosen. "your" reaches Enio's, which no fallback does.
       acc.setAskedOwner("agent");
-      assert.equal(acc.scriptMailAccount("read")!.id, enio!.id);
-      assert.equal(acc.scriptAccountWith("calendar.read")!.id, enio!.id);
+      assert.equal(acc.connectedMailAccount("read")!.id, enio!.id);
+      assert.equal(acc.connectedAccountWith("calendar.read")!.id, enio!.id);
       // Writing, sending, Drive, todos and contacts go where they went: a
       // grammar's guess does not send mail or add to a calendar, and it
       // does not steer a read whose result would not say whose it was.
       acc.setAskedOwner(null);
       const unsteered = () => ({
-        send: acc.scriptMailAccount("send")!.id,
-        write: acc.scriptAccountWith("calendar.write")!.id,
-        drive: acc.scriptAccountWith("drive.read")!.id,
-        todos: acc.scriptAccountWith(null)!.id,
+        send: acc.connectedMailAccount("send")!.id,
+        write: acc.connectedAccountWith("calendar.write")!.id,
+        drive: acc.connectedAccountWith("drive.read")!.id,
+        todos: acc.connectedAccountWith(null)!.id,
       });
       for (const conversation of [null, enioFull.id, mineFull.id]) {
         acc.setActiveAccount(conversation);
@@ -370,16 +370,16 @@ describe("whose account it is", () => {
       // theirs this once, and the choice stands.
       acc.setActiveAccount(enio!.id);
       acc.setAskedOwner("user");
-      assert.equal(acc.scriptMailAccount("read")!.id, mine!.id);
+      assert.equal(acc.connectedMailAccount("read")!.id, mine!.id);
       acc.setAskedOwner(null);
-      assert.equal(acc.scriptMailAccount("read")!.id, enio!.id, "the next turn, with no word, is back on the choice");
+      assert.equal(acc.connectedMailAccount("read")!.id, enio!.id, "the next turn, with no word, is back on the choice");
       // Among several of theirs: the conversation's, then the default.
       acc.setActiveAccount(work!.id);
       acc.setAskedOwner("user");
-      assert.equal(acc.scriptMailAccount("read")!.id, work!.id);
+      assert.equal(acc.connectedMailAccount("read")!.id, work!.id);
       acc.setActiveAccount(enio!.id);
       acc.setDefaultAccount(work!.id);
-      assert.equal(acc.scriptMailAccount("read")!.id, work!.id);
+      assert.equal(acc.connectedMailAccount("read")!.id, work!.id);
     } finally {
       acc.setDefaultAccount(null);
       acc.setActiveAccount(null);

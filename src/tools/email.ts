@@ -1,5 +1,5 @@
 import { config } from "../config.js";
-import { scriptMailAccount } from "../accounts.js";
+import { connectedMailAccount } from "../accounts.js";
 import { addressesIn, ccNote, recipientAllowed, renderDraft, smtpConfigured, writeDraft, type Draft } from "../outbox.js";
 import type { BuiltinTool } from "../types.js";
 
@@ -114,4 +114,4 @@ const emailTool: BuiltinTool = {
 /** Withheld entirely when nothing could send — a tool that always fails
  *  just burns the model's limited attention on a dead end. */
 export const emailTools: BuiltinTool[] =
-  emailConfigured() || scriptMailAccount("send") ? [emailTool] : [];
+  emailConfigured() || connectedMailAccount("send") ? [emailTool] : [];

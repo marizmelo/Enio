@@ -53,12 +53,12 @@ import {
   describeAccount,
   findAccountByName,
   listAccounts,
-  scriptMailAccount,
+  connectedMailAccount,
   setActiveAccount,
   setConversationAccount,
   nothingOfYoursNotice,
   agentOnlyAccount,
-  scriptAccountWith,
+  connectedAccountWith,
 } from "./accounts.js";
 import { extractSources, isWebTool } from "./sources.js";
 import { setMemorySources } from "./tools/memory.js";
@@ -2257,7 +2257,7 @@ async function runTurnInner(
     // its own address, the agent answered that it had no access to it.
     if (specialist.name === "mail") {
       const all = listAccounts();
-      const inUse = scriptMailAccount("read");
+      const inUse = connectedMailAccount("read");
       if (all.length > 0) {
         // For this request only, when the person's "my" or "your" chose it:
         // a send in the same turn still leaves from the conversation's.
@@ -3230,7 +3230,7 @@ async function runTurnInner(
     specialistName === "operator" && !toolRanThisTurn && asksToAct(userInput) && !/\?\s*$/.test(reply.trim());
   const promisedAction = promisedOnly || didNothing;
   // The mail agent denying knowledge of the account it is connected to.
-  const mailAccount = specialistName === "mail" ? scriptMailAccount("read") : null;
+  const mailAccount = specialistName === "mail" ? connectedMailAccount("read") : null;
   const deniesMailAccount = Boolean(mailAccount) && deniesMailAccess(reply);
   // The planner saying no calendar is connected when one is. Watched: with
   // only Enio's own account connected, two turns of "no account is
@@ -3246,7 +3246,7 @@ async function runTurnInner(
   // correction: the read, made by the harness.
   const calendarAccount =
     calendarQuestion && !toolRanThisTurn
-      ? (scriptAccountWith("calendar.read") ?? agentOnlyAccount("calendar.read"))
+      ? (connectedAccountWith("calendar.read") ?? agentOnlyAccount("calendar.read"))
       : null;
   const deniesCalendar = Boolean(calendarAccount) && (deniesCalendarAccess(reply) || statesCalendarContent(reply));
   // The reverse error: Enio's own account read (the tool says "my own

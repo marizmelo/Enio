@@ -119,16 +119,23 @@ the cost of registering an application first.
 
 ## Setting it up with OAuth instead
 
+This is the ordinary Google sign-in: a page in your browser, your account, a
+list of what Enio is asking for, **Allow**. No script to paste. It needs one
+thing first, once.
+
 Google ties mail and calendar access to a registered application, so Enio
 needs one to identify itself as. It uses one **you** own:
 
 1. Create a project at [console.cloud.google.com](https://console.cloud.google.com/projectcreate)
-2. In **APIs & Services → Library**, enable the Gmail, Calendar and Drive APIs
+2. In **APIs & Services → Library**, enable the Gmail, Google Calendar, Google Tasks and Google Drive APIs
 3. In **OAuth consent screen**, choose External and add yourself under **Test users**
 4. In **Credentials**, create an OAuth client ID of type **Desktop app**
 5. Back on **OAuth consent screen**, press **Publish app**
 
-Paste the client ID and secret into Connections. About five minutes, once.
+Paste the client ID and secret into Connections, under **Register an app**.
+About five minutes, once. After that, adding any account, Enio's own or
+yours, is **Sign in with Google**: tick what Enio may do, press **Connect
+with Google**, and allow it in the browser.
 
 Step 5 is the one worth not skipping, because leaving it out fails a week
 later rather than straight away. Google issues an external consent screen
@@ -148,6 +155,42 @@ Sign-in happens in your normal browser, never in a window Enio draws. That is
 not a preference: Google refuses OAuth inside embedded browsers outright,
 because an app that draws its own login window could read what you type into
 it.
+
+### What a sign-in does, and what only the script does
+
+| | Script | Sign-in |
+|---|---|---|
+| Read and search mail | yes | yes |
+| Send a message you approved | yes, To only | yes, with Cc |
+| Read the calendar, add events, Meet links | yes | yes |
+| Todos (Google Tasks) | yes | yes, with a calendar tick |
+| Find and read Drive files | yes | yes |
+| Look up contacts | yes | no |
+
+Things worth knowing about the sign-in:
+
+- **Google's screen has a box for each permission, and you can leave one
+  unticked.** Enio records what Google granted, not what it asked for. Leave
+  mail unticked and that account is not a mailbox; nothing is offered that
+  Google would then refuse.
+- **A calendar tick also asks for your todos.** Todos have no tick of their
+  own in Enio, so reading the calendar asks to read Google Tasks, and changing
+  the calendar asks to change them. Google lists each as its own box.
+- **Contacts are not read through a sign-in.** With only a signed-in account
+  connected, Enio has no contact lookup, and says so on **Settings → This
+  computer**.
+- **Signing in again with an address that is already connected replaces how
+  it is connected, not the account.** That holds for an address connected with
+  the script before: its label, whose it is, and anything set to use it stay.
+- **The limit is Enio, not the grant.** A script has no function that deletes,
+  so nothing holding its URL can delete. A sign-in's permission to change your
+  calendar or todos is Google's, and Google's includes deleting. Enio has no
+  code that deletes anything, but it is Enio's restraint and not Google's.
+- **If a call says an API is not turned on**, it is step 2: enable that one
+  API in your project and try again a minute later.
+- **This route has been tested against a stand-in for Google, not against
+  Google.** Until it has been used for real, **Settings → This computer**
+  marks each thing a signed-in account can do as not yet checked to work.
 
 ## Removing an account
 
@@ -246,8 +289,8 @@ Once an account with the mail grants is connected, the **Email** tile on the
 landing page comes alive and the mail tools flow through it — no IMAP or
 SMTP setup needed. The three routes, in the order worth trying:
 
-1. **A connected Google account** — this page; the script route needs no
-   Google Cloud setup at all
+1. **A connected Google account** — this page, by script or by sign-in; the
+   script route needs no Google Cloud setup at all
 2. **The Mail app on this computer** — enable desktop control and Enio reads
    what Mail shows, through the app itself
 3. **Any provider by hand** — `ENIO_IMAP_*` to read, `ENIO_SMTP_*` to send
@@ -313,11 +356,12 @@ found, or one read from the mailbox: asked to "send Ana a note" with no
 address anywhere, the step looks for her in the mailbox, and fails if she is
 not there. It does not guess one.
 
-**A Cc on a connected Google account is not delivered.** The script route
+**A Cc on an account connected with the script is not delivered.** The script
 sends to the To line only. When a message has a Cc, Enio says so before you
 send — in the reply and on the card — and adds a line naming those addresses
-at the end of the message. To reach them, move them to To. Mail sent through
-`ENIO_SMTP_*` carries a Cc normally.
+at the end of the message. To reach them, move them to To. An account
+connected by Google sign-in, and mail sent through `ENIO_SMTP_*`, carry a Cc
+normally.
 
 ## Calendar, todos and contacts
 
@@ -328,9 +372,11 @@ Calendar tile on the landing page is the same thing, picked by hand.
 
 Reading works with any connected account. Adding events and todos needs the
 **Add and change events** grant — an account connected read-only is not a
-write path, and the agent will say so rather than trying anyway. Todos need
-the Tasks service enabled once in the script editor; the error tells you
-exactly where when it is missing.
+write path, and the agent will say so rather than trying anyway. On a script
+account, todos need the Tasks service enabled once in the script editor; the
+error tells you exactly where when it is missing. On a signed-in account they
+need the Google Tasks API enabled in your project, and contacts are not
+available at all.
 
 A day's name is turned into a date by Enio's own code, not by the model.
 Readings show the weekday beside each date, and an event or todo for "Friday"

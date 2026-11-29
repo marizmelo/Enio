@@ -10,8 +10,8 @@ import {
   pinnedAccountNow,
   ownerWord,
   personNamed,
-  scriptAccountById,
-  scriptMailAccount,
+  connectedAccountById,
+  connectedMailAccount,
   speakerRelative,
   type PickedAccount,
 } from "../accounts.js";
@@ -75,7 +75,7 @@ function mailReadAccount(
     };
   }
   if (named) {
-    const account = scriptAccountById(named.id, "mail.read");
+    const account = connectedAccountById(named.id, "mail.read");
     return account
       ? { account, preface: "", refusal: null }
       : { account: null, preface: "", refusal: `${named.label ?? named.email} is connected without the read-mail grant.` };
@@ -88,10 +88,10 @@ function mailReadAccount(
   if (pinned && listed && listed !== pinned) {
     return { account: null, preface: "", refusal: "That message was listed from another account, and this step is set to one. Nothing was opened: search this step's own account first." };
   }
-  const fromListing = listed ? scriptAccountById(listed, "mail.read") : null;
+  const fromListing = listed ? connectedAccountById(listed, "mail.read") : null;
   if (fromListing) return { account: fromListing, preface: "", refusal: null };
 
-  let account = scriptMailAccount("read");
+  let account = connectedMailAccount("read");
   // And reads from it or from nothing: with no account here, what follows
   // is the IMAP mailbox, or a message about accounts nobody is asking about.
   if (pinned && !account) {
@@ -124,7 +124,7 @@ function mailReadAccount(
 const onlyAgentMail = (agent: { spoken: string; label?: string; email: string }) =>
   `No account of yours is connected. The only connected account is ${agent.spoken}, and that is my mail, not yours. ` +
   `Connect your account in [Connections](enio://panel/accounts/add), or ask for Enio's inbox by name (for example "check ${agent.label ?? agent.email}").`;
-import { callScript } from "../appsscript.js";
+import { callAccount } from "../account-call.js";
 import type { BuiltinTool } from "../types.js";
 
 /**
@@ -246,7 +246,7 @@ const searchTool: BuiltinTool = {
       if (args.query) parts.push(String(args.query));
       if (args.from) parts.push(`from:${String(args.from)}`);
       parts.push(`newer_than:${days}d`);
-      const result = await callScript(account.url, account.secret, "mail.recent", {
+      const result = await callAccount(account, "mail.recent", {
         query: parts.join(" ") || "in:inbox",
         max: limit,
       });
@@ -280,7 +280,7 @@ const searchTool: BuiltinTool = {
           // Not the call's own limit: "the last email from my accountant"
           // asks for one match, and one recent message is the newest in
           // the inbox, whoever wrote it.
-          const recent = await callScript(account.url, account.secret, "mail.recent", { query: `newer_than:${days}d`, max: Math.max(limit, 10) });
+          const recent = await callAccount(account, "mail.recent", { query: `newer_than:${days}d`, max: Math.max(limit, 10) });
           const arrived = recent.ok ? ((recent.result as Array<Record<string, string>>) ?? []) : [];
           if (arrived.length > 0) {
             for (const m of arrived) noteListed(String(m.id ?? ""), account.id);
@@ -379,7 +379,7 @@ const readTool: BuiltinTool = {
     }
     if (account) {
       noteMailRead(account.owner);
-      const result = await callScript(account.url, account.secret, "mail.read", {
+      const result = await callAccount(account, "mail.read", {
         id: String(args.id ?? ""),
       });
       if (!result.ok) return `Could not read message: ${result.error}`;

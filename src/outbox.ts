@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { describeAccount, listAccounts, pinnedAccountNow, scriptAccountById, scriptMailAccount } from "./accounts.js";
-import { callScript } from "./appsscript.js";
+import { callAccount } from "./account-call.js";
+import { accountDeliversCc, describeAccount, listAccounts, pinnedAccountNow, connectedAccountById, connectedMailAccount } from "./accounts.js";
 import { placeNewFile } from "./assets.js";
 import { config } from "./config.js";
 import { getDb } from "./memory/db.js";
@@ -214,7 +214,7 @@ export function renderDraft(d: Pick<Draft, "from" | "to" | "cc" | "subject" | "b
  * something other than "they get a copy". Empty otherwise.
  */
 export function ccNote(d: Pick<Draft, "accountId" | "cc">): string {
-  if (!d.accountId || d.cc.length === 0) return "";
+  if (!d.accountId || d.cc.length === 0 || accountDeliversCc(d.accountId)) return "";
   return (
     `This account cannot cc: ${d.cc.join(", ")} will not receive it. ` +
     `A line naming ${d.cc.length === 1 ? "that address" : "those addresses"} is added at the end of the message when it is sent. To reach them, put them in To.`
@@ -237,7 +237,7 @@ export function writeDraft(input: { to: string; cc?: string; subject: string; bo
   | { ok: false; reason: string } {
   const checked = checkMessage(input);
   if (!checked.ok) return checked;
-  const account = scriptMailAccount("send");
+  const account = connectedMailAccount("send");
   if (!account && pinnedAccountNow()) {
     return { ok: false, reason: "This step is set to an account that cannot send mail, so nothing was written. Choose another account for the step." };
   }
@@ -457,19 +457,21 @@ export async function sendDraft(id: string, revision?: number): Promise<{ ok: tr
   let outcome: string;
   try {
     if (before.accountId) {
-      const account = scriptAccountById(before.accountId, "mail.send");
+      const account = connectedAccountById(before.accountId, "mail.send", "mail.send");
       if (!account) {
         return back("The account this message was to be sent from is no longer connected, or can no longer send. Nothing was sent.", "invalid");
       }
-      // The bridge sends to To only; a cc is noted in the body, and said.
-      const result = await callScript(
-        account.url,
-        account.secret,
+      // The script sends to To only; a cc is noted in the body, and said.
+      // A sign-in hands Gmail the whole message, cc included.
+      const ccGoes = checked.cc.length > 0 && accountDeliversCc(account.id);
+      const result = await callAccount(
+        account,
         "mail.send",
         {
           to: checked.to.join(", "),
           subject: checked.subject,
-          body: checked.cc.length > 0 ? `${before.body}\n\n(cc requested: ${checked.cc.join(", ")})` : before.body,
+          ...(ccGoes ? { cc: checked.cc.join(", ") } : {}),
+          body: checked.cc.length > 0 && !ccGoes ? `${before.body}\n\n(cc requested: ${checked.cc.join(", ")})` : before.body,
         },
         SEND_TIMEOUT_MS,
       );
@@ -478,8 +480,8 @@ export async function sendDraft(id: string, revision?: number): Promise<{ ok: tr
         return back(`Could not send: ${result.error}${unsure ? " It may or may not have gone: check the Sent folder before sending again." : ""}`);
       }
       outcome =
-        `Sent to ${checked.to.join(", ")} from ${account.email}.` +
-        (checked.cc.length > 0 ? ` The cc (${checked.cc.join(", ")}) was NOT sent to: this account's send has no cc, and the addresses are noted at the end of the message.` : "");
+        `Sent to ${checked.to.join(", ")}${ccGoes ? `, cc ${checked.cc.join(", ")},` : ""} from ${account.email}.` +
+        (checked.cc.length > 0 && !ccGoes ? ` The cc (${checked.cc.join(", ")}) was NOT sent to: this account's send has no cc, and the addresses are noted at the end of the message.` : "");
     } else {
       if (!smtpConfigured()) return back("No way to send is configured any more. Nothing was sent.", "invalid");
       const nodemailer = await import("nodemailer");

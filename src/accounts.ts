@@ -3,7 +3,9 @@ import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Operation } from "./appsscript.js";
 import { config } from "./config.js";
+import { SCOPE, supportsOp } from "./google-api.js";
 import { getDb } from "./memory/db.js";
 
 /**
@@ -46,6 +48,27 @@ export const GRANTS = {
 } as const;
 
 export type Grant = keyof typeof GRANTS;
+
+/**
+ * What a tick also asks Google for, on the sign-in route.
+ *
+ * Todos have no tick of their own: the tools already treat the calendar
+ * grants as "may read my day" and "may change my day" (add_todo is held
+ * to calendar.write), and a script account does todos with whatever it
+ * was given. A sign-in can only do what a scope allows, so the calendar
+ * ticks carry the matching Tasks scope, and Google's own screen lists it
+ * as a separate box the person can leave unticked.
+ */
+const ALSO: Partial<Record<Grant, readonly string[]>> = {
+  "calendar.read": [SCOPE.tasksRead],
+  "calendar.write": [SCOPE.tasks],
+};
+
+/** A scope that gives a grant without being the one asked for: permission
+ *  to change events is also permission to read them. */
+const GIVEN_BY: Partial<Record<Grant, readonly string[]>> = {
+  "calendar.read": [SCOPE.calendarEvents],
+};
 
 /** The ones that only read. Everything else changes something on the user's
  *  account, which is what the acting switch gates. */
@@ -92,6 +115,10 @@ interface StoredAccount extends Account {
   refreshToken?: string;
   accessToken?: string;
   expiresAt?: number;
+  /** What Google actually granted, which can be less than was asked: its
+   *  screen lets each box be unticked. Absent on a sign-in from before this
+   *  was recorded, which is read as the grants' own scopes and no more. */
+  scopes?: string[];
   /** Apps Script accounts: the deployment and the secret that authorizes a
    *  call to it. Both are credentials and neither is ever returned. */
   scriptUrl?: string;
@@ -171,6 +198,28 @@ function write(data: AccountsFile): void {
     /* A filesystem without modes still stores the account. */
   }
 }
+
+/**
+ * Whether an account can be used at all, for a grant, for an operation.
+ *
+ * One question asked in one place. It used to be written out at each
+ * selector as "a script account with a URL and a secret", eight times,
+ * which is how an account connected by Google sign-in came to be connected
+ * and used by nothing: the sign-in worked, the panel showed a green dot,
+ * and no selector could return it.
+ *
+ * The operation matters only on the sign-in route. A script does whatever
+ * its code does; a sign-in does what its scopes allow and what
+ * google-api.ts has written, so an account that cannot do the operation is
+ * not picked for it, and the tool that needs it is withheld.
+ */
+const reachable = (a: StoredAccount): boolean =>
+  a.provider === "appsscript" ? Boolean(a.scriptUrl && a.scriptSecret) : Boolean(a.refreshToken);
+const scopesOf = (a: StoredAccount): string[] => a.scopes ?? a.grants.map((g) => GRANTS[g]);
+const can = (a: StoredAccount, grant: Grant | null, op?: Operation): boolean =>
+  reachable(a) &&
+  (grant === null || a.grants.includes(grant)) &&
+  (a.provider === "appsscript" || !op || supportsOp(scopesOf(a), op));
 
 const publicView = (a: StoredAccount): Account => ({
   id: a.id,
@@ -359,7 +408,7 @@ export function stepAccount(
   grant: Grant | null,
 ): { ok: true; account: Account } | { ok: false; reason: string } {
   const fix = " Choose another account for this step, or connect one in Connections.";
-  const usable = read().accounts.filter((a) => a.provider === "appsscript" && a.scriptUrl && a.scriptSecret);
+  const usable = read().accounts.filter(reachable);
   const holds = (a: StoredAccount) => grant === null || a.grants.includes(grant);
   let candidates: StoredAccount[];
   let whose: string;
@@ -419,10 +468,8 @@ export function findAccountByName(name: string): Account | null {
  * agent's identity, so the agent's first; accounts whose owner is not set
  * sit between. Each step is skipped when that account lacks the grant.
  */
-function pickAccount(grant: Grant | null, prefer: AccountOwner): StoredAccount | null {
-  const usable = read().accounts.filter(
-    (a) => a.provider === "appsscript" && a.scriptUrl && a.scriptSecret && (grant === null || a.grants.includes(grant)),
-  );
+function pickAccount(grant: Grant | null, prefer: AccountOwner, op?: Operation): StoredAccount | null {
+  const usable = read().accounts.filter((a) => can(a, grant, op));
   if (usable.length === 0) return null;
   // A step set to one account uses it or nothing (setPinnedAccount).
   if (turn().pinned) return usable.find((a) => a.id === turn().pinned) ?? null;
@@ -586,8 +633,9 @@ export function updateScriptVersion(id: string, version: number): void {
 export interface PickedAccount {
   id: string;
   email: string;
-  url: string;
-  secret: string;
+  /** Which route a call takes (account-call.ts). No credential rides here:
+   *  the call looks it up, so a tool holds a name and never a key. */
+  provider: Account["provider"];
   owner?: AccountOwner;
   label?: string;
   /** describeAccount(): the window's voice, for notices. */
@@ -599,17 +647,16 @@ export interface PickedAccount {
 const picked = (a: StoredAccount): PickedAccount => ({
   id: a.id,
   email: a.email,
-  url: a.scriptUrl!,
-  secret: a.scriptSecret!,
+  provider: a.provider,
   ...(a.owner ? { owner: a.owner } : {}),
   ...(a.label ? { label: a.label } : {}),
   described: describeAccount(a),
   spoken: spokenAccount(a),
 });
 
-export function scriptMailAccount(kind: "read" | "send"): PickedAccount | null {
+export function connectedMailAccount(kind: "read" | "send"): PickedAccount | null {
   const grant: Grant = kind === "read" ? "mail.read" : "mail.send";
-  const account = pickAccount(grant, kind === "read" ? "user" : "agent");
+  const account = pickAccount(grant, kind === "read" ? "user" : "agent", kind === "read" ? "mail.recent" : "mail.send");
   if (!account) return null;
   // Reading falls back to anything but the agent's own account. "Check my
   // email" against Enio's inbox, presented as the person's, was the live
@@ -626,7 +673,7 @@ export function scriptMailAccount(kind: "read" | "send"): PickedAccount | null {
  *  account was connected left the mail agent calling a tool it did not
  *  hold. */
 export function anyMailReadAccount(): boolean {
-  return read().accounts.some((a) => a.provider === "appsscript" && a.scriptUrl && a.scriptSecret && a.grants.includes("mail.read"));
+  return read().accounts.some((a) => can(a, "mail.read", "mail.recent"));
 }
 
 /** When reading found nothing of the person's: the agent's own account, if
@@ -635,16 +682,14 @@ export function anyMailReadAccount(): boolean {
 export function agentOnlyMailAccount(): PickedAccount | null {
   // Enio's own never stands in for the account a step is set to.
   if (turn().pinned) return null;
-  const a = read().accounts.find(
-    (x) => x.owner === "agent" && x.provider === "appsscript" && x.scriptUrl && x.scriptSecret && x.grants.includes("mail.read"),
-  );
+  const a = read().accounts.find((x) => x.owner === "agent" && can(x, "mail.read", "mail.recent"));
   return a ? picked(a) : null;
 }
 
 /**
  * The connected script account, optionally requiring a grant.
  *
- * The generalisation of scriptMailAccount for the rest of the account's
+ * The generalisation of connectedMailAccount for the rest of the account's
  * life: calendar, todos, contacts, documents. Same rules -- harness-only,
  * the model sees results and never a credential, and a write grant absent
  * means the acting tool is WITHHELD rather than offered-and-refused, since a
@@ -652,11 +697,17 @@ export function agentOnlyMailAccount(): PickedAccount | null {
  */
 /** A specific account by id, when a tool was told which one — still only
  *  with the grant the act needs. */
-export function scriptAccountById(id: string, grant: Grant | null): PickedAccount | null {
-  const a = read().accounts.find(
-    (x) => x.id === id && x.provider === "appsscript" && x.scriptUrl && x.scriptSecret && (grant === null || x.grants.includes(grant)),
-  );
+export function connectedAccountById(id: string, grant: Grant | null, op?: Operation): PickedAccount | null {
+  const a = read().accounts.find((x) => x.id === id && can(x, grant, op));
   return a ? picked(a) : null;
+}
+
+/** Whether a message sent from this account reaches its cc. The script's
+ *  send takes a To line and nothing else; a sign-in hands Gmail the whole
+ *  message. The outbox asks, so that it says "will not receive it" only of
+ *  an account where that is true. */
+export function accountDeliversCc(id: string): boolean {
+  return read().accounts.find((a) => a.id === id)?.provider === "google";
 }
 
 /** The account a conversation chose, if any and if it still exists. */
@@ -1150,17 +1201,15 @@ export function mailReadOf(asked: AccountOwner): boolean {
 }
 /** Whether there is such a mailbox to look in. */
 export function canReadMailOf(asked: AccountOwner): boolean {
-  return read().accounts.some(
-    (a) => a.provider === "appsscript" && a.scriptUrl && a.scriptSecret && a.grants.includes("mail.read") && ownedBy(a.owner, asked),
-  );
+  return read().accounts.some((a) => can(a, "mail.read", "mail.recent") && ownedBy(a.owner, asked));
 }
 
 
 
-export function scriptAccountWith(grant: Grant | null): PickedAccount | null {
+export function connectedAccountWith(grant: Grant | null, op?: Operation): PickedAccount | null {
   // Calendar, todos, contacts and documents are the person's: a user
   // account first, whatever the grant.
-  const account = pickAccount(grant, "user");
+  const account = pickAccount(grant, "user", op);
   if (!account) return null;
   // And never Enio's own by fallback, the mail rule again: with only Enio's
   // account connected, "let's set up my calendar" read Enio's calendar and
@@ -1176,10 +1225,8 @@ export function scriptAccountWith(grant: Grant | null): PickedAccount | null {
  *  tool exists: gating registration on the owner-aware picker withheld
  *  read_calendar when only Enio's own account was connected, and the planner
  *  called a tool it did not hold. */
-export function anyAccountWith(grant: Grant | null): boolean {
-  return read().accounts.some(
-    (a) => a.provider === "appsscript" && a.scriptUrl && a.scriptSecret && (grant === null || a.grants.includes(grant)),
-  );
+export function anyAccountWith(grant: Grant | null, op?: Operation): boolean {
+  return read().accounts.some((a) => can(a, grant, op));
 }
 
 /**
@@ -1202,13 +1249,11 @@ export function nothingOfYoursNotice(): string | null {
 /** When nothing of the person's can do the act: Enio's own account, if that
  *  is what is connected, so a tool can name it rather than use it or claim
  *  nothing is connected. */
-export function agentOnlyAccount(grant: Grant | null): PickedAccount | null {
+export function agentOnlyAccount(grant: Grant | null, op?: Operation): PickedAccount | null {
   // Nor here: a calendar step set to the person's account wrote the event
   // to Enio's calendar when theirs could not be written to.
   if (turn().pinned) return null;
-  const a = read().accounts.find(
-    (x) => x.owner === "agent" && x.provider === "appsscript" && x.scriptUrl && x.scriptSecret && (grant === null || x.grants.includes(grant)),
-  );
+  const a = read().accounts.find((x) => x.owner === "agent" && can(x, grant, op));
   return a ? picked(a) : null;
 }
 
@@ -1253,7 +1298,7 @@ export interface PendingConsent {
  * and a local listener is also the only version where the code never has to
  * be copied by hand.
  */
-export function beginConsent(grants: Grant[]): PendingConsent {
+export function beginConsent(grants: Grant[], who: { owner?: AccountOwner; label?: string } = {}): PendingConsent {
   const client = activeClient();
   if (!client) throw new Error("Add your Google OAuth client first.");
   const wanted = [...new Set(grants)];
@@ -1307,7 +1352,7 @@ export function beginConsent(grants: Grant[]): PendingConsent {
     }
     finish("Connected.");
     close();
-    exchange(code, verifier, client, redirectUri, wanted).then(resolveDone).catch(rejectDone);
+    exchange(code, verifier, client, redirectUri, wanted, who).then(resolveDone).catch(rejectDone);
   });
 
   const close = () => {
@@ -1326,7 +1371,7 @@ export function beginConsent(grants: Grant[]): PendingConsent {
   auth.searchParams.set("client_id", client.id);
   auth.searchParams.set("redirect_uri", redirectUri);
   auth.searchParams.set("response_type", "code");
-  auth.searchParams.set("scope", ["openid", "email", ...wanted.map((g) => GRANTS[g])].join(" "));
+  auth.searchParams.set("scope", ["openid", "email", ...new Set(wanted.flatMap((g) => [GRANTS[g], ...(ALSO[g] ?? [])]))].join(" "));
   auth.searchParams.set("code_challenge", challenge);
   auth.searchParams.set("code_challenge_method", "S256");
   auth.searchParams.set("state", state);
@@ -1338,12 +1383,16 @@ export function beginConsent(grants: Grant[]): PendingConsent {
   return { url: auth.toString(), done, cancel: close };
 }
 
-async function exchange(
+/** The redirect's second half: a code for tokens, and the account saved.
+ *  Exported so it can be tested without a socket; only the listener above
+ *  calls it. */
+export async function exchange(
   code: string,
   verifier: string,
   client: { id: string; secret: string },
   redirectUri: string,
-  grants: Grant[],
+  wanted: Grant[],
+  who: { owner?: AccountOwner; label?: string } = {},
 ): Promise<Account> {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -1366,31 +1415,50 @@ async function exchange(
     refresh_token?: string;
     expires_in?: number;
     id_token?: string;
+    scope?: string;
   };
   if (!body.refresh_token) {
     throw new Error("Google returned no refresh token — remove enio from your account's third-party access and try again.");
   }
+  // What was granted, not what was asked. Google's screen has a box per
+  // permission and any can be left unticked; recording the request would
+  // offer a tool for mail that Google then refuses on every call. A reply
+  // with no scope list is read as everything asked for.
+  const asked = wanted.flatMap((g) => [GRANTS[g], ...(ALSO[g] ?? [])]);
+  // Only the permissions Enio acts on are kept: the reply also lists the
+  // ones that say who signed in.
+  const known: readonly string[] = Object.values(SCOPE);
+  const scopes = body.scope ? body.scope.split(/\s+/).filter((s) => known.includes(s)) : asked;
+  const grants = wanted.filter((g) => [GRANTS[g], ...(GIVEN_BY[g] ?? [])].some((s) => scopes.includes(s)));
+  if (grants.length === 0) {
+    throw new Error("Google granted none of what was asked. Connect again and leave the boxes ticked on Google's screen.");
+  }
   const data = read();
+  const email = emailFromIdToken(body.id_token) ?? "unknown";
+  // Same address again means re-consenting, not a second account, so it
+  // stays the account it was: the id is what a conversation, a default and
+  // a step of an automation point at, and a new one would leave each of
+  // them set to "an account that is no longer connected". That holds when
+  // the address was connected with the script before: the door changed.
+  const before = email === "unknown" ? undefined : data.accounts.find((a) => a.email === email);
+  const owner = who.owner ?? before?.owner;
+  const label = who.label?.trim() ? who.label.trim().slice(0, 40) : before?.label;
   const account: StoredAccount = {
-    id: randomBytes(8).toString("hex"),
+    id: before?.id ?? randomBytes(8).toString("hex"),
     provider: "google",
-    email: emailFromIdToken(body.id_token) ?? "unknown",
+    email,
     grants,
     addedAt: Date.now(),
     refreshToken: body.refresh_token,
     accessToken: body.access_token,
     expiresAt: body.expires_in ? Date.now() + body.expires_in * 1000 : undefined,
+    scopes,
+    ...(owner ? { owner } : {}),
+    ...(label ? { label } : {}),
   };
-  // Same address again means re-consenting, not a second account.
   data.accounts = [...data.accounts.filter((a) => a.email !== account.email), account];
   write(data);
-  return {
-    id: account.id,
-    provider: account.provider,
-    email: account.email,
-    grants: account.grants,
-    addedAt: account.addedAt,
-  };
+  return publicView(account);
 }
 
 /** The address out of the id token. Read, not verified: it came straight
@@ -1412,9 +1480,11 @@ function emailFromIdToken(idToken: string | undefined): string | null {
 /**
  * A usable access token for an account, refreshing when it has expired.
  *
- * Exported for the *harness* to call when it acts on the user's behalf. No
- * tool imports this, which is the whole design: the model never holds a
- * credential, so nothing it reads or writes can carry one away.
+ * Exported for the *harness* to call when it acts on the user's behalf:
+ * account-call.ts attaches it to a request, and the status route asks
+ * whether one can still be had. No tool imports this, which is the whole
+ * design: the model never holds a credential, so nothing it reads or writes
+ * can carry one away.
  */
 export async function accessTokenFor(accountId: string): Promise<string> {
   const data = read();
@@ -1437,8 +1507,15 @@ export async function accessTokenFor(accountId: string): Promise<string> {
     }),
   });
   if (!res.ok) {
+    // invalid_grant is the one that happens: the sign-in was revoked at
+    // Google, or it lapsed. An app left in Testing has every sign-in ended
+    // after seven days, which looks like an account that worked last week.
+    const detail = await res.text().catch(() => "");
     throw new Error(
-      `Could not refresh ${account.email} (${res.status}). It may have been revoked at Google.`,
+      /invalid_grant/.test(detail)
+        ? `Google no longer accepts the sign-in for ${account.email}. Connect it again in Connections. ` +
+          `If your app's consent screen is still in Testing, Google ends every sign-in after seven days: press Publish app there.`
+        : `Could not refresh ${account.email} (${res.status}). It may have been revoked at Google.`,
     );
   }
   const body = (await res.json()) as { access_token?: string; expires_in?: number };

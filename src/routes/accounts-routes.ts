@@ -102,9 +102,15 @@ export async function handle(
 
   if (req.method === "POST" && url.pathname === "/accounts/connect") {
     sweep();
-    const body = JSON.parse((await readBody(req)) || "{}") as { grants?: string[] };
+    const body = JSON.parse((await readBody(req)) || "{}") as { grants?: string[]; owner?: string; label?: string };
     try {
-      const pending = beginConsent((body.grants ?? []) as Grant[]);
+      // Whose it is rides with the request, as it does for a script: the
+      // door the person came through is the answer, and an account that
+      // arrives with no owner is one the panel then has to ask about.
+      const pending = beginConsent((body.grants ?? []) as Grant[], {
+        owner: body.owner === "agent" || body.owner === "user" ? body.owner : undefined,
+        label: typeof body.label === "string" ? body.label : undefined,
+      });
       const id = randomBytes(8).toString("hex");
       const flow: Flow = { pending, startedAt: Date.now(), status: "pending" };
       flows.set(id, flow);

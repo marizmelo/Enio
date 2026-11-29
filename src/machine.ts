@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
-import { listAccounts, scriptMailAccount, type Account } from "./accounts.js";
+import { connectedAccountById, listAccounts, connectedMailAccount, type Account } from "./accounts.js";
 import { appsStatus, type AppsStatus } from "./apps.js";
 import { autoRunEnabled } from "./automation.js";
 import { config } from "./config.js";
@@ -137,7 +137,15 @@ export interface MachineFacts {
   routing: boolean;
   imap: boolean;
   smtp: boolean;
-  accounts: Array<Pick<Account, "email" | "owner" | "label" | "grants">>;
+  accounts: Array<
+    Pick<Account, "email" | "owner" | "label" | "grants"> & {
+      /** Set for an account connected by Google sign-in and not by the
+       *  script: what of the todos it can do. Such an account does what its
+       *  permissions allow, and nothing on that route has been run against
+       *  Google, so each of its lines says so. */
+      signIn?: { todos: boolean; addTodo: boolean };
+    }
+  >;
   /** The account mail is read from when none is named, as it is described. */
   mailFrom: string | null;
   editor: AppsStatus;
@@ -217,8 +225,16 @@ export function gatherFacts(registry: Registry, probe: MachineProbe = defaultMac
     routing: config.routingEnabled,
     imap: mailConfigured(),
     smtp: smtpConfigured(),
-    accounts: listAccounts().map((a) => ({ email: a.email, owner: a.owner, label: a.label, grants: a.grants })),
-    mailFrom: scriptMailAccount("read")?.described ?? null,
+    accounts: listAccounts().map((a) => ({
+      email: a.email,
+      owner: a.owner,
+      label: a.label,
+      grants: a.grants,
+      ...(a.provider === "google"
+        ? { signIn: { todos: Boolean(connectedAccountById(a.id, null, "tasks.list")), addTodo: Boolean(connectedAccountById(a.id, "calendar.write", "tasks.add")) } }
+        : {}),
+    })),
+    mailFrom: connectedMailAccount("read")?.described ?? null,
     editor: appsStatus(),
     packs,
   };
@@ -313,7 +329,19 @@ function accountHomes(
       },
     ];
   }
-  return holding.map((a) => ({ id: `account-${a.email}`, name: accountName(a), kind: "account" as const, found: true, ...row(a) }));
+  return holding.map((a) => {
+    const { can, needs } = row(a);
+    // A `can` is worded for what was measured, and the sign-in route has
+    // only been run against a stand-in for Google.
+    return {
+      id: `account-${a.email}`,
+      name: accountName(a),
+      kind: "account" as const,
+      found: true,
+      can: a.signIn ? can.map((line) => `${line} (not yet checked to work)`) : can,
+      needs,
+    };
+  });
 }
 
 export function machineProfile(f: MachineFacts): MachineProfile {
@@ -380,12 +408,18 @@ export function machineProfile(f: MachineFacts): MachineProfile {
       ...packHomes(f, "todos", reads, plans, mac ? planNeeds : null),
       // Todos are read with any account and added with the calendar grant
       // (tools/google.ts): there is no grant of their own.
-      ...accountHomes(f, null, "access", (a) => ({
-        can: has("list_todos")
-          ? ["read open todos (Google Tasks)", ...(a.grants.includes("calendar.write") && has("add_todo") ? ["add a todo"] : [])]
-          : [],
-        needs: !has("list_todos") ? RESTART : a.grants.includes("calendar.write") ? null : "Connected without calendar changes: it cannot add todos.",
-      })),
+      ...accountHomes(f, null, "access", (a) => {
+        // A sign-in reads todos only with the permission the calendar tick
+        // asks for, which an older sign-in never had.
+        if (a.signIn && !a.signIn.todos) {
+          return { can: [], needs: "Signed in without permission for todos. Connect it again in Connections with the calendar ticked." };
+        }
+        const adds = a.grants.includes("calendar.write") && (!a.signIn || a.signIn.addTodo);
+        return {
+          can: has("list_todos") ? ["read open todos (Google Tasks)", ...(adds && has("add_todo") ? ["add a todo"] : [])] : [],
+          needs: !has("list_todos") ? RESTART : adds ? null : "Connected without calendar changes: it cannot add todos.",
+        };
+      }),
     ],
     unsaid: null,
   });
@@ -427,10 +461,14 @@ export function machineProfile(f: MachineFacts): MachineProfile {
     id: "contacts",
     title: "Contacts",
     homes: [
-      ...accountHomes(f, null, "access", () => ({
-        can: has("find_contact") ? ["look up a person's address or number"] : [],
-        needs: has("find_contact") ? null : RESTART,
-      })),
+      ...accountHomes(f, null, "access", (a) =>
+        a.signIn
+          ? { can: [], needs: "Contacts are not read through a Google sign-in. An account connected with the script can." }
+          : {
+              can: has("find_contact") ? ["look up a person's address or number"] : [],
+              needs: has("find_contact") ? null : RESTART,
+            },
+      ),
       ...appHome(APPS.contacts!, f, [], null),
     ],
     unsaid: null,
