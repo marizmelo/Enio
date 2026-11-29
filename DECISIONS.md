@@ -7274,6 +7274,20 @@ of 8 on the commit before it (below).
 - The switch has no window, and no pack but the shipped one exists.
 - Nothing was run in the installed app.
 
+**The one run, the day after (29 November 2026).** With the owner's yes,
+the script the pack compiles for "tomorrow 9am" was run once against the
+real Reminders: one reminder, in the default list, read back with its
+name, the next day's date and 32400 seconds, then deleted by that exact
+name with none left. The action has its `checked` line and the page no
+longer says "not yet checked to work" for it. What the line says was not
+run is still not run: a day with no time, no date at all, and a named
+list, which are the other three shapes the template makes. The run was
+`osascript` from a shell, not the agent's own process, so it says the
+script is right and nothing about macOS's prompt for Enio. Reminders
+reports an `allday due date` for a reminder made with only `remind me
+date`, so that property cannot be used to tell a timed one from an
+all-day one when reading.
+
 **Found on the way, not changed.**
 
 - "Remind me every Monday at 9…" is proposed as one reminder, three

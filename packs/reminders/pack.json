@@ -23,6 +23,7 @@
       "noun": "reminder",
       "summary": "Set a single reminder, with or without a day and a time",
       "can": "set a reminder",
+      "checked": "Run once on the owner's Reminders with their yes: one reminder for the next day at 9:00 in the default list, read back with that name, day and time, then deleted. Not run: a day with no time, no date, a named list.",
       "script": "add.applescript",
       "args": [
         {
