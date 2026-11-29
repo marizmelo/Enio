@@ -160,6 +160,9 @@ describe("the router's examples follow who can act", () => {
     const about = all.filter((e) => /\breminders?\b/i.test(e.text));
     assert.ok(about.some((e) => /^what\b/i.test(e.text)), "an example that asks, not only ones that set");
     assert.ok(about.some((e) => /^set\b/i.test(e.text)));
+    // Asked about a week it sat beside "what are my tasks for this week"
+    // and went to the planner again: one that names a week as well.
+    assert.ok(about.some((e) => /\bweek\b/i.test(e.text)), "an example that asks about a week");
     for (const e of about) assert.equal(e.specialist, "operator", e.text);
   });
 

@@ -228,6 +228,11 @@ export const FAST_EXEMPLARS: RoutingExample[] = [
   // Reading them is the operator's too (the open_reminders recipe). With
   // only the setting example here, the question went to the planner.
   { text: "what reminders do I have", specialist: "operator" },
+  // Asked about a week, the question sat beside "what are my tasks for
+  // this week" and went to the planner again. The wording is measured:
+  // "do I have any reminders this week" fixed it too and took "has the
+  // bank written to me this week" away from the mail agent.
+  { text: "list my reminders for the week", specialist: "operator" },
   { text: "start a 10 minute timer", specialist: "operator" },
   { text: "mute the sound", specialist: "operator" },
   { text: "what's on my screen right now", specialist: "operator" },
