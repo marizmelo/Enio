@@ -4,9 +4,9 @@ import { basename, join } from "node:path";
 import { config } from "../config.js";
 import { detectPlatform } from "../platform.js";
 import { readImage } from "../vision.js";
-import type { BuiltinTool, Widget } from "../types.js";
+import type { BuiltinTool, JsonSchema, Widget } from "../types.js";
 import { listSavedRecipes, osascriptFailure, proposePlan, runScript, type PlanKind, type SavedRecipe } from "../plans.js";
-import { OPEN_REMINDERS_SCRIPT, readWhen, reminderScript, reminderSummary, remindersByDay } from "../reminders.js";
+import { compileAction as compilePackAction, packChanges, packReadings, readStep, shapeOf, stepForPackTurnedOff, turnedOff } from "../packs.js";
 import { autoRunEnabled, desktopControlStored } from "../automation.js";
 import { placeNewFile } from "../assets.js";
 import { anyBrowser, browsersNamed, chooseBrowser, defaultBrowser, isBrowser } from "../browsers.js";
@@ -374,7 +374,6 @@ interface Recipe {
   direct?: (ctx: { count: number; app: string }) => Promise<string | null>;
 }
 
-/** What the reminders reading is, for the model that answers from it. */
 /**
  * Today's events as the model reads them: under a heading that says the
  * day, and followed by what was not read.
@@ -397,11 +396,6 @@ export function calendarToday(raw: string, now: Date): string {
     "Never say those days have no events or that none are listed. Asked about another day or the week, give today's and say the other days cannot be read here."
   );
 }
-
-export const REMINDERS_NOTE =
-  "Every reminder in the Reminders app that is not completed, under the day it is due. " +
-  "Asked about one day or one week, answer with what is under that heading only and leave the rest out: a heading that says none means there are none for it. " +
-  'A reminder under "No date" has no due date: do not give it one.';
 
 const RECIPES: Record<string, Recipe> = {
   // Every Mail recipe opens with the same line, counted by Mail: how many
@@ -525,16 +519,6 @@ const RECIPES: Record<string, Recipe> = {
       `\treturn out\n` +
       `end tell`,
   },
-  open_reminders: {
-    summary: "Reminders not yet completed, with the day each is due",
-    // Asked "do I have any reminders today?", the answer was "you have
-    // three reminders today": every open reminder, each called today's.
-    // The reading was names only. Now it has the dates, and which day each
-    // falls on is worked out before the model sees it (remindersByDay).
-    note: REMINDERS_NOTE,
-    script: () => OPEN_REMINDERS_SCRIPT,
-    shape: remindersByDay,
-  },
   recent_notes: {
     summary: "Titles of the most recent notes",
     script: ({ count }) => `tell application "Notes" to get name of notes 1 thru ${count}`,
@@ -656,6 +640,44 @@ const RECIPES: Record<string, Recipe> = {
 };
 
 /**
+ * The readings that come from app packs (packs.ts), as recipes.
+ *
+ * A pack's reading is chosen exactly as a recipe here is: by name, from
+ * the one closed list. Reminders was the first to move out of the table
+ * above and into a folder of its own; the others follow as their packs
+ * are written. Read on every call, so a pack turned off is gone from the
+ * list on the next turn.
+ */
+const packRecipes = (): Array<[string, Recipe]> =>
+  packReadings().map(({ action }) => [
+    action.name,
+    {
+      summary: action.summary,
+      ...(action.note ? { note: action.note } : {}),
+      ...(action.shape ? { shape: shapeOf(action.shape) } : {}),
+      script: () => action.script,
+    },
+  ]);
+
+/** Pack readings stand where the app readings do, ahead of Notes, Finder
+ *  and the accessibility ones: where the reminders reading stood when it
+ *  was a row of the table. The list is what the model chooses from, and
+ *  moving a row is a change to that. */
+const PACKS_FOLLOW = "todays_events";
+
+/** Every built-in recipe, the table's and the packs', in the order shown. */
+function builtinRecipeList(): Array<[string, Recipe]> {
+  const table = Object.entries(RECIPES);
+  const at = table.findIndex(([name]) => name === PACKS_FOLLOW) + 1;
+  // A pack cannot take a name the table has: the table's would be the one
+  // run, under the pack's description.
+  const packs = packRecipes().filter(([name]) => !(name in RECIPES));
+  return [...table.slice(0, at), ...packs, ...table.slice(at)];
+}
+
+const builtinRecipe = (name: string): Recipe | undefined => builtinRecipeList().find(([n]) => n === name)?.[1];
+
+/**
  * Every recipe's script, filled in with a stand-in app and count.
  *
  * Exported for the test that runs each one through osacompile. That does not
@@ -665,7 +687,7 @@ const RECIPES: Record<string, Recipe> = {
  * before it ever chose it.
  */
 export const recipeScripts = (): Array<[string, string]> =>
-  Object.entries(RECIPES).map(([name, r]) => [name, r.script({ count: 5, app: "Finder" })]);
+  builtinRecipeList().map(([name, r]) => [name, r.script({ count: 5, app: "Finder" })]);
 
 /**
  * The built-in recipes, described for a person rather than for the model.
@@ -683,7 +705,7 @@ export const builtinRecipes = (): Array<{
   needsAx: boolean;
   available: boolean;
 }> =>
-  Object.entries(RECIPES).map(([name, r]) => ({
+  builtinRecipeList().map(([name, r]) => ({
     name,
     summary: r.summary,
     script: r.script({ count: 5, app: "<app>" }),
@@ -701,7 +723,7 @@ const savedRecipesAvailable = () => (desktopEnabled() ? listSavedRecipes() : [])
  *  A tool the model can only fail with still costs it the attention of
  *  choosing, and the failure comes too late to try another way. */
 const availableRecipes = (): Array<[string, Recipe]> =>
-  Object.entries(RECIPES).filter(([, r]) => !r.needsAx || assistiveAccessGranted());
+  builtinRecipeList().filter(([, r]) => !r.needsAx || assistiveAccessGranted());
 
 /** Long trees are truncated rather than left to fill the window: the point of
  *  the list is to be chosen from, and a list past a few hundred lines has
@@ -838,9 +860,18 @@ const recipeTool: BuiltinTool = {
   async run(args) {
     const name = String(args.recipe ?? "").trim();
     const saved = listSavedRecipes().find((r) => r.name === name);
-    const recipe: Recipe | undefined =
-      RECIPES[name] ?? (saved ? { summary: saved.summary, script: () => saved.script } : undefined);
+    const builtin = builtinRecipe(name);
+    const recipe: Recipe | undefined = builtin ?? (saved ? { summary: saved.summary, script: () => saved.script } : undefined);
     if (!recipe) {
+      // An app the person turned off is said to be off. "No recipe named"
+      // would send the model looking for another way into the same app.
+      const off = turnedOff(name);
+      if (off) {
+        return (
+          `${name} reads the ${off.name} app, and ${off.name} is turned off on this computer, so nothing was read. ` +
+          `Tell the user that in one sentence. Do not look for another way to read it.`
+        );
+      }
       const all = [...availableRecipes().map(([n]) => n), ...savedRecipesAvailable().map((r) => r.name)];
       return `No recipe named "${name}". Available: ${all.join(", ")}`;
     }
@@ -849,7 +880,7 @@ const recipeTool: BuiltinTool = {
     // person wrote or approved, and since plans can carry clicks, keystrokes
     // and now shell and Python it may well change something. Running that
     // ungated would put an irreversible action behind no switch at all.
-    if (saved && !RECIPES[name]) {
+    if (saved && !builtin) {
       if (!desktopEnabled()) {
         return (
           `"${name}" is a saved recipe, which can change things, so it needs desktop ` +
@@ -1166,12 +1197,41 @@ const openAppTool: BuiltinTool = {
   },
 };
 
+/** A step as the schema shows it: one line, spaced as a person writes JSON. */
+const stepExample = (step: Record<string, string>): string =>
+  `{${Object.entries(step).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ")}}`;
+
+/**
+ * The step kinds the app packs add (packs.ts), as the plan tool shows
+ * them: each change a pack can make is one flat key on a step, with its
+ * few values beside it. Built on every read, so an app turned off takes
+ * its step kind with it.
+ */
+function packStepKinds(): { examples: string; properties: Record<string, { type: string; description: string }>; lines: string[]; keys: string[] } {
+  const changes = packChanges();
+  return {
+    examples: changes
+      .map(({ action }) => `${/^[aeiou]/.test(action.noun!) ? "An" : "A"} ${action.noun} is one step: [${stepExample(action.example!)}]. `)
+      .join(""),
+    properties: Object.fromEntries(
+      changes.flatMap(({ action }) => action.args.map((a) => [a.key, { type: a.type === "number" ? "number" : "string", description: a.description }])),
+    ),
+    lines: changes.map(({ action }) => stepExample(action.example!)),
+    keys: changes.map(({ action }) => action.args[0]!.key),
+  };
+}
+
 const proposeTool: BuiltinTool = {
   name: "propose_plan",
   description:
     "Propose something no recipe covers, for the user to approve before it runs. Use when the user asks for an action on their Mac that mac_recipe cannot do. Prefer click/menu/press/type_text steps, copying names exactly from window_controls or menu_items. You are not running this — you are writing down what you would do.",
   origin: "builtin",
-  parameters: {
+  // Read on every use, like mac_recipe's description: the step kinds the
+  // app packs add are part of it, and a pack is turned on and off while
+  // Enio runs.
+  get parameters(): JsonSchema {
+    const packs = packStepKinds();
+    return {
     type: "object",
     properties: {
       summary: {
@@ -1190,7 +1250,7 @@ const proposeTool: BuiltinTool = {
           'Example: [{"summary": "Open Notes", "open": "Notes"}, ' +
           '{"summary": "new note", "menu": "File > New Note"}, ' +
           '{"summary": "type the list", "type_text": "milk, eggs"}]. ' +
-          'A reminder is one step: [{"summary": "remind to call Tom", "reminder": "Call Tom", "when": "today 5pm"}]. ' +
+          packs.examples +
           "Copy click/menu names from what window_controls or menu_items printed.",
         items: {
           type: "object",
@@ -1210,16 +1270,7 @@ const proposeTool: BuiltinTool = {
               description: 'A menu command as printed by menu_items, e.g. "File > Save".',
             },
             type_text: { type: "string", description: "Text to type into the app." },
-            reminder: {
-              type: "string",
-              description:
-                'What to be reminded of, e.g. "Call Tom". This step makes the reminder itself, with no clicking: use it for every reminder, and say the time in "when".',
-            },
-            when: {
-              type: "string",
-              description: 'With "reminder": when, in plain words, e.g. "today 5pm", "tomorrow 9am", "friday 10:00". Leave out for no date.',
-            },
-            list: { type: "string", description: 'With "reminder": the list to put it in, if the user named one.' },
+            ...packs.properties,
             press: {
               type: "string",
               description: `One key: ${Object.keys(KEY_CODES).join(", ")}.`,
@@ -1242,9 +1293,11 @@ const proposeTool: BuiltinTool = {
       },
     },
     required: ["summary", "steps"],
+    };
   },
   async run(args) {
     const summary = String(args.summary ?? "").trim();
+    const packKinds = packStepKinds();
 
     // A single script is accepted as a one-step plan. The model will sometimes
     // reach for the simpler shape whatever the schema says, and rejecting that
@@ -1297,40 +1350,29 @@ const proposeTool: BuiltinTool = {
         given.app.trim();
       const s: Record<string, unknown> = bare ? { ...given, open: String(given.app).trim() } : given;
 
-      // A reminder is told to Reminders directly (reminders.ts): the step
-      // carries what and when, and the script is compiled from them. The
-      // time is read by the same closed grammar wherever it was put; the
-      // model at this size writes it into the text as often as into "when".
-      if (typeof s?.reminder === "string" && s.reminder.trim()) {
-        const now = new Date();
-        const what = s.reminder.trim().replace(/^remind(?:er)?\s*(?:me\s+)?(?:to\s+|:\s*)?/i, "");
-        const whenSaid = typeof s.when === "string" ? s.when.trim() : "";
-        const read = readWhen(whenSaid || what, now);
-        const unread = !read || (whenSaid ? !read.when || Boolean(read.rest.trim()) : !read.rest.trim());
-        // A repeating reminder is not something this step can make, and
-        // "every Monday" read as one Monday would be a reminder that
-        // looks set and fires once. Said to the model as what to tell
-        // the person, with the one thing that can be done instead.
-        if (/\b(?:every|each|daily|weekly|monthly|yearly|weekdays?|hourly)\b/i.test(`${whenSaid} ${what}`)) {
-          return (
-            `Cannot propose "${stepSummary}": a repeating reminder cannot be made from here, only a single one. ` +
-            `Tell the user that in one sentence, and offer to set it once for the next time. Do not call another tool.`
-          );
-        }
-        if (unread) {
-          return (
-            `Cannot propose "${stepSummary}": the reminder's time could not be read${whenSaid ? ` ("${whenSaid}")` : ""}. ` +
-            `Write "when" like "today 5pm", "tomorrow 9am" or "friday 10:00", or leave it out for no date.`
-          );
-        }
-        const title = (whenSaid ? what : read.rest).trim().replace(/[\s,;:.!]+$/, "").slice(0, 160);
-        const ask = {
-          title: title.charAt(0).toUpperCase() + title.slice(1),
-          when: read.when,
-          list: typeof s.list === "string" && s.list.trim() ? s.list.trim() : null,
-        };
-        steps.push({ summary: reminderSummary(ask), script: reminderScript(ask), kind: "applescript" });
+      // A change an app pack can make (packs.ts): the step carries the
+      // action's few values and the script is compiled from them, with
+      // no window to click through. A reminder was the first: its time
+      // is read by the harness's grammar wherever the model put it, and
+      // a time that cannot be read is refused, never guessed.
+      const change = packChanges().find(({ action }) => {
+        const said = s?.[action.args[0]!.key];
+        return typeof said === "string" && said.trim();
+      });
+      if (change) {
+        const read = readStep(change.action, s, stepSummary, new Date());
+        if (!read.ok) return read.reason;
+        steps.push(compilePackAction(change.action, read.values));
         continue;
+      }
+      // The same step for an app the person turned off: said, so the
+      // model does not write the clicks out instead.
+      const off = stepForPackTurnedOff(s);
+      if (off) {
+        return (
+          `Cannot propose "${stepSummary}": ${off.name} is turned off on this computer. ` +
+          `Tell the user that in one sentence. Do not call another tool.`
+        );
       }
 
       const action = STEP_ACTIONS.find(([key]) => typeof s?.[key] === "string" && s[key]);
@@ -1427,8 +1469,8 @@ const proposeTool: BuiltinTool = {
         `{"summary": "Open Notes", "open": "Notes"}\n` +
         `{"summary": "new note", "menu": "File > New Note", "app": "Notes"}\n` +
         `{"summary": "type the items", "type_text": "milk, eggs"}\n` +
-        `{"summary": "remind to call Tom", "reminder": "Call Tom", "when": "today 5pm"}\n` +
-        `Actions: ${STEP_ACTIONS.map(([k]) => k).join(", ")}, reminder. Or a script: shell, python, script.`
+        packKinds.lines.map((line) => `${line}\n`).join("") +
+        `Actions: ${[...STEP_ACTIONS.map(([k]) => k), ...packKinds.keys].join(", ")}. Or a script: shell, python, script.`
       );
     }
 

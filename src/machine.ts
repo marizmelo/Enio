@@ -6,6 +6,7 @@ import { appsStatus, type AppsStatus } from "./apps.js";
 import { autoRunEnabled } from "./automation.js";
 import { config } from "./config.js";
 import { smtpConfigured } from "./outbox.js";
+import { packStatus, type PackStatus } from "./packs.js";
 import { detectPlatform, platformLabel, type PlatformId } from "./platform.js";
 import { desktopEnabled } from "./tools/desktop.js";
 import type { Registry } from "./tools/index.js";
@@ -26,9 +27,15 @@ import { mailConfigured } from "./tools/mail.js";
  * Three rules it is built on.
  *
  *   Looked up, never asked of the model. Every row comes from a closed
- *   table (JOBS below) and a fact the harness holds: a bundle on disk, a
- *   tool in the live registry, a grant on a connected account, a switch.
- *   The model is not shown this and cannot change it.
+ *   table (JOBS below) or an app pack (packs.ts), and a fact the harness
+ *   holds: a bundle on disk, a tool in the live registry, a grant on a
+ *   connected account, a switch. The model is not shown this and cannot
+ *   change it.
+ *
+ *   An app that has a pack is not typed in here. Its row is read from the
+ *   pack: how the app is found, what each of its actions lets Enio do, and
+ *   whether each was seen to work. Reminders is the first; the rest of
+ *   APPS is what has not been moved yet.
  *
  *   What Enio can do is what was seen to work. Each `can` line is a tool
  *   that exists right now, worded for what it was measured to do
@@ -64,6 +71,9 @@ export interface HomeStatus {
   can: string[];
   /** What stands between Enio and more, when something does. */
   needs: string | null;
+  /** The app pack this row is read from, and whether it is turned on. */
+  pack?: string;
+  on?: boolean;
 }
 
 export interface JobStatus {
@@ -94,7 +104,6 @@ interface AppDef {
 const APPS: Record<string, AppDef> = {
   notes: { id: "notes-app", name: "Notes", on: { macos: ["Notes.app"] } },
   calendar: { id: "calendar-app", name: "Calendar", on: { macos: ["Calendar.app"], linux: ["gnome-calendar", "korganizer"] } },
-  reminders: { id: "reminders-app", name: "Reminders", on: { macos: ["Reminders.app"] } },
   mail: { id: "mail-app", name: "Mail", on: { macos: ["Mail.app"], linux: ["thunderbird", "evolution", "geary"] } },
   contacts: { id: "contacts-app", name: "Contacts", on: { macos: ["Contacts.app"], linux: ["gnome-contacts"] } },
   shortcuts: { id: "shortcuts-app", name: "Shortcuts", on: { macos: ["Shortcuts.app"] } },
@@ -132,6 +141,8 @@ export interface MachineFacts {
   /** The account mail is read from when none is named, as it is described. */
   mailFrom: string | null;
   editor: AppsStatus;
+  /** The app packs that loaded, on or off. */
+  packs: PackStatus[];
 }
 
 /** What the probe reads; injectable so no test depends on this machine. */
@@ -186,10 +197,14 @@ function appFound(def: AppDef, platform: PlatformId, probe: MachineProbe): boole
   return false;
 }
 
+/** A pack's app, as the table's rows are: the same id the page keys on. */
+const packApp = (p: PackStatus): AppDef => ({ id: `${p.id}-app`, name: p.name, on: p.app });
+
 export function gatherFacts(registry: Registry, probe: MachineProbe = defaultMachineProbe()): MachineFacts {
   const platform = detectPlatform();
   const apps = new Set<string>();
-  for (const def of [...Object.values(APPS), ...BROWSERS]) if (appFound(def, platform, probe)) apps.add(def.id);
+  const packs = packStatus().packs;
+  for (const def of [...Object.values(APPS), ...BROWSERS, ...packs.map(packApp)]) if (appFound(def, platform, probe)) apps.add(def.id);
   return {
     platform,
     version: systemVersion(platform, probe),
@@ -205,6 +220,7 @@ export function gatherFacts(registry: Registry, probe: MachineProbe = defaultMac
     accounts: listAccounts().map((a) => ({ email: a.email, owner: a.owner, label: a.label, grants: a.grants })),
     mailFrom: scriptMailAccount("read")?.described ?? null,
     editor: appsStatus(),
+    packs,
   };
 }
 
@@ -244,6 +260,33 @@ function appHome(def: AppDef, f: MachineFacts, can: string[], needs: string | nu
       needs: found ? (can.length === 0 ? (needs ?? NOT_YET) : needs) : null,
     },
   ];
+}
+
+/**
+ * The rows for the apps that have a pack and serve this job.
+ *
+ * What Enio can do is each action's own `can`, kept only when the tool it
+ * goes through is there: a reading needs the recipes, a change needs
+ * plans. A change is always said to be a plan the person approves,
+ * because it always is, and the pack does not get to say otherwise. An
+ * action nobody has seen work says so. A pack turned off is still a row:
+ * the app is here, and the page is where the person learns why Enio does
+ * nothing with it.
+ */
+function packHomes(f: MachineFacts, job: JobId, reads: boolean, plans: boolean, planNeeds: string | null): HomeStatus[] {
+  return f.packs
+    .filter((p) => p.job === job)
+    .flatMap((p) => {
+      const unchecked = (a: PackStatus["actions"][number]) => (a.checked ? "" : " (not yet checked to work)");
+      const can = !p.on
+        ? []
+        : p.actions.flatMap((a) =>
+            a.does === "reads" ? (reads ? [`${a.can}${unchecked(a)}`] : []) : plans ? [`${a.can}, as a plan you approve${unchecked(a)}`] : [],
+          );
+      const changes = p.actions.some((a) => a.does === "changes");
+      const needs = !p.on ? "Turned off: Enio does not read or change it." : changes ? planNeeds : null;
+      return appHome(packApp(p), f, can, needs).map((h) => ({ ...h, pack: p.id, on: p.on }));
+    });
 }
 
 /** One row per connected account that holds `grant`, or one row that says
@@ -334,12 +377,7 @@ export function machineProfile(f: MachineFacts): MachineProfile {
     id: "todos",
     title: "Reminders and todos",
     homes: [
-      ...appHome(
-        APPS.reminders!,
-        f,
-        [...(reads ? ["read open reminders, sorted by the day each is due"] : []), ...(plans ? ["set a reminder, as a plan you approve"] : [])],
-        mac ? planNeeds : null,
-      ),
+      ...packHomes(f, "todos", reads, plans, mac ? planNeeds : null),
       // Todos are read with any account and added with the calendar grant
       // (tools/google.ts): there is no grant of their own.
       ...accountHomes(f, null, "access", (a) => ({

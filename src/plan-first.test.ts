@@ -52,7 +52,9 @@ const plans = await import("./plans.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
 const { runTurn, openAsked, promisesActionWithoutActing, asksToAct } = await import("./agent.js");
-const { buildDesktopTools, setPlanSession, planReply, REMINDERS_NOTE } = await import("./tools/desktop.js");
+const { buildDesktopTools, setPlanSession, planReply } = await import("./tools/desktop.js");
+// What the reminders reading says above its rows is the Reminders pack's.
+const REMINDERS_NOTE = (await import("./packs.js")).loadPacks().packs.find((p) => p.id === "reminders")!.actions.find((a) => a.name === "open_reminders")!.note!;
 const { SPECIALISTS } = await import("./specialists.js");
 after(() => {
   closeDb();
