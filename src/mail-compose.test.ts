@@ -847,6 +847,58 @@ describe("a message is written by a call, and sent by a person", () => {
     assert.match((await parent("send it", [])).reply, /^It is ready and waiting for you, to ana@example\.net\./);
   });
 
+  test("a message does not go out signed with an unfilled name", async () => {
+    const { withoutNameSlot } = await import("./tools/email.js");
+    // As the model wrote it, each time a step was run.
+    assert.equal(withoutNameSlot("Hi Ana,\n\nThe draft is ready for your review.\n\nBest regards,\n[Your Name]"), "Hi Ana,\n\nThe draft is ready for your review.\n\nBest regards,");
+    assert.equal(withoutNameSlot("The draft is ready.\n\n[Name]\n"), "The draft is ready.");
+    assert.equal(withoutNameSlot("Thanks,\n[Your Full Name]\n[your name here]"), "Thanks,");
+    // A bracket that is the writer's own, a name that is one, and a body
+    // that is nothing else are left as they are.
+    for (const kept of ["See [1] for the numbers.\n\nSam", "Fill in [Your Name] on the form and send it back.", "Best,\nSam", "[Your Name]"]) {
+      assert.equal(withoutNameSlot(kept), kept);
+    }
+    // And through the tool: what is stored and shown is what would be sent.
+    const turn = conversation();
+    const out = await turn("send ana@example.net a note saying the draft is ready", [
+      { tool: { name: "send_email", args: { to: "ana@example.net", subject: "Draft", body: "Hi Ana,\n\nThe draft is ready.\n\nBest regards,\n[Your Name]" } } },
+    ]);
+    assert.equal(turn.waiting()[0]!.body, "Hi Ana,\n\nThe draft is ready.\n\nBest regards,");
+    assert.doesNotMatch(out.reply, /Your Name/);
+  });
+
+  test("a step: a message to an address nobody gave is not written", async () => {
+    // "Send Ana a note that the draft is ready", run alone on the model,
+    // was addressed to ana@example.com: an address it made up.
+    const INVENTED = { name: "send_email", args: { to: "ana@example.com", subject: "Draft ready", body: "Hi Ana, the draft is ready. Sam" } };
+    const made = conversation();
+    const guess = await made("Send Ana a note that the draft is ready", [{ tool: INVENTED }, { content: "No address for Ana is known." }], { assembled: true, stepKey: "n1" });
+    assert.equal(made.waiting().length, 0);
+    assert.deepEqual(guess.ran, [], "refused before the tool is reached");
+    assert.equal(guess.reply, "No address for Ana is known.");
+    // What the model is told: which address, and where a real one is found.
+    assert.match(
+      JSON.stringify(guess.asked.at(-1)),
+      /Not written: ana@example\.com is not an address the step gives, and nothing read this turn has it\. Do not guess an address\. Search the mailbox for the person with search_email/,
+    );
+
+    // An address the step gives, in its own words or in the step before's
+    // result, is one somebody gave. So is the account's own, for "myself".
+    const given = conversation();
+    await given("Send the summary to ana@example.net", [{ tool: SEND }], { assembled: true, stepKey: "n1" });
+    await given("Send her the summary.\n\nResults from the previous steps:\n\nAna Costa <ana@example.net> asked for it.", [{ tool: SEND }], { assembled: true, stepKey: "n2" });
+    assert.equal(given.waiting().length, 2);
+    const own = outbox.listDrafts({ status: "pending" })[0]!.from;
+    const self = conversation();
+    await self("Send an email to myself with a reminder about the deadline", [{ tool: { name: "send_email", args: { to: own, subject: "Deadline", body: "The deadline is tomorrow." } } }], { assembled: true, stepKey: "n1" });
+    assert.deepEqual(self.waiting().map((d) => d.to), [[own]]);
+
+    // A conversation is not held to it: there the card is read before it is sent.
+    const chat = conversation();
+    const typed = await chat("send Ana a note that the draft is ready", [{ tool: INVENTED }]);
+    assert.deepEqual(typed.ran, ["send_email"]);
+  });
+
   test("a turn: with the transcript the desktop sends, a message waiting is still the one being revised", async () => {
     // Roles and text only: no tool call, no tool result. The message
     // waiting is read from the outbox, not from the transcript.

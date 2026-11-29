@@ -63,6 +63,43 @@ export interface AbilitySetup {
   docs: string;
 }
 
+/**
+ * What a step of an ability has to call to have done its work.
+ *
+ * The executor called a step finished when its turn returned, and a turn
+ * returns whatever the agent did. Every step run alone on the model
+ * (DECISIONS.md, November 2026): asked to add an event, the calendar step
+ * read the calendar and ended on "would you like to confirm?"; the mail
+ * step wrote a send out as a sentence; the Code step said it had no access
+ * to a project it never opened. Each was a green step. The reply has too
+ * many shapes to judge, so the step is judged on the other side, as the
+ * operator is in a conversation: these are the tools that are this step's
+ * work, and a step that reached none of them did not do it.
+ *
+ * `when` is a closed name the executor reads off the step's own words
+ * (stepWork in pipelines.ts): a calendar step that asks what is on this
+ * week is done by a reading, one that says "add lunch with Ana" is not.
+ */
+export interface StepWork {
+  when: "always" | "asked" | "message" | "addition" | "change" | "opening" | "not-opening";
+  tools: string[];
+  /** What is true when none of them ran, as the failure says it. */
+  undone: string;
+}
+
+/**
+ * Tools a step of an ability is not given.
+ *
+ * "Run my project's tests and explain any failure" rewrote package.json and
+ * then edited the test until it passed. Nothing in the step asked for a
+ * change, and a line in the prompt does not hold at this size, so a step
+ * that asks only to be told something is not handed the tools that write.
+ */
+export interface StepWithholds {
+  when: "always" | "no-change-asked" | "no-open-asked";
+  tools: string[];
+}
+
 export interface Ability {
   /** Closed-list id; what the pipeline composer's enum is built from. */
   id: string;
@@ -93,6 +130,12 @@ export interface Ability {
    *  canvas and composer (e.g. a bare instruction step). */
   launcherHidden?: boolean;
   setup?: AbilitySetup;
+  /** As an automation step: what it must call to count as done. Absent for
+   *  a step whose reply is its work (a bare prompt, a hand-off the harness
+   *  writes from the reply). */
+  work?: StepWork[];
+  /** As an automation step: tools it is not given. */
+  withholds?: StepWithholds;
 }
 
 export const ABILITIES: Ability[] = [
@@ -145,6 +188,7 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["text", "url"],
     requiredTools: ["web_search"],
+    work: [{ when: "always", tools: ["web_search", "web_fetch", "web_fetch_rendered", "browse"], undone: "nothing was looked up" }],
     setup: {
       summary: "Web search needs a search backend.",
       steps: ["Check docs/browsing.md for the search configuration."],
@@ -173,6 +217,19 @@ export const ABILITIES: Ability[] = [
     inputs: ["text", "file"],
     outputs: ["file", "text"],
     requiredTools: ["run_command"],
+    // "asked", not "always": a Code step may be handed the step before it
+    // and asked what it means, which needs no file.
+    work: [
+      {
+        when: "asked",
+        tools: ["read_file", "search_code", "run_command", "write_file", "edit_file"],
+        undone: "nothing in the project was read, written or run",
+      },
+      // "Fix the failing test in my project" searched for the words
+      // "failing test", found none, and asked which test was meant.
+      { when: "change", tools: ["write_file", "edit_file"], undone: "nothing in the project was changed" },
+    ],
+    withholds: { when: "no-change-asked", tools: ["write_file", "edit_file"] },
   },
   {
     // The id stays "control-mac" -- saved pipelines and composer examples
@@ -185,14 +242,31 @@ export const ABILITIES: Ability[] = [
     icon: "app-window",
     specialist: "operator",
     promptTemplate: "@operator ___",
+    // Each of these is something this agent was seen to do. The two they
+    // replace were not: "Add lunch with Ana to my calendar" was a guess at
+    // the Calendar window ("click Create Event") that failed when run, and
+    // "this week" is a reading the recipe does not have -- it reads today.
     suggestions: [
       "Create a note with my grocery list",
-      "Add lunch with Ana to my calendar, Friday noon",
-      "What is on my calendar this week?",
+      "Set a reminder to call Tom at 5pm",
+      "What is on my calendar today?",
     ],
     inputs: ["text"],
     outputs: ["plan", "text"],
     requiredTools: ["propose_plan"],
+    // Opening an app is this step's work only when the step asks for one
+    // to be opened. "Create a note with my grocery list" opened Notes and
+    // ended on "I did not manage to write the steps": a green step, and an
+    // app on screen nobody asked for. So it is not handed open_app either.
+    work: [
+      { when: "opening", tools: ["open_app"], undone: "no app was opened" },
+      {
+        when: "not-opening",
+        tools: ["mac_recipe", "propose_plan", "take_screenshot"],
+        undone: "nothing on this computer was read, and no saved script was run",
+      },
+    ],
+    withholds: { when: "no-open-asked", tools: ["open_app"] },
     requiredFlag: "desktopEnabled",
     setup: {
       summary: "Desktop control is off until you opt in.",
@@ -226,6 +300,9 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["text", "file"],
     requiredTools: ["search_code"],
+    work: [{ when: "always", tools: ["search_code", "read_file", "run_command"], undone: "the project's files were not searched" }],
+    // A search is a reading whatever its words are.
+    withholds: { when: "always", tools: ["write_file", "edit_file"] },
   },
   {
     // Whole-computer by NAME, where file-search is workspace by content —
@@ -249,6 +326,7 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["text"],
     requiredTools: ["find_file"],
+    work: [{ when: "always", tools: ["find_file"], undone: "no file was looked for" }],
   },
   {
     id: "library",
@@ -270,6 +348,7 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["text"],
     requiredTools: ["library_search"],
+    work: [{ when: "always", tools: ["library_search"], undone: "the library was not searched" }],
   },
   {
     id: "create-document",
@@ -287,6 +366,7 @@ export const ABILITIES: Ability[] = [
     inputs: ["text", "document"],
     outputs: ["document", "file"],
     requiredTools: ["write_file"],
+    work: [{ when: "always", tools: ["write_file", "edit_file"], undone: "no document was saved" }],
   },
   {
     // The id and skill keep the old name -- saved pipelines store ids, and
@@ -337,6 +417,16 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["text"],
     requiredTools: ["search_email"],
+    // The narrower one first: the first that is not done is what the step
+    // is told on its second run, and what its failure says.
+    work: [
+      { when: "message", tools: ["send_email"], undone: "no message was written" },
+      {
+        when: "always",
+        tools: ["search_email", "read_email", "send_email", "search_drive", "read_drive"],
+        undone: "the mailbox was not read",
+      },
+    ],
     setup: {
       summary: "Email works through any one of three routes.",
       steps: [
@@ -363,6 +453,14 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["text"],
     requiredTools: ["read_calendar"],
+    work: [
+      { when: "addition", tools: ["add_event", "add_todo"], undone: "nothing was added" },
+      {
+        when: "always",
+        tools: ["read_calendar", "list_todos", "find_contact", "add_event", "add_todo"],
+        undone: "the calendar and the todos were not read",
+      },
+    ],
     setup: {
       summary: "Calendar and todos come through a connected Google account.",
       steps: [
@@ -392,6 +490,7 @@ export const ABILITIES: Ability[] = [
     inputs: ["text", "document"],
     outputs: ["email_draft"],
     requiredTools: ["send_email"],
+    work: [{ when: "always", tools: ["send_email"], undone: "no message was written" }],
     setup: {
       summary: "Sending mail needs SMTP configured.",
       steps: [
@@ -417,6 +516,7 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["image", "file"],
     requiredTools: ["take_screenshot"],
+    work: [{ when: "always", tools: ["take_screenshot"], undone: "no screenshot was taken" }],
     requiredFlag: "desktopEnabled",
     setup: {
       summary: "Screenshots ride the desktop-control opt-in.",
@@ -443,6 +543,7 @@ export const ABILITIES: Ability[] = [
     inputs: ["text"],
     outputs: ["text"],
     requiredTools: ["remember"],
+    work: [{ when: "always", tools: ["remember", "set_preference"], undone: "nothing was saved" }],
   },
   {
     id: "automate-house",

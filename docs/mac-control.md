@@ -85,7 +85,7 @@ selected by name rather than written on the spot:
 | `unread_emails` | The unread messages in the Mail app's inbox, newest first | Automation |
 | `unread_count` | How many unread messages are in the Mail app's inbox | Automation |
 | `latest_email_body` | Full text of the most recent message in the Mail app | Automation |
-| `todays_events` | Calendar events starting today | Automation |
+| `todays_events` | Events starting today in the first calendar of the Calendar app. Today only: asked about the week, Enio gives today's and says the other days are not read | Automation |
 | `open_reminders` | Reminders not yet completed, with the day each is due | Automation |
 | `recent_notes` | Titles of recent notes | Automation |
 | `desktop_files` | Files on the Desktop | Automation |

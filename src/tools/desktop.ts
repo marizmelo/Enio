@@ -362,6 +362,9 @@ interface Recipe {
   /** What the script returned, made into what the model is given. For a
    *  reading the model would otherwise have to do arithmetic on. */
   shape?: (raw: string, now: Date) => string;
+  /** The shape is applied to an empty reading too: for a reading whose
+   *  result says what it did not read, which is true with nothing in it. */
+  shapeEmpty?: true;
   /** Needs an app; the *resolved* name is interpolated, never the raw input. */
   needsApp?: true;
   /** Reads the accessibility tree, so it is withheld until macOS allows that. */
@@ -372,6 +375,29 @@ interface Recipe {
 }
 
 /** What the reminders reading is, for the model that answers from it. */
+/**
+ * Today's events as the model reads them: under a heading that says the
+ * day, and followed by what was not read.
+ *
+ * Asked "what is on my calendar this week?", the answer was today's two
+ * events and "to see the full week, let me know — I can fetch that next".
+ * It cannot: this is the only reading of the calendar there is. Told so
+ * in a note above the result, it then said "no events are scheduled for
+ * this week beyond today's", which is the reading taken for the week. So
+ * the other days are in the result itself, as a row that says they are
+ * unknown: the same move as "none" written out under a reminders heading.
+ * "NOT READ" alone came back as "no events are listed for the rest of the
+ * week", so the row also says which sentence not to write.
+ */
+export function calendarToday(raw: string, now: Date): string {
+  const day = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(now);
+  return (
+    `Today, ${day}:\n${raw.trim() || "no events"}\n\n` +
+    "Tomorrow and the rest of the week: UNKNOWN. They were not read: this reads today only. " +
+    "Never say those days have no events or that none are listed. Asked about another day or the week, give today's and say the other days cannot be read here."
+  );
+}
+
 export const REMINDERS_NOTE =
   "Every reminder in the Reminders app that is not completed, under the day it is due. " +
   "Asked about one day or one week, answer with what is under that heading only and leave the rest out: a heading that says none means there are none for it. " +
@@ -483,6 +509,8 @@ const RECIPES: Record<string, Recipe> = {
   },
   todays_events: {
     summary: "Events starting today in the Calendar app",
+    shape: calendarToday,
+    shapeEmpty: true,
     reads: "Calendar",
     script: () =>
       `tell application "Calendar"\n` +
@@ -922,7 +950,7 @@ const recipeTool: BuiltinTool = {
       const read = (stdout || stderr).trim();
       // A reading that cannot be shaped is still a reading.
       let shaped = read;
-      if (recipe.shape && read) {
+      if (recipe.shape && (read || recipe.shapeEmpty)) {
         try {
           shaped = recipe.shape(read, new Date()) || read;
         } catch {

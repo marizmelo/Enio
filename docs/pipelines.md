@@ -60,9 +60,31 @@ A step's prompt is **guidance, not a script**: inside a step the agent keeps
 its normal tools and judgement, exactly as in chat. Which also means every
 safety gate applies unchanged — a step that writes an email does not send it:
 it waits for you, under the run's outcome when you ran it from a conversation
-and in the [outbox](accounts.md) (`enio outbox`) otherwise. Mac automations
-still arrive as plans you approve, and an automation can never reach a tool
-chat could not.
+and in the [outbox](accounts.md) (`enio outbox`) otherwise. An automation can
+never reach a tool chat could not.
+
+A *Control my computer* step can read (today's calendar, your reminders, what
+is on screen) and can run a script you saved and marked safe. A plan it writes
+on the spot needs your approval, and a run has nowhere to ask for it: that
+step **fails and says so**, and the plan is discarded. To have an automation
+do something on this computer, ask for it in a conversation, run the plan
+there, and save it as a script.
+
+**A step is finished when it did its work, not when it stopped talking.** A
+calendar step asked to add something has to add it; a mail step asked for a
+message has to write one; a search step has to search. A step that ends on a
+question, an offer or a description of what it would do is run once more, told
+that nobody is there to answer. If it still has not done it, the step fails
+and quotes what it said. Inside a run a step is told not to ask first: the
+step is your go-ahead, so say in it what you want added or written. Three more
+things hold in a step:
+
+- A Code step that only asks to be told something ("run the tests and explain
+  any failure") cannot change files. One that asks for a change can.
+- A message is written only to an address the step gives, one a step before it
+  found, or one read from the mailbox. An address nobody gave is not guessed.
+- An event or a todo for "Friday" or "tomorrow" is checked against the
+  calendar before it is added, and refused if the date is another day.
 
 Connections are typed: a step that produces a document can feed one that
 accepts documents, and a connection that makes no sense is refused when you
