@@ -41,7 +41,10 @@ script("open", `echo "$@" >> "${openedLog}"\necho "$2" >> "${runningFlag}"`);
 script("pgrep", `name=$(printf '%s' "$3" | sed -E 's#^/(.*)\\\\\\.app/Contents/MacOS/$#\\1#')\ngrep -qx "$name" "${runningFlag}" 2>/dev/null && exit 0\nexit 1`);
 // The system's default browser is Safari here (asked of NSWorkspace);
 // every other script answers with nothing, so nothing is "running".
-script("osascript", `case "$*" in *NSWorkspace*) echo "/Applications/Safari.app";; *) echo "";; esac`);
+// The reminders reading answers with whatever rows a test has written
+// down, and with nothing when none has.
+const remindersRows = join(scratch, "reminders-rows");
+script("osascript", `case "$*" in *NSWorkspace*) echo "/Applications/Safari.app";; *"due date of (reminders"*) cat "${remindersRows}" 2>/dev/null || true;; *) echo "";; esac`);
 process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
 
 const notMac = process.platform !== "darwin";
@@ -866,7 +869,7 @@ describe("a reminder is proposed from the request itself, as one step that tells
 });
 
 describe("the reminders reading says what it is", { skip: notMac }, () => {
-  test("the model is told there are no dates in it, with reminders and with none", async () => {
+  test("the model is told how to read it, with reminders and with none", async () => {
     // Asked "do I have any reminders today?", the answer was "you have
     // three reminders today": every open reminder, each called today's.
     machine(true);
@@ -874,8 +877,29 @@ describe("the reminders reading says what it is", { skip: notMac }, () => {
     const out = await recipe.run({ recipe: "open_reminders" } as never);
     const text = typeof out === "string" ? out : out.text;
     assert.ok(text.startsWith(REMINDERS_NOTE), text);
-    assert.match(REMINDERS_NOTE, /When each one is due is not read: do not say which are for today/);
+    assert.match(REMINDERS_NOTE, /under the day it is due\. Asked about one day or one week, answer with what is under that heading only and leave the rest out/);
+    assert.match(REMINDERS_NOTE, /A reminder under "No date" has no due date: do not give it one\./);
     // The stand-in answers with nothing: an empty reading still carries it.
     assert.ok(text.endsWith("(nothing there)"), text);
+  });
+
+  test("what the script returns reaches the model sorted by day, not as rows", async () => {
+    machine(true);
+    writeFileSync(remindersRows, "2000-01-01 00:00\tOld one\n-\tRead the book\n");
+    try {
+      const out = await registry.byName.get("mac_recipe")!.run({ recipe: "open_reminders" } as never);
+      const text = typeof out === "string" ? out : out.text;
+      assert.ok(text.startsWith(`${REMINDERS_NOTE}\n\nToday is `), text);
+      assert.match(text, /\nToday, [A-Z][a-z]+ \d+ [A-Z][a-z]+: none\. Nothing is due today\.\n/);
+      assert.match(text, /Overdue, from before today: 1\n- Old one, was due Saturday 1 January 2000\n/);
+      assert.match(text, /No date: 1\n- Read the book$/);
+      assert.doesNotMatch(text, /\t|2000-01-01/);
+      // Rows that cannot be read are handed over as they came.
+      writeFileSync(remindersRows, "something else entirely\n");
+      const raw = await registry.byName.get("mac_recipe")!.run({ recipe: "open_reminders" } as never);
+      assert.equal(typeof raw === "string" ? raw : raw.text, `${REMINDERS_NOTE}\n\nsomething else entirely`);
+    } finally {
+      rmSync(remindersRows, { force: true });
+    }
   });
 });

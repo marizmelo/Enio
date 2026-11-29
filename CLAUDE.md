@@ -676,8 +676,20 @@ MCP server. People reach for MCP when they needed a skill.
   the planner's description was measured too and left out: the totals
   did not move and one contact lookup changed agent. The reading then
   called every open reminder "today's" when asked about today, because
-  it is names only and the model was not told: a recipe that leaves out
+  it was names only and the model was not told: a recipe that leaves out
   something a question may be about says so above its result (`note`).
+  The dates are read now, and they do not reach the model as dates:
+  which reminders are today's or next week's is arithmetic, so the
+  harness sorts them under headings by day (`remindersByDay`). Three
+  things in that text were each a wrong answer before they were there:
+  "none" written out for today, tomorrow and overdue (a missing heading
+  got the next reminder down the page), the day said in each row (under
+  "Today: none", tomorrow's was given as today's), and a week added up
+  in a line of its own above its days. Do not hand the model a list of
+  dates to compare, and do not ask AppleScript for a date as text: the
+  rows are written from numbers, for the reason the setting script is.
+  Replay day and week questions and read the replies before changing
+  the headings; a week question needed its own routing example as well.
 - Page text for the model is never `textContent`. That is a subtree's text
   nodes end to end, so a minified `<li>ANC</li><li>30-hour battery</li>`
   read "ANC30-hour battery" and two stacked spans read "Lucid AirGrand

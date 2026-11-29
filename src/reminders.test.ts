@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
  * the grammar is not sure of has to come back as "not read" rather than
  * as a guess.
  */
-const { reminderRequest, readWhen, reminderScript, reminderSummary, sayWhen } = await import("./reminders.js");
+const { reminderRequest, readWhen, reminderScript, reminderSummary, sayWhen, remindersByDay, REMINDER_ROWS_HANDLERS, OPEN_REMINDERS_SCRIPT } =
+  await import("./reminders.js");
+const { execFileSync } = await import("node:child_process");
 
 // Saturday 28 November 2026, 14:30, in this machine's own time.
 const NOW = new Date(2026, 10, 28, 14, 30);
@@ -154,5 +156,222 @@ describe("the script that makes it", () => {
   test("the card's line says what, when and where", () => {
     assert.equal(reminderSummary(reminderRequest("remind me to call the bank on Friday at 10", NOW)!), "Remind: Call the bank, Fri 4 Dec at 10:00");
     assert.equal(reminderSummary(reminderRequest("add pay rent to my Bills list in Reminders", NOW)!), "Remind: Pay rent, in the Bills list");
+  });
+});
+
+/**
+ * The reminders read back. What breaks quietly is a reminder said to be
+ * for a day it is not for: the reply reads well and is wrong. The days are
+ * worked out by the harness, so they are pinned here against a fixed
+ * clock, and the rows the script makes are run on made-up dates.
+ */
+describe("open reminders, under the day each is due", () => {
+  const rows = (...r: string[]) => r.join("\n");
+
+  test("each reminder is under its day, today's by the hour, and a day with none says none", () => {
+    const text = remindersByDay(
+      rows(
+        "2026-11-28 17:00\tCall Tom",
+        "2026-11-28 00:00\tPay rent",
+        "2026-11-28 09:00\tWater the plants",
+        "-\tRead the book",
+        "2026-11-30 14:00\tDentist",
+        "2026-12-08 00:00\tBook flights",
+        "2027-01-15 10:00\tRenew passport",
+        "2026-11-26 00:00\tSend invoice",
+        "2026-11-20 08:30\tCall the bank",
+        "2025-12-30 00:00\tOld thing",
+      ),
+      NOW,
+    );
+    assert.equal(
+      text,
+      [
+        "Today is Saturday 28 November 2026.",
+        "",
+        // The week is added up before its days: asked about the week with
+        // only the days to go by, the model listed everything it had.
+        "This week, today to Sunday 29 November: 3 in all",
+        "Today, Saturday 28 November: 3",
+        // Midnight is a day with no time said: no hour is given for it.
+        "- Pay rent, today",
+        // 09:00 has gone by 14:30 and it is still today's.
+        "- Water the plants, today at 09:00",
+        "- Call Tom, today at 17:00",
+        "Tomorrow, Sunday 29 November: none. Nothing is due tomorrow.",
+        "",
+        "Next week, Monday 30 November to Sunday 6 December: 1",
+        "- Dentist, Monday 30 November at 14:00",
+        "",
+        "After next week: 2",
+        "- Book flights, Tuesday 8 December",
+        "- Renew passport, Friday 15 January 2027 at 10:00",
+        "",
+        "Overdue, from before today: 3",
+        "- Send invoice, was due Thursday 26 November",
+        "- Call the bank, was due Friday 20 November at 08:30",
+        "- Old thing, was due Tuesday 30 December 2025",
+        "",
+        "No date: 1",
+        "- Read the book",
+      ].join("\n"),
+    );
+  });
+
+  test("midweek the rest of the week is part of this week, up to Sunday and no further", () => {
+    const text = remindersByDay(
+      rows("2026-11-27 09:00\tFri thing", "2026-11-29 00:00\tSun thing", "2026-11-30 00:00\tMon thing"),
+      new Date(2026, 10, 25, 10, 0),
+    );
+    assert.equal(
+      text,
+      [
+        "Today is Wednesday 25 November 2026.",
+        "",
+        "This week, today to Sunday 29 November: 2 in all",
+        "Today, Wednesday 25 November: none. Nothing is due today.",
+        "Tomorrow, Thursday 26 November: none. Nothing is due tomorrow.",
+        "Later this week, up to Sunday 29 November: 2",
+        "- Fri thing, Friday 27 November at 09:00",
+        "- Sun thing, Sunday 29 November",
+        "",
+        "Next week, Monday 30 November to Sunday 6 December: 1",
+        "- Mon thing, Monday 30 November",
+        "",
+        // Asked what was overdue with no such heading, the model named tomorrow's.
+        "Overdue, from before today: none. Nothing is overdue.",
+      ].join("\n"),
+    );
+  });
+
+  test("on a Sunday the week ends today, and tomorrow is counted in next week", () => {
+    const text = remindersByDay(
+      rows("2026-11-30 09:00\tStandup", "2026-12-06 00:00\tLaundry", "2026-12-07 00:00\tReport"),
+      new Date(2026, 10, 29, 10, 0),
+    );
+    assert.equal(
+      text,
+      [
+        "Today is Sunday 29 November 2026.",
+        "",
+        "This week, which ends today: none. Nothing is due from today to the end of this week.",
+        "Today, Sunday 29 November: none. Nothing is due today.",
+        "",
+        "Next week, Monday 30 November to Sunday 6 December: 2 in all",
+        "Tomorrow, Monday 30 November: 1",
+        // The row says its own day: under a heading alone it was given as today's.
+        "- Standup, tomorrow at 09:00",
+        "Later next week, up to Sunday 6 December: 1",
+        "- Laundry, Sunday 6 December",
+        "",
+        "After next week: 1",
+        "- Report, Monday 7 December",
+        "",
+        "Overdue, from before today: none. Nothing is overdue.",
+      ].join("\n"),
+    );
+  });
+
+  test("a week with nothing in it says so, and still answers for today and tomorrow", () => {
+    const text = remindersByDay(rows("2026-11-30 00:00\tNext", "-\tNone"), new Date(2026, 10, 25, 10, 0));
+    assert.match(
+      text,
+      /\n\nThis week, today to Sunday 29 November: none\. Nothing is due from today to the end of this week\.\nToday, Wednesday 25 November: none\. Nothing is due today\.\nTomorrow, Thursday 26 November: none\. Nothing is due tomorrow\.\n\nNext week/,
+    );
+  });
+
+  test("a reminder is listed once, whatever the day", () => {
+    // Every day for three weeks either side: none is dropped and none is
+    // under two headings, on each day of the week as today.
+    for (let start = 0; start < 7; start++) {
+      const now = new Date(2026, 10, 23 + start, 12, 0);
+      const lines: string[] = [];
+      for (let off = -21; off <= 21; off++) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + off);
+        lines.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} 00:00\tr${off}`);
+      }
+      const text = remindersByDay(lines.join("\n"), now);
+      // A week's own line ("N in all") adds up the days under it, so it
+      // is the days and the other sections that are counted.
+      const counted = [...text.matchAll(/: (\d+)$/gm)].reduce((n, m) => n + Number(m[1]), 0);
+      assert.equal(counted, lines.length, `${now.toDateString()}: ${text}`);
+      // And each week's line is the sum of what is under it.
+      for (const block of text.split("\n\n").filter((b) => / in all\n/.test(b))) {
+        const total = Number(/: (\d+) in all/.exec(block)![1]);
+        const under = [...block.matchAll(/: (\d+)$/gm)].reduce((n, m) => n + Number(m[1]), 0);
+        assert.equal(under, total, block);
+      }
+      assert.equal(text.split("- r0, today\n").length, 2, `today's on ${now.toDateString()}`);
+      assert.equal(text.split("- r1, tomorrow\n").length, 2, `tomorrow's on ${now.toDateString()}`);
+      const written = [...text.matchAll(/^- (r-?\d+),/gm)].map((m) => m[1]);
+      assert.equal(new Set(written).size, written.length, `a row written twice on ${now.toDateString()}`);
+    }
+  });
+
+  test("a long section is cut short and its heading still counts every one", () => {
+    const many = Array.from({ length: 40 }, (_, i) => `-\tThing ${i + 1}`);
+    const text = remindersByDay(rows(...many), NOW);
+    assert.match(text, /No date: 40\n- Thing 1\n/);
+    assert.match(text, /\nToday, Saturday 28 November: none\. Nothing is due today\.\n/);
+    assert.match(text, /- Thing 12\n\(and 28 more, not shown\)$/);
+    assert.doesNotMatch(text, /Thing 13/);
+  });
+
+  test("dates that did not come back are not called no date", () => {
+    const text = remindersByDay(rows("?\tCall Tom", "?\tBuy milk"), NOW);
+    assert.match(text, /^When these are due could not be read this time, so these are names only\. Do not say which day any of them is for/);
+    assert.match(text, /- Call Tom\n- Buy milk$/);
+    assert.doesNotMatch(text, /No date|Today,/);
+  });
+
+  test("a name with a line break stays one reminder, and nothing readable is an empty reading", () => {
+    const text = remindersByDay(rows("2026-11-28 17:00\tCall Tom", "about the roof", "-\tBuy milk"), NOW);
+    assert.match(text, /Today, Saturday 28 November: 1\n- Call Tom about the roof, today at 17:00/);
+    assert.match(text, /No date: 1\n- Buy milk$/);
+    // Not rows at all (a warning on stderr): the caller keeps the raw text.
+    assert.equal(remindersByDay("osascript: something went wrong", NOW), "");
+    assert.equal(remindersByDay("", NOW), "");
+  });
+
+  test("the script asks Reminders for names and dates and writes no date as text", () => {
+    assert.match(OPEN_REMINDERS_SCRIPT, /set theNames to name of \(reminders whose completed is false\)/);
+    assert.match(OPEN_REMINDERS_SCRIPT, /set theDues to due date of \(reminders whose completed is false\)/);
+    assert.match(OPEN_REMINDERS_SCRIPT, /set theAlerts to remind me date of \(reminders whose completed is false\)/);
+    // A date coerced to text is in the machine's own format.
+    assert.doesNotMatch(OPEN_REMINDERS_SCRIPT, /as string|date string|time string/);
+    // Reads only: nothing is made, changed or deleted.
+    assert.doesNotMatch(OPEN_REMINDERS_SCRIPT, /\b(?:make|delete|set (?:name|completed|due date|remind me date|body) of)\b/);
+  });
+
+  // The rows handler on made-up lists. The Reminders app is not asked
+  // anything: only the part that turns dates into rows runs.
+  const made = (y: number, mo: number, d: number, seconds: number, name: string) =>
+    [`set ${name} to (current date)`, `set day of ${name} to 1`, `set year of ${name} to ${y}`, `set month of ${name} to ${mo}`, `set day of ${name} to ${d}`, `set time of ${name} to ${seconds}`].join("\n");
+  const osa = (body: string) => execFileSync("/usr/bin/osascript", ["-e", `${REMINDER_ROWS_HANDLERS}\n${body}`], { encoding: "utf8" }).replace(/\n$/, "");
+
+  test("the rows are written from numbers: a due date, an alert when there is no due date, and neither", { skip: process.platform !== "darwin" }, () => {
+    const out = osa(
+      [
+        made(2026, 11, 28, 17 * 3600, "a"),
+        made(2027, 1, 5, 9 * 3600 + 5 * 60, "b"),
+        made(2026, 3, 31, 0, "c"),
+        `return my rows({"Call Tom", "Read the book", "Renew, passport", "Pay rent"}, {a, missing value, missing value, c}, {missing value, missing value, b, a})`,
+      ].join("\n"),
+    );
+    assert.equal(out, "2026-11-28 17:00\tCall Tom\n-\tRead the book\n2027-01-05 09:05\tRenew, passport\n2026-03-31 00:00\tPay rent");
+    // And what comes out is what the grouping reads.
+    assert.match(remindersByDay(out, NOW), /Today, Saturday 28 November: 1\n- Call Tom, today at 17:00/);
+  });
+
+  test("dates that are not one per name are names only, and no reminders is nothing", { skip: process.platform !== "darwin" }, () => {
+    assert.equal(osa(`return my rows({"Call Tom", "Buy milk"}, {}, {})`), "?\tCall Tom\n?\tBuy milk");
+    assert.equal(osa(`${made(2026, 11, 28, 0, "a")}\nreturn my rows({"Call Tom", "Buy milk"}, {a}, {a, a})`), "?\tCall Tom\n?\tBuy milk");
+    assert.equal(osa(`return my rows({}, {}, {})`), "");
+  });
+
+  test("the whole script compiles", { skip: process.platform !== "darwin" }, () => {
+    // Compiled, never run: running it would read the person's reminders.
+    const out = execFileSync("/usr/bin/osacompile", ["-o", "/dev/null", "-e", OPEN_REMINDERS_SCRIPT], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    assert.equal(out.trim(), "");
   });
 });

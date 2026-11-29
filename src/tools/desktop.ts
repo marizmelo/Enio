@@ -6,7 +6,7 @@ import { detectPlatform } from "../platform.js";
 import { readImage } from "../vision.js";
 import type { BuiltinTool, Widget } from "../types.js";
 import { listSavedRecipes, osascriptFailure, proposePlan, runScript, type PlanKind, type SavedRecipe } from "../plans.js";
-import { readWhen, reminderScript, reminderSummary } from "../reminders.js";
+import { OPEN_REMINDERS_SCRIPT, readWhen, reminderScript, reminderSummary, remindersByDay } from "../reminders.js";
 import { autoRunEnabled, desktopControlStored } from "../automation.js";
 import { placeNewFile } from "../assets.js";
 import { anyBrowser, browsersNamed, chooseBrowser, defaultBrowser, isBrowser } from "../browsers.js";
@@ -359,6 +359,9 @@ interface Recipe {
   /** Said to the model above the result: what this reading is and is not.
    *  For a reading that leaves out something a question may be about. */
   note?: string;
+  /** What the script returned, made into what the model is given. For a
+   *  reading the model would otherwise have to do arithmetic on. */
+  shape?: (raw: string, now: Date) => string;
   /** Needs an app; the *resolved* name is interpolated, never the raw input. */
   needsApp?: true;
   /** Reads the accessibility tree, so it is withheld until macOS allows that. */
@@ -370,8 +373,9 @@ interface Recipe {
 
 /** What the reminders reading is, for the model that answers from it. */
 export const REMINDERS_NOTE =
-  "Every reminder in the Reminders app that is not completed, by name. When each one is due is not read: " +
-  "do not say which are for today, tomorrow or any other day. If the user asked about a day, list them all and say the dates are not read.";
+  "Every reminder in the Reminders app that is not completed, under the day it is due. " +
+  "Asked about one day or one week, answer with what is under that heading only and leave the rest out: a heading that says none means there are none for it. " +
+  'A reminder under "No date" has no due date: do not give it one.';
 
 const RECIPES: Record<string, Recipe> = {
   // Every Mail recipe opens with the same line, counted by Mail: how many
@@ -494,12 +498,14 @@ const RECIPES: Record<string, Recipe> = {
       `end tell`,
   },
   open_reminders: {
-    summary: "Reminders not yet completed",
+    summary: "Reminders not yet completed, with the day each is due",
     // Asked "do I have any reminders today?", the answer was "you have
     // three reminders today": every open reminder, each called today's.
-    // The reading is names only, and the model was not told so.
+    // The reading was names only. Now it has the dates, and which day each
+    // falls on is worked out before the model sees it (remindersByDay).
     note: REMINDERS_NOTE,
-    script: () => `tell application "Reminders" to get name of (reminders whose completed is false)`,
+    script: () => OPEN_REMINDERS_SCRIPT,
+    shape: remindersByDay,
   },
   recent_notes: {
     summary: "Titles of the most recent notes",
@@ -913,7 +919,17 @@ const recipeTool: BuiltinTool = {
         timeout: config.shellTimeoutMs,
         maxBuffer: 4_000_000,
       });
-      const text = capped((stdout || stderr).trim());
+      const read = (stdout || stderr).trim();
+      // A reading that cannot be shaped is still a reading.
+      let shaped = read;
+      if (recipe.shape && read) {
+        try {
+          shaped = recipe.shape(read, new Date()) || read;
+        } catch {
+          shaped = read;
+        }
+      }
+      const text = capped(shaped);
       // An empty reading still says where it looked: "(nothing to report)"
       // alone reads as "you have no mail".
       if (!text) {

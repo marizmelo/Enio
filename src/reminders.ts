@@ -335,3 +335,203 @@ export function reminderScript(ask: ReminderAsk): string {
 export function reminderSummary(ask: ReminderAsk): string {
   return `Remind: ${ask.title}${ask.when ? `, ${sayWhen(ask.when)}` : ""}${ask.list ? `, in the ${ask.list} list` : ""}`;
 }
+
+/* ── Reading them back ─────────────────────────────────────────────────── */
+
+/**
+ * The script that reads the open reminders, one row each: when it is due,
+ * a tab, its name.
+ *
+ * The date is written out from numbers by the script itself. Asked for a
+ * date as text, AppleScript answers in the machine's own format, which is
+ * a different string on every Mac and not one to parse. A reminder made
+ * with an alert and no due date (which is how `reminderScript` makes a
+ * timed one) is read by its alert. One with neither is a row that opens
+ * with "-".
+ *
+ * When the dates do not come back as one per name, every row opens with
+ * "?": names only, and said to be names only. Calling those "no date"
+ * would be a second way of telling the model something that was not read.
+ *
+ * The rows are made by a handler apart from the three fetches, so that
+ * the part that can be wrong quietly is run by the tests on dates they
+ * make up, without Reminders.
+ */
+export const REMINDER_ROWS_HANDLERS = [
+  `on pad(n)`,
+  `\treturn text -2 thru -1 of ("0" & n)`,
+  `end pad`,
+  `on stamp(d)`,
+  `\treturn ((year of d) as text) & "-" & my pad((month of d) as integer) & "-" & my pad(day of d) & " " & my pad(hours of d) & ":" & my pad(minutes of d)`,
+  `end stamp`,
+  `on rows(theNames, theDues, theAlerts)`,
+  `\tset out to {}`,
+  `\tset dated to ((count of theDues) = (count of theNames)) and ((count of theAlerts) = (count of theNames))`,
+  `\trepeat with i from 1 to (count of theNames)`,
+  `\t\tif dated then`,
+  `\t\t\tset d to item i of theDues`,
+  `\t\t\tif d is missing value then set d to item i of theAlerts`,
+  `\t\t\tif d is missing value then`,
+  `\t\t\t\tset end of out to "-" & tab & (item i of theNames)`,
+  `\t\t\telse`,
+  `\t\t\t\tset end of out to (my stamp(d)) & tab & (item i of theNames)`,
+  `\t\t\tend if`,
+  `\t\telse`,
+  `\t\t\tset end of out to "?" & tab & (item i of theNames)`,
+  `\t\tend if`,
+  `\tend repeat`,
+  `\tset AppleScript's text item delimiters to linefeed`,
+  `\tset joined to out as text`,
+  `\tset AppleScript's text item delimiters to ""`,
+  `\treturn joined`,
+  `end rows`,
+].join("\n");
+
+export const OPEN_REMINDERS_SCRIPT = [
+  REMINDER_ROWS_HANDLERS,
+  `set theDues to {}`,
+  `set theAlerts to {}`,
+  `tell application "Reminders"`,
+  `\tset theNames to name of (reminders whose completed is false)`,
+  `\ttry`,
+  `\t\tset theDues to due date of (reminders whose completed is false)`,
+  `\t\tset theAlerts to remind me date of (reminders whose completed is false)`,
+  `\tend try`,
+  `end tell`,
+  `return my rows(theNames, theDues, theAlerts)`,
+].join("\n");
+
+interface Row {
+  name: string;
+  /** null: it has no date. */
+  at: Date | null;
+  /** Midnight is how Reminders holds a day with no time said. */
+  allDay: boolean;
+}
+
+const WEEKDAY_NAMES = WEEKDAYS.map((w) => w[0]!.toUpperCase() + w.slice(1));
+const MONTH_NAMES = MONTHS.map((m) => m[0]!.toUpperCase() + m.slice(1));
+const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/** How many of a section are written out. The heading still counts them
+ *  all, so a long list is cut short without the number becoming wrong. */
+const SHOWN = { day: 25, other: 12 };
+
+/**
+ * The reading, as the model is given it: every open reminder under the
+ * day it is due, with the days worked out here.
+ *
+ * Which reminders are "today's" or "this week's" is date arithmetic, and
+ * a model this size given a list of dates does it wrong: the reading used
+ * to be names only, and before it said so every open reminder was called
+ * today's. So the comparison is made by the harness against the clock and
+ * the model is handed the answer as headings. Today, tomorrow and overdue
+ * are always there, with "none" when there are none: a missing heading is
+ * not a no, and the next reminder down the page gets called today's.
+ *
+ * A week runs Monday to Sunday here, and the heading says the days it
+ * means, so "this week" is never left for the model to decide.
+ */
+export function remindersByDay(raw: string, now: Date): string {
+  const rows: Row[] = [];
+  let unread = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const m = /^(?:(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)|([-?]))\t(.*)$/.exec(line);
+    if (!m) {
+      // A name that holds a line break: the rest of the row above.
+      const last = rows[rows.length - 1];
+      if (last && line.trim()) last.name += ` ${line.trim()}`;
+      continue;
+    }
+    if (m[6] === "?") unread = true;
+    const at = m[1] ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])) : null;
+    rows.push({ name: m[7]!.trim(), at, allDay: at ? at.getHours() === 0 && at.getMinutes() === 0 : false });
+  }
+  if (rows.length === 0) return "";
+
+  if (unread) {
+    return [
+      "When these are due could not be read this time, so these are names only. Do not say which day any of them is for; if the user asked about a day, list them all and say the dates could not be read.",
+      "",
+      ...rows.map((r) => `- ${r.name}`),
+    ].join("\n");
+  }
+
+  const today = startOfDay(now);
+  const year = (d: Date) => (d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`);
+  const dayName = (d: Date) => `${WEEKDAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}${year(d)}`;
+  const daysFrom = (d: Date) => Math.round((startOfDay(d).getTime() - today.getTime()) / 86_400_000);
+
+  // Monday to Sunday. getDay() counts from Sunday.
+  const toSunday = (7 - today.getDay()) % 7;
+  const weekEnd = addDays(today, toSunday);
+  const nextStart = addDays(weekEnd, 1);
+  const nextEnd = addDays(weekEnd, 7);
+
+  const dated = rows.filter((r): r is Row & { at: Date } => r.at !== null);
+  const on = (n: number) => dated.filter((r) => daysFrom(r.at) === n).sort((a, b) => a.at.getTime() - b.at.getTime());
+  const between = (from: number, to: number) =>
+    dated.filter((r) => daysFrom(r.at) >= from && daysFrom(r.at) <= to).sort((a, b) => a.at.getTime() - b.at.getTime());
+
+  // A row says its own day. Under "Today: none" and "Tomorrow: 1", a row
+  // that read "Buy milk, at 09:00" was given as today's, three times in
+  // three: the heading above a row is easier to lose than a word in it.
+  const near = (word: string) => (r: Row & { at: Date }) => (r.allDay ? `- ${r.name}, ${word}` : `- ${r.name}, ${word} at ${hhmm(r.at)}`);
+  const onDay = (r: Row & { at: Date }) => `- ${r.name}, ${dayName(r.at)}${r.allDay ? "" : ` at ${hhmm(r.at)}`}`;
+
+  const out: string[] = [`Today is ${dayName(now)}${year(now) ? "" : ` ${now.getFullYear()}`}.`];
+  // `none` is the sentence said when a part is empty, for the ones a
+  // question is most often about. Left out, the part is a question with
+  // no answer on the page: asked what was overdue with nothing overdue,
+  // the model named tomorrow's reminder.
+  const part = (heading: string, list: string[], limit: number, none?: string): string[] => {
+    if (list.length === 0 && !none) return [];
+    return [
+      `${heading}: ${list.length === 0 ? `none. ${none}` : list.length}`,
+      ...list.slice(0, limit),
+      ...(list.length > limit ? [`(and ${list.length - limit} more, not shown)`] : []),
+    ];
+  };
+  const section = (heading: string, list: string[], limit: number, none?: string) => {
+    const lines = part(heading, list, limit, none);
+    if (lines.length) out.push("", ...lines);
+  };
+  // A week of several days is one block: a line that has added the days
+  // up, then each day. With the days as headings of their own and "(this
+  // week)" beside them, "any reminders this week?" got "none are due this
+  // week" followed by tomorrow's, or the whole list under "this week".
+  const weekBlock = (heading: string, total: number, none: string, parts: string[][]) => {
+    out.push("", `${heading}: ${total === 0 ? `none. ${none}` : `${total} in all`}`, ...parts.flat());
+  };
+
+  const tomorrow = addDays(today, 1);
+  const todays = part(`Today, ${dayName(today)}`, on(0).map(near("today")), SHOWN.day, "Nothing is due today.");
+  const tomorrows = part(`Tomorrow, ${dayName(tomorrow)}`, on(1).map(near("tomorrow")), SHOWN.day, "Nothing is due tomorrow.");
+  if (toSunday === 0) {
+    // Sunday: the week ends today, and tomorrow is next week's Monday.
+    weekBlock("This week, which ends today", on(0).length, "Nothing is due from today to the end of this week.", [todays]);
+    weekBlock(`Next week, ${dayName(nextStart)} to ${dayName(nextEnd)}`, between(1, 7).length, "Nothing is due next week.", [
+      tomorrows,
+      part(`Later next week, up to ${dayName(nextEnd)}`, between(2, 7).map(onDay), SHOWN.other),
+    ]);
+  } else {
+    weekBlock(`This week, today to ${dayName(weekEnd)}`, between(0, toSunday).length, "Nothing is due from today to the end of this week.", [
+      todays,
+      tomorrows,
+      toSunday >= 2 ? part(`Later this week, up to ${dayName(weekEnd)}`, between(2, toSunday).map(onDay), SHOWN.other) : [],
+    ]);
+    section(`Next week, ${dayName(nextStart)} to ${dayName(nextEnd)}`, between(toSunday + 1, toSunday + 7).map(onDay), SHOWN.other);
+  }
+  section("After next week", between(toSunday + 8, Number.MAX_SAFE_INTEGER).map(onDay), SHOWN.other);
+  section(
+    "Overdue, from before today",
+    dated
+      .filter((r) => daysFrom(r.at) < 0)
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .map((r) => `- ${r.name}, was due ${dayName(r.at)}${r.allDay ? "" : ` at ${hhmm(r.at)}`}`),
+    SHOWN.other,
+    "Nothing is overdue.",
+  );
+  section("No date", rows.filter((r) => r.at === null).map((r) => `- ${r.name}`), SHOWN.other);
+  return out.join("\n");
+}
