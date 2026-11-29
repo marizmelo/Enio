@@ -7059,3 +7059,55 @@ of the message before it.
 **Not covered:** a step that takes another step's output; the address
 check with an address handed down from a step before; the real account,
 Spotlight, capture and vision; the 9B.
+
+### What is on this computer, read-only (November 2026)
+
+The owner's question: does Enio understand the system it is running in and
+make a setup for it? It did not. Each feature found its own home when it
+was used: a note asks "Enio or the Notes app?", a calendar change goes to
+whichever agent holds a tool for it, mail prefers a connected account, and
+the code editor is the one thing that was detected and remembered
+(`apps.ts`). Nothing said in one place what is here.
+
+The setup was designed as detect, then propose, then use. This is detect
+only: `machine.ts`, `GET /machine`, `enio machine`, and a page under
+Settings. Read-only, and built first on purpose, because the two later
+parts both read it and neither should be designed against a guess of what
+it holds.
+
+**What it claims, and why it is worded so.** A row's "Enio can" comes from
+a tool that exists in the running agent and is worded for what the step
+check measured, not for what the tool is for. The Calendar app is "today's
+events, from the first calendar only". A change the model can only propose
+by writing steps for a window is "a guess at the window, and they often
+fail", which is what the Calendar plan was. A reminder is not worded that
+way: its step is compiled. Running a Shortcut is "not yet checked to
+work". A row that could only say less than the truth was left out: the
+person's browsers are "open it" and "never read", which is a rule and not
+a gap.
+
+**Considered and not done.**
+
+- *Putting the profile in the prompt*, so the model "knows the machine".
+  It is ten jobs and thirty rows; no agent holds more than six tools and
+  each already sees what it can call. What a model needs from this is a
+  narrower thing, later: which home a request with none said goes to, as a
+  harness rule.
+- *Checking permissions at launch.* Automation and Screen Recording can
+  only be learned by using the app, which prompts. The page says the first
+  use asks. A check the person starts, and counts and ages read then, are
+  the fourth piece of the design, not this one.
+- *Signs of use* (how many reminders, how old the newest mail), to suggest
+  a home. They need the reads this page declines to make.
+- *Remembering a home now.* The note question's "remember the answer" was
+  declined because it would be state from one reply deciding a later turn.
+  A default the person sets on purpose is different, and it is the next
+  piece: this entry does not reverse that one, the next will have to.
+- *A longer Linux table.* It has the apps Enio could one day use for the
+  same jobs, found by command name, and every one says Enio cannot use it
+  yet. Nothing on Linux was run.
+
+**Verified:** against this Mac from the terminal in a scratch data dir (no
+account read); the page in a browser harness with stand-in data, with and
+without accounts. Not verified: the page inside the packaged app, which
+needs a repackage; a real connected account; Linux.

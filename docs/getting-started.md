@@ -118,6 +118,32 @@ Files and shell are locked to `~/enio-workspace`. Paths outside it are refused
 and shell commands go through an allowlist, so put things you want it to work
 on in that folder.
 
+## What Enio found on this computer
+
+**Settings → This computer** lists, job by job, the places a thing could be
+done here and what Enio can do in each one today: notes, calendar, reminders
+and todos, mail, contacts, files, the browser, the code editor, the screen.
+`enio machine` prints the same in a terminal (`enio machine --json` for the
+data).
+
+Each row is something Enio looked up, never something a model said: an app on
+disk, an account you connected and what you allowed it, a switch that is on or
+off. Three things to know when reading it:
+
+- **"Enio can…" means now.** It follows what is connected and switched on at
+  the moment you open the page. An app that is found and that Enio cannot use
+  yet says so, and so does an account connected since Enio started.
+- **A plan is called a plan.** Where Enio can only propose a change by writing
+  the steps for a window itself, the row says the steps are a guess and often
+  fail. A reminder is not one of those: Enio builds its one step from your
+  words.
+- **Nothing is checked behind your back.** The page does not ask macOS whether
+  Enio is allowed into an app; the first use of each one asks, as below.
+
+The page is read-only. It is the first half of a setup: what is here. Choosing
+which place Enio uses when you do not say is not on it yet; under each job it
+states what happens today.
+
 ## Permissions, on a Mac
 
 Enio asks macOS for three separate things, and they are genuinely separate —
