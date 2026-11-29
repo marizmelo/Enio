@@ -477,6 +477,30 @@ a setting the person makes on purpose, in one place, never something kept
 from a reply. Linux has the same jobs with its own apps and no claim that
 Enio can use them.
 
+**An app Enio has actions for is a pack, and a pack adds no tool.** A pack
+is a folder (`packs/`, format in `packs/README.md`, loader in `packs.ts`):
+which app, the job it serves, a switch, and a short closed list of actions,
+each a script file. Reminders is the first; the apps still typed into
+`RECIPES` and `machine.ts` are the ones not moved yet, and they move one at
+a time. Four things not to undo. A pack never becomes a tool or an MCP
+server of its own: its readings join the list `mac_recipe` chooses from and
+its changes are step kinds of `propose_plan`, so the ceiling does not move
+when an app is added. The harness writes the script: text is quoted and a
+date is built from numbers in `compileAction`, and nothing the model wrote
+is ever script text. A pack declares and does not judge: a reading of words
+(`GRAMMARS`) and arithmetic on a result (`SHAPES`) stay in the harness as
+closed tables, and a pack names an entry. And off means withheld
+everywhere: the reading, the step kind, the grammar, the guide, the row on
+the This computer page. A pack's `SKILL.md` is its guide: the harness puts
+it in the operator's role on a turn whose message holds one of the pack's
+words, and on no other turn. It is not a catalogue line the model chooses
+and fetches. The conversion changed nothing the model is shown
+and nothing that runs, byte for byte, and the next one should be held to
+the same before anything about it is improved. Only the packs in the
+checkout are loaded: a pack somebody else wrote is a script that runs as
+the person and "reads" on it is a claim, so that door stays shut until the
+saved-script rule is built for it (DECISIONS.md).
+
 **The model proposes scripts; it does not run them.** No specialist has
 `run_applescript`. The operator calls `propose_plan`, which stores the script
 and stops; execution happens server-side only after the user approves, and
@@ -531,6 +555,7 @@ src/
   reminders.ts    a reminder read off the request and compiled to a script
   day-check.ts    a day's name against a date: the list to copy from, the check
   machine.ts      what is on this computer, job by job, and what Enio can do with each
+  packs.ts        app packs: loads packs/, compiles an action's script, the per-app switch
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
   tasks.ts        scheduler
@@ -542,6 +567,7 @@ src/
 ui/               React inspector (esbuild, no dev server)
 desktop/          Electron client
 examples/skills/  shipped example skills
+packs/            one folder per app Enio has actions for (README.md is the format)
 ```
 
 `config.ts` reads `ENIO_*` with a `MAPLE_*` fallback — the project was renamed
@@ -575,7 +601,11 @@ adding one connection turned the suite from 15 seconds into a hang.
 that redirects only the data dir loads seven skills into every prompt it
 measures — which is how it was caught, by a compaction test that suddenly had
 no headroom. A test that writes built-ins must redirect it too, or it writes
-into the repo.
+into the repo. `ENIO_BUILTIN_PACKS` is the same door for app packs: the
+shipped ones are read from `packs/` and are part of what a suite measures,
+which is right, but a test that makes a pack up points this at its own
+folder (`packs.test.ts`). The per-app switch is in the machine state dir,
+which is already on the list.
 
 **Adding a tool:** define it in `src/tools/`, give it a row in
 `src/tool-traits.ts`, add it to `buildRegistry`, assign it to exactly one
@@ -585,6 +615,13 @@ without it — and it is where the tool says whether it reads the web and
 whether it acts, which is the boundary no agent may straddle. If either
 answer is yes, `web.test.ts` keeps its own copy of that list on purpose and
 must be changed too.
+
+**Adding an app:** a folder in `packs/`, not a tool. Follow
+`packs/README.md`: the manifest, one script per action, `checked` only for
+what was seen to work. Take the app's rows out of `RECIPES` and out of
+`machine.ts` in the same change, and diff what the model is shown before
+and after: a conversion that also rewords is two changes. A reading is run
+once on a real machine; a change is run once with the owner's yes.
 
 **Adding a capability:** ask whether it's *know-how* or *capability*. Know-how is
 a skill — markdown, no code, one shared tool slot. Capability is a tool or an
@@ -815,6 +852,23 @@ MCP server. People reach for MCP when they needed a skill.
   element per sentence, and do not add a path that plays speech without
   calling `primeSpeech` first. Whether it is fixed can only be judged by
   ear; nothing in the suite can hear.
+- A guide that showed the call got the example back as the call. The first
+  Reminders guide (`packs/reminders/SKILL.md`) said how to set a reminder
+  and showed the step; "don't let me forget to call Tom at 5pm" then came
+  back as `propose_plan {"summary": …, "reminder": …, "when": …}` with no
+  `steps`, was refused for the missing argument, and ended on the floor
+  reply, where without the guide it had been a correct plan four times in
+  four. A second wording with no example and the words "one step that
+  carries reminder" did the same. The guide that ships says only what
+  cannot be done to a reminder that exists, and to say so. Asked to mark
+  one done, delete, rename or move it, the model had said so 2 times in
+  32; half the rest were plans, of clicks on menus Reminders does not
+  have, and once a plan called "Delete the reminder about milk" whose
+  step made a new one. With the guide, 32 in 32, and reading and setting
+  did not move. A guide says
+  the limits; how to call a tool is the tool's own description, where it
+  was measured. Replay with and without before changing one
+  (DECISIONS.md, "App packs").
 - Electron and Chromium apps (VSCodium, Slack, Figma, Discord) expose no
   accessibility tree until a client sets `AXManualAccessibility` on the
   application element — no focused field, an empty front window — so a

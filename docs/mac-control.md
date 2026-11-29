@@ -292,6 +292,28 @@ and more slowly the more reminders it holds, completed ones included.
 
 The first run asks macOS for permission to control Reminders.
 
+Reading and setting are all Enio can do with Reminders. It cannot mark a
+reminder done, delete one, rename it or move it to another time, and it says
+so when asked instead of proposing a plan that would not work. Do those in
+the Reminders app.
+
+### Turning Reminders off
+
+Reminders is the first app Enio treats as one thing with its own switch.
+`enio packs` lists the apps that have one, and what Enio can do in each:
+
+```sh
+enio packs
+enio packs off reminders
+enio packs on reminders
+```
+
+Off means Enio does not use the app at all: it will not read your reminders
+or propose one, and says the app is turned off when asked. **Settings → This
+computer** shows the same. The switch is yours; nothing Enio runs can change
+it. It is on until you turn it off, and a running Enio follows it from the
+next message.
+
 ## Turning a plan into a saved script
 
 This is the part worth understanding, because it is the only thing in the

@@ -1,5 +1,9 @@
 /**
- * A reminder, as a plan step the harness writes.
+ * A reminder, read off the person's words: what, when, and which list.
+ *
+ * This is the reading. The script it becomes is the Reminders pack's
+ * (packs/reminders, compiled by packs.ts); what follows is why a reminder
+ * is read by grammar at all.
  *
  * Asked "set a reminder to call Tom at 5pm", the operator's plan was a
  * guess at the Reminders window: File > New Reminder, type the text, click
@@ -297,109 +301,24 @@ export function sayWhen(when: When): string {
   return when.allDay ? day : `${day} at ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-const quoted = (text: string) => `"${text.replace(/[\r\n]+/g, " ").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-
-/**
- * The script that makes the reminder.
- *
- * The date is built from numbers, never from a date string: `date "…"` is
- * read in the machine's own format, and the same text is the 3rd of
- * December on one Mac and the 12th of March on another. The day is set to
- * the 1st before the month so that no step passes through a date that
- * does not exist (the 31st, then a month with thirty days).
- *
- * A time said is an alert at that time; a day alone is due that day, with
- * no alert at an hour nobody chose.
- */
-export function reminderScript(ask: ReminderAsk): string {
-  const lines: string[] = [];
-  const properties = [`name:${quoted(ask.title)}`];
-  if (ask.when) {
-    const d = ask.when.at;
-    lines.push(
-      "set theDate to (current date)",
-      "set day of theDate to 1",
-      `set year of theDate to ${d.getFullYear()}`,
-      `set month of theDate to ${d.getMonth() + 1}`,
-      `set day of theDate to ${d.getDate()}`,
-      `set time of theDate to ${ask.when.allDay ? 0 : d.getHours() * 3600 + d.getMinutes() * 60}`,
-    );
-    properties.push(ask.when.allDay ? "allday due date:theDate" : "remind me date:theDate");
-  }
-  const make = `make new reminder with properties {${properties.join(", ")}}`;
-  lines.push('tell application "Reminders"', ask.list ? `\ttell list ${quoted(ask.list)} to ${make}` : `\t${make}`, "end tell");
-  return lines.join("\n");
-}
-
-/** The one line that says what the step does: what, when, and where. */
-export function reminderSummary(ask: ReminderAsk): string {
-  return `Remind: ${ask.title}${ask.when ? `, ${sayWhen(ask.when)}` : ""}${ask.list ? `, in the ${ask.list} list` : ""}`;
-}
-
 /* ── Reading them back ─────────────────────────────────────────────────── */
 
-/**
- * The script that reads the open reminders, one row each: when it is due,
- * a tab, its name.
+/*
+ * The script that reads the open reminders is the Reminders pack's
+ * (packs/reminders/open.applescript), and the one that makes a reminder
+ * is too (add.applescript, compiled by packs.ts). What stays here is what
+ * a pack cannot hold: the reading of words above, and the arithmetic on
+ * the result below.
  *
- * The date is written out from numbers by the script itself. Asked for a
- * date as text, AppleScript answers in the machine's own format, which is
- * a different string on every Mac and not one to parse. A reminder made
- * with an alert and no due date (which is how `reminderScript` makes a
- * timed one) is read by its alert. One with neither is a row that opens
- * with "-".
- *
- * When the dates do not come back as one per name, every row opens with
- * "?": names only, and said to be names only. Calling those "no date"
- * would be a second way of telling the model something that was not read.
- *
- * The rows are made by a handler apart from the three fetches, so that
- * the part that can be wrong quietly is run by the tests on dates they
- * make up, without Reminders.
+ * The reading script returns one row per open reminder: when it is due,
+ * a tab, its name. The date is written out from numbers by the script
+ * itself: asked for a date as text, AppleScript answers in the machine's
+ * own format, which is a different string on every Mac and not one to
+ * parse. A reminder made with an alert and no due date (which is how a
+ * timed one is made) is read by its alert. One with neither is a row
+ * that opens with "-". When the dates do not come back as one per name,
+ * every row opens with "?": names only, and said to be names only.
  */
-export const REMINDER_ROWS_HANDLERS = [
-  `on pad(n)`,
-  `\treturn text -2 thru -1 of ("0" & n)`,
-  `end pad`,
-  `on stamp(d)`,
-  `\treturn ((year of d) as text) & "-" & my pad((month of d) as integer) & "-" & my pad(day of d) & " " & my pad(hours of d) & ":" & my pad(minutes of d)`,
-  `end stamp`,
-  `on rows(theNames, theDues, theAlerts)`,
-  `\tset out to {}`,
-  `\tset dated to ((count of theDues) = (count of theNames)) and ((count of theAlerts) = (count of theNames))`,
-  `\trepeat with i from 1 to (count of theNames)`,
-  `\t\tif dated then`,
-  `\t\t\tset d to item i of theDues`,
-  `\t\t\tif d is missing value then set d to item i of theAlerts`,
-  `\t\t\tif d is missing value then`,
-  `\t\t\t\tset end of out to "-" & tab & (item i of theNames)`,
-  `\t\t\telse`,
-  `\t\t\t\tset end of out to (my stamp(d)) & tab & (item i of theNames)`,
-  `\t\t\tend if`,
-  `\t\telse`,
-  `\t\t\tset end of out to "?" & tab & (item i of theNames)`,
-  `\t\tend if`,
-  `\tend repeat`,
-  `\tset AppleScript's text item delimiters to linefeed`,
-  `\tset joined to out as text`,
-  `\tset AppleScript's text item delimiters to ""`,
-  `\treturn joined`,
-  `end rows`,
-].join("\n");
-
-export const OPEN_REMINDERS_SCRIPT = [
-  REMINDER_ROWS_HANDLERS,
-  `set theDues to {}`,
-  `set theAlerts to {}`,
-  `tell application "Reminders"`,
-  `\tset theNames to name of (reminders whose completed is false)`,
-  `\ttry`,
-  `\t\tset theDues to due date of (reminders whose completed is false)`,
-  `\t\tset theAlerts to remind me date of (reminders whose completed is false)`,
-  `\tend try`,
-  `end tell`,
-  `return my rows(theNames, theDues, theAlerts)`,
-].join("\n");
 
 interface Row {
   name: string;

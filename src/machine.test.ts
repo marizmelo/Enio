@@ -18,6 +18,20 @@ type Facts = import("./machine.js").MachineFacts;
 type Job = import("./machine.js").JobStatus;
 
 const NO_EDITOR = { editor: null, choice: "none" as const, editors: [] };
+/** The Reminders pack as the facts carry it: made up here, so the page's
+ *  wording is tested against a pack and not against the one that ships. */
+const REMINDERS = {
+  id: "reminders",
+  name: "Reminders",
+  job: "todos" as const,
+  app: { macos: ["Reminders.app"] },
+  on: true,
+  asks: null,
+  actions: [
+    { name: "open_reminders", does: "reads" as const, can: "read open reminders, sorted by the day each is due", checked: "run once" },
+    { name: "reminder", does: "changes" as const, can: "set a reminder", checked: "run once" },
+  ],
+};
 const MAC_APPS = ["notes-app", "calendar-app", "reminders-app", "mail-app", "contacts-app", "shortcuts-app", "safari", "chrome"];
 /** A Mac with desktop control on and nothing connected. */
 const mac = (over: Partial<Facts> = {}): Facts => ({
@@ -35,6 +49,7 @@ const mac = (over: Partial<Facts> = {}): Facts => ({
   accounts: [],
   mailFrom: null,
   editor: NO_EDITOR,
+  packs: [REMINDERS],
   ...over,
 });
 const SAM = { email: "sam@example.com", owner: "user" as const, label: "", grants: ["mail.read", "mail.send", "calendar.read", "calendar.write", "drive.read"] as never };
