@@ -1,5 +1,6 @@
 import { agentOnlyAccount, anyAccountWith, pinnedAccountNow, scriptAccountWith, type PickedAccount } from "../accounts.js";
 import { callScript } from "../appsscript.js";
+import { dayLabel } from "../day-check.js";
 import type { BuiltinTool } from "../types.js";
 
 /**
@@ -69,10 +70,13 @@ const readCalendarTool: BuiltinTool = {
     // else to learn it, and "your calendar" about Enio's was the failure.
     const notice = `Read the calendar of ${account.described}: ${events.length} event${events.length === 1 ? "" : "s"}.${standIn(fallback)}`;
     if (events.length === 0) return { text: `Nothing on the calendar of ${account.spoken} in that window.`, notice };
+    // The weekday is written here, not left to the reply (dayLabel).
+    const now = new Date();
     const lines = events.map((e) => {
       const start = String(e.start ?? "").slice(0, 16).replace("T", " ");
       const end = String(e.end ?? "").slice(11, 16);
-      return `${start}–${end}  ${e.title || "(untitled)"}${e.location ? ` — ${e.location}` : ""}`;
+      const when = start.length >= 10 ? `${dayLabel(start, now)}${start.slice(10)}` : start;
+      return `${when}–${end}  ${e.title || "(untitled)"}${e.location ? ` — ${e.location}` : ""}`;
     });
     return { text: `${events.length} event(s) on the calendar of ${account.spoken}:\n${lines.join("\n")}`, notice };
   },
@@ -136,7 +140,7 @@ const listTodosTool: BuiltinTool = {
       .map(
         (l) =>
           `${l.list}:\n` +
-          l.tasks.map((t) => `  • ${t.title}${t.due ? ` (due ${String(t.due).slice(0, 10)})` : ""}`).join("\n"),
+          l.tasks.map((t) => `  • ${t.title}${t.due ? ` (due ${dayLabel(String(t.due).slice(0, 10), new Date())})` : ""}`).join("\n"),
       )
       .join("\n\n");
     return { text: `Open todos of ${account.spoken}:\n${text}`, notice };

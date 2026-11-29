@@ -425,6 +425,18 @@ describe("a recipe says what it read, and how fresh it is", () => {
     assert.match(script("latest_email_body"), /if total = 0 then return head/);
   });
 
+  test("today's events say which day they are, and that no other day was read", async () => {
+    const { calendarToday } = await import("./tools/desktop.js");
+    const now = new Date(2026, 10, 29, 10, 15);
+    const text = calendarToday("Stand-up at 09:30, Lunch with Ana at 13:00", now);
+    assert.match(text, /^Today, Sunday 29 November:\nStand-up at 09:30, Lunch with Ana at 13:00\n\nTomorrow and the rest of the week: UNKNOWN\. They were not read: this reads today only\./);
+    // Asked about the week, "nothing else this week" was the reply, and
+    // then "no events are listed for the rest of the week": the result
+    // names the sentence not to write, with events and without.
+    assert.match(text, /Never say those days have no events or that none are listed\./);
+    assert.match(calendarToday("", now), /^Today, Sunday 29 November:\nno events\n\nTomorrow and the rest of the week: UNKNOWN\./);
+  });
+
   test("a recipe for one app does not answer for another", { skip: process.platform !== "darwin" }, async () => {
     const recipe = buildDesktopTools().find((t) => t.name === "mac_recipe")!;
     const run = async (name: string, app: string) => {

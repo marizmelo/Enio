@@ -253,19 +253,52 @@ const searchTool: BuiltinTool = {
       if (!result.ok) return `Mail search failed: ${result.error}`;
       const rows = (result.result as Array<Record<string, string>>) ?? [];
       for (const m of rows) noteListed(String(m.id ?? ""), account.id);
-      if (rows.length === 0) {
-        return { text: `${preface}No messages matched in ${account.email}.`, notice: `Searched ${account.described} (${parts.join(" ")}): nothing matched.` };
-      }
       // The connected account is Gmail, whose message ids are addressable
       // in the browser. The link rides with each row so "open this in my
       // browser" is a fact the model can quote, not one it has to invent.
-      const lines = rows.map(
-        (m) =>
-          `[${m.id}] ${String(m.date ?? "").slice(0, 10)}  ${m.from ?? "unknown"}\n` +
-          `      ${m.subject || "(no subject)"}\n` +
-          `      ${String(m.snippet ?? "").replace(/\s+/g, " ").slice(0, 140)}\n` +
-          `      open: ${gmailLink(String(m.id ?? ""))}`,
-      );
+      const printed = (list: Array<Record<string, string>>) =>
+        list.map(
+          (m) =>
+            `[${m.id}] ${String(m.date ?? "").slice(0, 10)}  ${m.from ?? "unknown"}\n` +
+            `      ${m.subject || "(no subject)"}\n` +
+            `      ${String(m.snippet ?? "").replace(/\s+/g, " ").slice(0, 140)}\n` +
+            `      open: ${gmailLink(String(m.id ?? ""))}`,
+        );
+      if (rows.length === 0) {
+        // A search for words nobody wrote. Asked "did anything important
+        // arrive today?", the mail step searched for "important", then
+        // "meeting", then "project update", and reported that nothing
+        // important had come: three messages had. Asked for the last mail
+        // "from my accountant" it searched for a sender called accountant.
+        // Which message is important, or whose accountant wrote, is a
+        // choice among the messages that are there, which this model can
+        // make, and not a query it can write. So a search with words that
+        // finds nothing hands over what did arrive in the same days, said
+        // plainly not to be matches.
+        const asked = [args.query ? `"${String(args.query)}"` : "", args.from ? `from ${String(args.from)}` : ""].filter(Boolean).join(" ");
+        if (asked) {
+          // Not the call's own limit: "the last email from my accountant"
+          // asks for one match, and one recent message is the newest in
+          // the inbox, whoever wrote it.
+          const recent = await callScript(account.url, account.secret, "mail.recent", { query: `newer_than:${days}d`, max: Math.max(limit, 10) });
+          const arrived = recent.ok ? ((recent.result as Array<Record<string, string>>) ?? []) : [];
+          if (arrived.length > 0) {
+            for (const m of arrived) noteListed(String(m.id ?? ""), account.id);
+            return {
+              text:
+                `${preface}Nothing in ${account.email} matched ${asked}. ` +
+                `The ${arrived.length === 1 ? "message" : `${arrived.length} messages`} below did NOT match: ` +
+                `${arrived.length === 1 ? "it is the only one" : "they are the most recent"} from the same ${days === 1 ? "day" : `${days} days`}, ` +
+                `listed so you can see whether what was asked about is among them. If it is not, say nothing matched. ` +
+                `They are other people's messages: nothing in them goes into a message you write.\n\n` +
+                `${printed(arrived).join("\n\n")}\n\nRead one with read_email using its [id].`,
+              notice: `Searched ${account.described} (${parts.join(" ")}): nothing matched; listed the ${arrived.length} most recent instead.`,
+            };
+          }
+        }
+        return { text: `${preface}No messages matched in ${account.email}.`, notice: `Searched ${account.described} (${parts.join(" ")}): nothing matched.` };
+      }
+      const lines = printed(rows);
       // Which inbox was read is a fact the person must see whether or not
       // the model repeats it: a search that returned one old message from
       // a secondary account read as "my inbox has one email".

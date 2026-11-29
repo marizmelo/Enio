@@ -28,6 +28,7 @@ import { toolText, toWireTool, type Message, type ToolCall, type Widget } from "
 import { adapterPathFor, contextBudget, currentModelId, toolOutputChars } from "./model-settings.js";
 import { distinctiveTerms, looksLikeQuestion as questionShaped, threadCovers } from "./memory/terms.js";
 import { noteTurn as noteGap } from "./memory/gaps.js";
+import { dayMismatch, daysAhead } from "./day-check.js";
 import { personalityView } from "./personality.js";
 import { panelRequest } from "./panels.js";
 import { NOTE_HOME_LEAD, NOTE_NOT_SAVED_LEAD, NOTE_SYSTEM, NOTE_WROTE_LEAD, RESTORED_LINE, noteAsk, addsTooMuch, homeAnswer, noteAdds, noteFromRequest, noteFromText, noteHomeQuestion, noteRequest, noteSource, noteTitle, withHome, withoutHome } from "./note-home.js";
@@ -382,7 +383,34 @@ export interface TurnOverrides {
    *  a message a step writes is filed there, where a card can send it.
    *  Harness-set. */
   draftSession?: string;
+  /** Said to the model on the step's message, and kept out of the
+   *  transcript and the trace: what a step is told when the executor runs
+   *  it a second time (stepAgain in pipelines.ts). In the message itself
+   *  it became the question the gap ledger recorded. Harness-set. */
+  again?: string;
+  /** Tools this turn is not given, by name: an automation step that asks
+   *  only to be told something is not handed the tools that write
+   *  (stepWithheld in pipelines.ts). Harness-set; it can only narrow. */
+  withhold?: string[];
 }
+
+/**
+ * What a turn is told when it is one step of an automation.
+ *
+ * Every agent's role was written for a conversation: the planner is told
+ * to confirm before adding, the mail agent offers to draft a reply, and a
+ * question back is the turn working. In a step there is nobody to answer.
+ * Run alone on the model, the calendar step read the calendar and ended on
+ * "would you like to confirm the lunch with Ana?" — a finished step with
+ * nothing added. Said after the role, because at this size the later line
+ * wins, and it names the instruction it replaces.
+ */
+const STEP_RULES =
+  "This turn is one step of an automation the user set up, and nobody is reading along. " +
+  "A question, an offer or a request to confirm will never be answered, so do not end on one. " +
+  "The step is the user's go-ahead: do what it says with the details it gives, and where your instructions above say to confirm with the user first, do not. " +
+  "Do only what the step says and change nothing it does not ask you to change. " +
+  "If it cannot be done because something it needs is missing, say what is missing in one sentence.";
 
 export interface TurnResult {
   reply: string;
@@ -2183,6 +2211,8 @@ async function runTurnInner(
           .join(" ")
           .slice(0, 400)} Propose a different way to do it.)`
       : "";
+  /** What rides on the newest message as the model sees it. */
+  const alsoSay = [setAsideNote, overrides.again ?? ""].filter(Boolean).join("\n\n");
   noteAssetAgent(specialistName || null);
   // How the route was decided rides in the trace: "fast tier at margin
   // 0.07" is a fact about a wrong route that nothing else records.
@@ -2211,6 +2241,13 @@ async function runTurnInner(
       }
     }
 
+    // Narrowed last, after an @server widened it: what a step is not
+    // given, it is not given by any route.
+    if (overrides.withhold?.length) {
+      const gone = new Set(overrides.withhold);
+      activeTools = activeTools.filter((t) => !gone.has(t.name));
+    }
+
     roleSystem = `${specialist.systemPrompt}\n\n${sharedRulesFor(specialist.name)}`;
     // The mail agent's account is a fact the harness holds; stated in the
     // role so "which inbox is this" and "what is my address" are read, not
@@ -2230,6 +2267,14 @@ async function runTurnInner(
           `Say whose account you read when you report, in your own voice: you are Enio, so Enio's own account is "my account", never "Enio's"; the user's is "your account".`;
       }
     }
+    // The planner names days and the calendar takes dates. The list makes
+    // that a lookup (day-check.ts); only for an agent that can add. A week
+    // and a day on the smallest windows, where two weeks is a tenth of
+    // the budget.
+    if (specialist.name === "planner" && activeTools.some((t) => t.name === "add_event" || t.name === "add_todo")) {
+      roleSystem += `\n\n${daysAhead(new Date(), contextBudget() <= 2000 ? 8 : 14)}`;
+    }
+    if (overrides.assembled) roleSystem += `\n\n${STEP_RULES}`;
     handlers.onRoute?.(specialist.name);
   }
 
@@ -2428,7 +2473,55 @@ async function runTurnInner(
         // verb they used: "ask tom@northwind.example when it is due".
         !toThoseNamed(call) &&
         steps.some((st) => ranTool(st) && toolReads(st.name ?? "", "web", "files"));
-      const { output, name, ran, final, widget } = steeredSend
+      // In a step, a message to an address nobody gave. "Send Ana a note
+      // that the draft is ready", run alone on the model, was addressed to
+      // ana@example.com: made up, and a real person's Send would have put
+      // it there. An address is exact, so this is checked exactly: every
+      // one in To and Cc is in the step's words, in something a tool
+      // returned this turn, or among the connected accounts (all of which
+      // the transcript holds). Kept to a step, where nobody can be asked
+      // who was meant; in a conversation the card is read before it is sent.
+      const strangers = ((): string[] => {
+        if (!overrides.assembled || sendName !== "send_email" || quotedSend || steeredSend) return [];
+        try {
+          const args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+          const known = new Set(history.flatMap((m) => written(typeof m.content === "string" ? m.content : "")));
+          return [...written(String(args.to ?? "")), ...written(String(args.cc ?? ""))].filter((a) => !known.has(a));
+        } catch {
+          return []; // refused for its JSON a line later
+        }
+      })();
+      // An addition dated for a day other than the one asked for: checked
+      // exactly, before the calendar is touched (day-check.ts).
+      const wrongDay = ((): string | null => {
+        if (sendName !== "add_event" && sendName !== "add_todo") return null;
+        try {
+          const args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+          return dayMismatch(userInput, String((sendName === "add_event" ? args.start : args.due) ?? ""), new Date());
+        } catch {
+          return null; // refused for its JSON a line later
+        }
+      })();
+      const { output, name, ran, final, widget } = wrongDay
+        ? {
+            output: `Not added: ${wrongDay} Call ${sendName} again with the right date.`,
+            name: sendName ?? call.function.name,
+            ran: false,
+            final: undefined,
+            widget: undefined,
+          }
+        : strangers.length > 0
+        ? {
+            output:
+              `Not written: ${strangers.join(", ")} is not an address the step gives, and nothing read this turn has it. ` +
+              "Do not guess an address. Search the mailbox for the person with search_email — a message from them carries their address — " +
+              "and use the one you find. If none is found, say that no address for them is known.",
+            name: "send_email",
+            ran: false,
+            final: undefined,
+            widget: undefined,
+          }
+        : steeredSend
         ? {
             output:
               "Not written: the user did not ask for a message this turn, and this came after reading other people's text. " +
@@ -2822,7 +2915,7 @@ async function runTurnInner(
     }
 
     const result = await completeWatched(
-      withDateOnLatest(history, setAsideNote),
+      withDateOnLatest(history, alsoSay),
       // On the final permitted iteration, withhold tools so the model is forced
       // to produce an answer instead of another call it has no budget to run.
       isLast ? [] : wireTools,
@@ -2952,7 +3045,7 @@ async function runTurnInner(
         // Watched like the main call: the no-think retry is where the worst
         // observed loops actually streamed from.
         retry = await completeWatched(
-          withDateOnLatest(history, setAsideNote),
+          withDateOnLatest(history, alsoSay),
           retryTools,
           { onContent: emitContent },
           { enableThinking: false, maxTokens: outputBudget, adapter: adapterPath },
