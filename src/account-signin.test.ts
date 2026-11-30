@@ -128,7 +128,8 @@ describe("a signed-in account is an account", () => {
             {
               id: "18c2f0aa11",
               labelIds: ["INBOX", "UNREAD"],
-              internalDate: String(Date.UTC(2026, 10, 28, 15, 0)),
+              // Three in the afternoon here, wherever here is.
+              internalDate: String(new Date(2026, 10, 28, 15, 0).getTime()),
               snippet: "The invoice for November is attached",
               payload: { headers: [{ name: "From", value: "Ana <ana@example.net>" }, { name: "Subject", value: "Invoice" }] },
             },

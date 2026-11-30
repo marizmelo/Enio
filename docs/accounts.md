@@ -378,6 +378,11 @@ error tells you exactly where when it is missing. On a signed-in account they
 need the Google Tasks API enabled in your project, and contacts are not
 available at all.
 
+Times are shown on this computer's clock: an event at two in the afternoon is
+listed at 14:00, and mail is dated the day it arrived where you are. On an
+account connected with the script, an event with no time is listed as 00:00 to
+00:00.
+
 A day's name is turned into a date by Enio's own code, not by the model.
 Readings show the weekday beside each date, and an event or todo for "Friday"
 or "tomorrow" is checked before it is added: a date that falls on another day
