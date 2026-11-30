@@ -1060,6 +1060,56 @@ export function ownerAsked(text: string): AccountOwner | null {
 }
 
 /**
+ * Enio asked about as the one who has or received the mail, with no
+ * possessive on the mailbox to say so: "what was the last message you
+ * received?", "do you have any emails?", "who emailed you?", and "what is
+ * your last email", where the possessive is there and no verb of looking is.
+ *
+ * ownerAsked hears "check your inbox" and none of these, so with Enio's own
+ * account the only one connected they were refused as nobody's: "No
+ * account of yours is connected … ask for Enio's inbox by name", to someone
+ * who had just asked Enio by the only name it is called in a conversation.
+ *
+ * Kept apart from ownerAsked and used only where no account of the person's
+ * can read mail (onlyAgentReadsMail). With one of theirs connected, "do you
+ * have any new emails?" is as often said to the keeper of their inbox as
+ * about Enio's, and that reading is left as it was. With Enio's alone there
+ * is one mailbox it can mean.
+ */
+const MAIL_SAID = "(?:e-?mails?|mails?|messages?)";
+const YOU_HOLD: RegExp[] = [
+  // do you have any emails, did you get any mail today, have you got mail
+  new RegExp(`\\b(?:do|did|have)\\s+you\\s+(?:have|get|got|gotten|receive|received)\\b[^.?!;\\n]{0,30}?\\b${MAIL_SAID}\\b`, "i"),
+  // what mail do you have, which messages did you get
+  new RegExp(`\\b(?:what|which)\\s+${MAIL_SAID}\\s+(?:do|did|have)\\s+you\\b`, "i"),
+  // the last message you received, the emails you've got
+  new RegExp(`\\b${MAIL_SAID}\\s+(?:that\\s+|which\\s+)?you(?:'ve|\\s+have)?\\s+(?:just\\s+)?(?:have|received|got|gotten)\\b`, "i"),
+  // who sent you the last message, who emailed you
+  new RegExp(`\\bsent\\s+you\\s+(?:(?:the|that|an?|any|your)\\s+)?(?:(?:last|latest|newest|most\\s+recent)\\s+)?${MAIL_SAID}\\b`, "i"),
+  /\bwho\s+(?:has\s+|just\s+)?(?:e-?mailed|mailed|written\s+to|wrote\s+to)\s+you\b/i,
+  // what is your last email, your unread emails, what are your emails right
+  // now. ownerAsked wants a verb of looking before "your", and these have
+  // none. "Your email" bare is an address or a message Enio wrote ("a typo
+  // in your email"), so it takes a word of which one, or the plural.
+  /(?<!\bin\s)\byour\s+(?:(?:last|latest|newest|most\s+recent|recent|new|unread)\s+){1,2}(?:e-?mails?|mail)\b(?!\s+(?:address(?:es)?|to\b))/i,
+  /(?<!\bin\s)\byour\s+e-?mails\b(?!\s+to\b)/i,
+];
+export function agentHoldsAsked(text: string): boolean {
+  if (text.length > ASKED_AT_MOST || /\n/.test(text.trim())) return false;
+  const whole = unquoted(text);
+  // "Message Tom and ask did you get the email": that "you" is Tom.
+  if (WRITES_TO_SOMEONE.test(whole)) return false;
+  const own = ownWords(whole);
+  return YOU_HOLD.some((shape) => shape.test(own));
+}
+
+/** Enio's own account can read mail and no other account can. */
+export function onlyAgentReadsMail(): boolean {
+  const readers = read().accounts.filter((a) => can(a, "mail.read", "mail.recent"));
+  return readers.length > 0 && readers.every((a) => a.owner === "agent");
+}
+
+/**
  * The owner the person asked for this turn, if they did. Harness state like
  * the active account: the turn loop sets it from their message, the picker
  * reads it to choose whose account a READ uses, and a tool reads it to say

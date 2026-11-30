@@ -42,6 +42,8 @@ import {
   askedOwnerThisTurn,
   explicitSwitch,
   ownerAsked,
+  agentHoldsAsked,
+  onlyAgentReadsMail,
   setAskedOwner,
   setTurnMessage,
   inTurn,
@@ -878,6 +880,27 @@ const MAILBOX_FORMS: RegExp[] = [
   // Mail by name only: "your last message" is as likely the reply before.
   new RegExp(`\\b(?:last|most\\s+recent)\\s+(?:\\w+\\s+){0,2}?${MAILBOX.replace("|inbox|messages?", "")}`, "i"),
 ];
+/**
+ * "Message" with no mail word beside it, said to have been received, to
+ * have arrived, or to have been sent to somebody: what was the last message
+ * you received, which message came in last, who sent you the last message.
+ *
+ * "The last message" alone stays out (above). These were out with it, and
+ * in the mail agent "what was the last message you received?" was answered
+ * "from you, when you asked to take a note", "what was the last message
+ * that arrived?" with a colleague and a meeting made up whole, and in the
+ * owner's thread with the operator's old reply about another mailbox. A
+ * message arrives in a mailbox; what the person typed here they call what
+ * they said, asked or sent. When they do say it is theirs or this
+ * conversation's ("the last message you got from me"), it is not read as
+ * mail.
+ */
+const ARRIVED_FORMS: RegExp[] = [
+  /\bmessages?\s+(?:that\s+|which\s+)?(?:i|you|we)(?:['’]ve|\s+have)?\s+(?:just\s+)?(?:received|got|gotten)\b/i,
+  /\bmessages?\s+(?:that\s+|which\s+)?(?:has\s+|have\s+|just\s+)*(?:arrived?|came\s+in|come\s+in)\b/i,
+  /\bsent\s+(?:me|you|us)\s+(?:the|that|my|your|our)\s+(?:last|latest|newest|most\s+recent)\s+messages?\b/i,
+];
+const OF_THIS_CONVERSATION = /\bfrom\s+me\b|\b(?:this|our)\s+(?:chat|conversation|thread)\b|\bhere\b/i;
 export function asksForMailbox(text: string): boolean {
   const said = text.trim();
   // A line the person typed. Longer, or over several lines, something was
@@ -886,7 +909,8 @@ export function asksForMailbox(text: string): boolean {
   if (/\b(?:this|that|these|those|the\s+following|the\s+attached|attached)\s+(?:\w+\s+)?(?:e-?mails?|mails?|messages?)\b/i.test(said)) return false;
   if (/^\s*(?:how|why)\b/i.test(said)) return false;
   if (composeIntent(said) || requestsCompose(said)) return false;
-  return MAILBOX_FORMS.some((form) => form.test(said));
+  if (MAILBOX_FORMS.some((form) => form.test(said))) return true;
+  return !OF_THIS_CONVERSATION.test(said) && ARRIVED_FORMS.some((form) => form.test(said));
 }
 
 /** A reply that hands the request to another agent, in the shared rules'
@@ -2404,7 +2428,14 @@ async function runTurnInner(
   // replies above it: "your inbox" in a reply quoted there is nobody
   // asking. (The switch by name above still is: it is anchored to the
   // start, which in a step is the node's own prompt.)
-  setAskedOwner(named || overrides.assembled ? null : ownerAsked(userInput));
+  // "The last message you received", "do you have any emails?": no
+  // possessive, and Enio is who was asked. Read as Enio's only where
+  // Enio's is the one mailbox there is (agentHoldsAsked).
+  setAskedOwner(
+    named || overrides.assembled
+      ? null
+      : (ownerAsked(userInput) ?? (onlyAgentReadsMail() && agentHoldsAsked(userInput) ? "agent" : null)),
+  );
   // And the message itself, for the one question a mail tool asks of it:
   // whether the person's words are behind an account the model names.
   // Not a step's assembled text, which is not anybody's words: there the
@@ -3933,6 +3964,19 @@ async function runTurnInner(
     const stillDeniesAccount =
       deniesMailAccount &&
       (deniesMailAccess(reply) || !reply.toLowerCase().includes(mailAccount!.email.toLowerCase()));
+    // The look that was made for the question read nothing: the only
+    // account is Enio's own and nobody asked for it, and the tool said so.
+    // Its sentence is all there is to show, and "I looked in the mailbox"
+    // would not be true (the floor below; what a reply may say after such
+    // a look is nothingReadClaimed's).
+    // The harness's look, or, for a hand-off after a look, the turn's own.
+    const mailCallsJudged = steps
+      .slice(ownerUnread || mailboxUnread ? stepsBeforeCorrection : 0)
+      .filter((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email"));
+    const lookReadNothing =
+      unreadAsked &&
+      mailCallsJudged.length > 0 &&
+      mailCallsJudged.every((st) => /^No account of yours is connected\b/.test((st.output ?? "").trim()));
     const floorNeeded = owedAWrite
       ? !wroteAfterCorrection
       : quotedUnreadMail && writingAsked
@@ -4074,7 +4118,11 @@ async function runTurnInner(
             ? // The mailbox was read and the reply sent the person away
               // from it. What was found is theirs to see: the tool's own
               // text, less its line to the model.
-              `I looked in the mailbox and did not answer from it. This is what the search returned:\n\n${seededMail}`
+              // A look that read nothing has only the tool's sentence
+              // to give, and "I looked in the mailbox" would not be true.
+              lookReadNothing
+              ? seededMail
+              : `I looked in the mailbox and did not answer from it. This is what the search returned:\n\n${seededMail}`
           : promisedAction
             ? // Its own floor. The one below it said "I answered that
               // without looking anything up" to someone who had asked for
@@ -4136,6 +4184,41 @@ async function runTurnInner(
     else handlers.onNotice?.(reason);
     // A client that could not restart has the withdrawn text on screen:
     // the seam, as for every other floor.
+    emitContent((held || handlers.onRestart ? "" : "\n\n") + reply);
+    history.push({ role: "assistant", content: reply });
+    logMessage(sessionId, "assistant", reply);
+  }
+
+  // Every mail call of the turn was refused for the same reason: the only
+  // account is Enio's own and nobody asked for it. Nothing was read, and
+  // the reply went on as if something had been: "the last message that
+  // arrived is from your colleague, Alex Chen", after the harness's own
+  // look, and "my own account has no new mail", two replays of two, after
+  // the model's. "A tool ran" passed both. With no mailbox read the tool's
+  // sentence is the answer: it says what is connected and how to ask for
+  // it. Not when the turn ran anything else, whose answer this may be.
+  const mailCallsMade = steps.filter((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email"));
+  const refusedLook = [...mailCallsMade].reverse().find((st) => /^No account of yours is connected\b/.test((st.output ?? "").trim()));
+  const nothingReadClaimed =
+    !harnessFinal &&
+    specialistName === "mail" &&
+    !overrides.assembled &&
+    refusedLook !== undefined &&
+    steps.filter(ranTool).every((st) => mailCallsMade.includes(st) && /^No account of yours is connected\b/.test((st.output ?? "").trim())) &&
+    reply.trim() !== "" &&
+    !reply.includes("No account of yours is connected");
+  if (nothingReadClaimed) {
+    const wrong = reply;
+    retractLastAssistantMessage(sessionId, wrong);
+    const last = history[history.length - 1];
+    if (last?.role === "assistant" && last.content === wrong) history.pop();
+    reply = (refusedLook!.output ?? "").trim();
+    const reason = "That reply described mail, and no mailbox was read. Correcting.";
+    if (held) {
+      held = [];
+      handlers.onNotice?.(reason);
+    } else if (handlers.onRestart) handlers.onRestart(reason);
+    else handlers.onNotice?.(reason);
     emitContent((held || handlers.onRestart ? "" : "\n\n") + reply);
     history.push({ role: "assistant", content: reply });
     logMessage(sessionId, "assistant", reply);

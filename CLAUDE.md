@@ -859,6 +859,32 @@ MCP server. People reach for MCP when they needed a skill.
   the mailbox: what to look for is in the question. Read only where
   nothing ran, because after a search "I don't see a message from Tom" is
   the finding.
+- "What was the last message you received?" was three failures stacked,
+  and fixing the first only uncovered the next. It was answered about the
+  conversation ("from you, when you asked to take a note"), or with a
+  colleague made up whole: "message" with no mail word was left out of
+  the mailbox forms on purpose, and one that was received or arrived is
+  mail (`ARRIVED_FORMS`). Heard, the look was then refused: the owner's
+  one account is Enio's own, Enio's mail is read only when asked for, and
+  the owner reading hears "check your inbox", not "you received" or
+  "what is your last email". With Enio's the only mailbox there is, Enio
+  as the one who has the mail is Enio's (`agentHoldsAsked`, kept apart
+  from `ownerAsked`); with an account of the person's connected nothing
+  changes, because "do you have any emails?" is as often said to the
+  keeper of their inbox. Read, the wrong row was then named as the last:
+  the second, or the bottom one, "last" in a list that is newest first, in
+  14 replays of 16. Which row is newest is arithmetic, so the search
+  result marks it (`printed` in `tools/mail.ts`); 20 of 24 after. And a
+  turn whose every mail call was refused (nobody's mailbox asked for) ends
+  on the tool's own sentence (`nothingReadClaimed`): with "a tool ran"
+  true, an invented inbox stood under it. A mail question that names
+  nobody is still not read from Enio's own account; whether it should be,
+  when that is the only account, is open in DECISIONS.md.
+  Replay with the account owned the way the person's is: "do you have any
+  messages?" had been replayed with the stand-in account marked as the
+  person's, where it is read, and the owner's is marked as Enio's, where
+  it was refused. That is how the second failure went unseen for three
+  commits.
 - "Try again" reached the model as two words under the reply it was
   about. After a redirect it wrote the redirect again, and again on a
   second try; every check that reads the person's words read "try again",
