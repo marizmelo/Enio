@@ -125,6 +125,7 @@ const onlyAgentMail = (agent: { spoken: string; label?: string; email: string })
   `No account of yours is connected. The only connected account is ${agent.spoken}, and that is my mail, not yours. ` +
   `Connect your account in [Connections](enio://panel/accounts/add), or ask for Enio's inbox by name (for example "check ${agent.label ?? agent.email}").`;
 import { callAccount } from "../account-call.js";
+import { clockText } from "../day-check.js";
 import type { BuiltinTool } from "../types.js";
 
 /**
@@ -259,7 +260,7 @@ const searchTool: BuiltinTool = {
       const printed = (list: Array<Record<string, string>>) =>
         list.map(
           (m) =>
-            `[${m.id}] ${String(m.date ?? "").slice(0, 10)}  ${m.from ?? "unknown"}\n` +
+            `[${m.id}] ${clockText(String(m.date ?? "")).slice(0, 10)}  ${m.from ?? "unknown"}\n` +
             `      ${m.subject || "(no subject)"}\n` +
             `      ${String(m.snippet ?? "").replace(/\s+/g, " ").slice(0, 140)}\n` +
             `      open: ${gmailLink(String(m.id ?? ""))}`,
@@ -389,7 +390,7 @@ const readTool: BuiltinTool = {
         text: [
           `From:    ${m.from ?? "unknown"}`,
           `To:      ${m.to ?? ""}`,
-          `Date:    ${String(m.date ?? "").slice(0, 16).replace("T", " ")}`,
+          `Date:    ${clockText(String(m.date ?? ""))}`,
           `Subject: ${m.subject ?? "(no subject)"}`,
           `Open:    ${gmailLink(String(args.id ?? ""))}`,
           "",

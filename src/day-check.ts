@@ -14,6 +14,7 @@
  *   dayMismatch  what was asked against what the call carries, checked
  *                exactly before the calendar is touched
  *   dayLabel     a date in a reading, with its weekday said beside it
+ *   clockText    a moment Google gave, as this computer's clock shows it
  *
  * A leaf: it imports nothing, and every function takes its clock.
  */
@@ -58,6 +59,31 @@ export function dayLabel(date: string, now: Date): string {
   const called = `${given[1]}-${given[2]}-${given[3]}`;
   const which = called === ymd(dayFrom(now, 0)) ? " (today)" : called === ymd(dayFrom(now, 1)) ? " (tomorrow)" : "";
   return `${WEEKDAYS[day.getDay()]} ${called}${which}`;
+}
+
+/**
+ * A moment from a connected account, as "YYYY-MM-DD HH:MM" on this
+ * computer's clock.
+ *
+ * Google answers with an instant: "2026-11-30T22:00:00.000Z". The readings
+ * used to print its first sixteen characters, which is the time in
+ * Greenwich. On a computer in California a 2pm lunch was listed at 22:00,
+ * and a message that arrived at five in the afternoon was dated the next
+ * day. Which hour and which day an instant falls on is arithmetic, like the
+ * weekday above, and the model was being handed the wrong answer to it.
+ *
+ * Only a value that says its zone is converted. One with none ("2026-11-30
+ * 14:00", or a bare date) is already somebody's clock and comes back in the
+ * same shape, untouched: a todo's due date is a day and not a moment, and
+ * moving it across a zone would move it to the day before.
+ */
+export function clockText(value: string): string {
+  const text = value.trim();
+  if (/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) {
+    const at = new Date(text);
+    if (!Number.isNaN(at.getTime())) return `${ymd(at)} ${two(at.getHours())}:${two(at.getMinutes())}`;
+  }
+  return text.slice(0, 16).replace("T", " ");
 }
 
 /** A date written out in the request: then the day's name is not what decides. */

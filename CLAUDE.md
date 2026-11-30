@@ -782,6 +782,15 @@ MCP server. People reach for MCP when they needed a skill.
   date (`dayLabel`), and an addition for the wrong day is refused before it
   reaches the calendar. This is the reminders lesson again: do not hand the
   model a date and expect the day, or a day and expect the date.
+- An instant is arithmetic too. Google answers with
+  "2026-11-30T22:00:00.000Z" and the calendar and mail readings printed
+  its first sixteen characters, the hour in Greenwich: on a Mac on
+  Pacific time a 2pm lunch was listed at 22:00 and an afternoon message
+  was dated tomorrow, for as long as the tools had existed. Nothing
+  showed it, least of all the weekday, which was right for the wrong
+  day. A time from an account goes through `clockText` before it is
+  printed. A todo's due date does not: it is a day, stored as midnight in
+  Greenwich, and converting it moves it to the day before.
 - A reading that covers less than the question says so in its result, not
   in a note above it. `todays_events` reads today. Asked about the week,
   the reply offered to "fetch the week next"; told in a note that only
