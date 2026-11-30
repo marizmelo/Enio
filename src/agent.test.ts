@@ -1052,6 +1052,35 @@ describe("an email the mail agent never read", () => {
  * what it must not hear matters as much as what it must: a miss costs
  * nothing, a false hit reads a mailbox nobody asked about.
  */
+describe("saying it cannot be seen", () => {
+  test("is heard in the shapes the model gave it", async () => {
+    const { deniesWithoutLooking } = await import("./agent.js");
+    for (const reply of [
+      // Each from a replay, with a mailbox connected and no call made.
+      "I don't have access to Lena's quote or its context to determine the value of the arm.",
+      "I don’t have access to email threads or quotes sent by Lena.",
+      "I do not have any emails from Lena regarding a quote for the arm. To check further, I can search your inbox. Would you like me to do that?",
+      "I do not have access to personal contact information, including Lena's phone number.",
+      "I'm unable to access that message.",
+      "I can't see any attachment from Lena.",
+      "I have no information about an invoice.",
+      "I don't have enough context to say when it was sent.",
+    ]) {
+      assert.equal(deniesWithoutLooking(reply), true, reply);
+    }
+    for (const reply of [
+      "Lena sent the quote on 29 November.",
+      "Nothing from Tom has arrived in the last 7 days.",
+      "cc means carbon copy: the people on that line get a copy.",
+      'Enio does that — send "@operator set my alarm" to do it here.',
+      "I wrote this message. It has not been sent.",
+      "Which Lena do you mean?",
+    ]) {
+      assert.equal(deniesWithoutLooking(reply), false, reply);
+    }
+  });
+});
+
 describe("a sender named after the mailbox was read", () => {
   const FOUND = "3 matches in enio@example.com:\n\n[g1] 2026-09-13  Google <no-reply@accounts.google.example>\n      Terms of Service\n\n[g2] 2026-08-28  Lena Fischer <lena@armworks.example>\n      Robot arm quote";
   test("is in what was returned, or is reported", async () => {

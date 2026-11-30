@@ -7738,3 +7738,85 @@ floor shows the search result as the tool prints it, ids and links
 included. And a conversation that already holds redirects still has the
 model write them; each is now caught, at the cost of a second round.
 
+### The mail agent looks before it says it cannot see (November 2026)
+
+Left open by the entry above: asked about something that would be in a
+message, the mail agent said it had no access to it and called nothing.
+A typed "try again" could not help, because asked fresh it said the same.
+
+Replayed in a short mail conversation that does not already hold the
+answer, and in a new one, with a mailbox connected. Old code, two passes:
+
+| Asked | Looked | Denied with no call |
+|---|---|---|
+| how much is the arm in Lena's quote? | 0 | 2: "I don't have access to Lena's quote or any specific details about it." |
+| when did Lena send the quote for the arm? | 1 | 1: "I do not have any emails from Lena… Would you like me to do that?" |
+| what did the storage team say? | 1 | 1: "I don't have direct access to the storage team's communications." |
+| has Tom replied yet? | 2 | 0 |
+| what did Lena write to me? | 1 | 1: "I don't have direct access to your email inbox." |
+| what is Lena's phone number? | 0 | 2: "I do not have access to personal contact information." |
+| when did Lena send the quote…, new conversation | 0 | 2 |
+| what did Lena say in her email?, new conversation | 2 | 0 |
+
+Nine of sixteen. The check that existed (`deniesMailAccess`) is for a
+denied account and hears "access to your email / account / address"; one
+word between ("direct access to your email inbox") and it hears nothing.
+
+What was built: `deniedUnlooked`. The mail agent, a mailbox it can read,
+no tool called at all this turn, and a reply in the closed shapes of "I
+cannot see that" (`deniesWithoutLooking`: no access to, cannot see / view
+/ read / check, no information / details / context / emails). The reply
+is withdrawn and the model is told it did not look, that it holds
+`search_email`, and to search with a name or a word from the question.
+
+- *Told to search, not searched for.* A question about the mailbox gets
+  the harness's own search of recent mail, because there is nothing to
+  choose. Here what to look for is in the question, and told it can look
+  the model wrote the query each time ("Lena", "storage team", "Lena arm
+  quote"). A recent listing in its place would miss anything older than
+  the ten newest.
+- *Two ways out.* The correction also allows one sentence saying whose
+  work it is when the question is not mail. A denial in the mail agent
+  about the weather is the same sentence, and told only to search it
+  would look for the weather in the inbox. A hand-off that names mail is
+  not a way out (the entry above).
+- *Only where nothing ran.* After a search "I don't see a message from
+  Tom" is the finding.
+- *Not a request to write mail.* The first version left out any message
+  with a composing verb in it (`composeIntent`), and three denials of
+  four stood: "when did Lena send the quote?" and "what did Lena write
+  to me?" are questions. It is `requestsCompose` now, the verb as the
+  thing asked for.
+- *The floor.* A retry that still calls nothing ends on "I said I could
+  not see that, and I had not looked in the mailbox. Ask again and I
+  will search it before I answer." Worded with "Ask again" on purpose: a
+  typed "try again" keeps such a reply in view, and with one in view the
+  model searched. It did not come up in the replay.
+- *Declined: widening `deniesMailAccess`.* Its correction names the
+  account and asks for no call, which is right for "which account are
+  you using?" and wrong here.
+
+With it, two passes: sixteen of sixteen looked, and each answer was the
+mailbox's (the price, the date, the storage note, nothing from Tom, no
+phone number in the message). The first query for the price was "arm
+from:github.com", which matched nothing; the recent messages handed over
+in its place held the quote.
+
+**Nothing else moved.** One pass of every earlier set on the same code,
+and where the new check fired:
+
+| Set | Result | New check fired |
+|---|---|---|
+| writing and sending (`whose-account-live.mjs … send`, 20 turns) | no turn reached a send | in none |
+| whose account (21 turns) | 10 right, 6 no call, 1 mixed, 1 wrong; was 12, 5, 0, 1. The two that differ are the model's: one opened a listed message before the owner check sent it to the right mailbox, one answered from the thread | in none |
+| the owner's conversation shape (8 turns) | as in the entry above | in none |
+| "try again" (10 turns) | 10 of 10, where the wrong answer about the quote had been 0 of 3 | in that one |
+| a mailbox question after notes (4 turns) | 4 of 4 read | in none |
+
+**Not fixed.** "What was the last message you received?" is still
+answered about the conversation, and in the owner's thread with the
+operator's old reply. The six "no call" turns of the account set are
+answers from a listing already in the thread, which is allowed, and
+"read the one from Lena" is among them: it quoted the message from the
+listing instead of opening it.
+
