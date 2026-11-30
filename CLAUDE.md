@@ -1006,6 +1006,26 @@ MCP server. People reach for MCP when they needed a skill.
   the limits; how to call a tool is the tool's own description, where it
   was measured. Replay with and without before changing one
   (DECISIONS.md, "App packs").
+- The time of day stood 600 characters into the system message, and it
+  made every turn read its whole request again. The model server reuses
+  what it has already read only up to the first character that differs,
+  and the system message is the first thing in a request, ahead of the
+  tool definitions and the conversation. "Today is …, about 11:38" a
+  minute later was a new request from character 600: consecutive turns of
+  one agent reused 149 tokens of about 2,200, and the first word took 5.6
+  seconds on a short mail thread where it takes 3.6 with the minute gone.
+  Nothing showed it; it looked like a slow model. The day stays in the
+  system message, which changes at midnight, and the minute rides on the
+  newest message beside the day already there (`withDateOnLatest`).
+  Nothing that changes within a day goes above the role, and anything new
+  that varies by turn goes last or on the message. What still varies by
+  turn (what memory holds, the facts recalled, the examples) sits after
+  the role and before the tools and the conversation, so those are still
+  read again every turn; moving it is the larger half and is not done
+  (DECISIONS.md). `scratch prefix.mjs`-style measurement: wrap `fetch`, add
+  `stream_options.include_usage`, and read `cached_tokens` per request.
+  And do not replay against the server the owner is chatting with: their
+  30 to 48 second turns were this session's replays on the same port.
 - Electron and Chromium apps (VSCodium, Slack, Figma, Discord) expose no
   accessibility tree until a client sets `AXManualAccessibility` on the
   application element — no focused field, an empty front window — so a
