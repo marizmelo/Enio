@@ -97,6 +97,19 @@ thing, open the search badge: the words it searched with will show
 whether the question was read as a new one, and saying the subject in the
 question fixes it.
 
+### Try again
+
+Type "try again" (or "retry", "one more time") after a reply that missed,
+and Enio asks your last request again as you wrote it. A line above the
+reply says which request that was. The answer that missed is not shown to
+the model the second time, so it is not repeated back to you.
+
+This happens only when the first try changed nothing. If it added an
+event, wrote a note, left a message waiting or proposed a plan, "try
+again" is passed on as you typed it, so nothing is done twice: say what
+should be different. The same goes for "try again with…", which is a new
+request, and for a request you sent with an `@mention` or a file.
+
 ## Reading a reply as it arrives
 
 The thread follows the answer while you are at the bottom, and stops following

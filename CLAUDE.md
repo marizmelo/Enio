@@ -822,6 +822,46 @@ MCP server. People reach for MCP when they needed a skill.
   another agent is replaced by the result. Replay a question after an
   unrelated conversation before calling it working: one turn in a fresh
   thread is how this passed.
+- The mail agent sent the person to the operator for mail, and following
+  it gave the wrong mailbox. With the fix above running, the owner's own
+  conversation still ended on 'send "@operator check my inbox"': for words
+  the list does not hear ("ok, but is the last read email"), and again
+  AFTER a search ("show me the email"). Typed as told, it reached the
+  operator, which read the Mail app on the Mac: another mailbox, 176 days
+  stale. Mail is the mail agent's, so a hand-off from it that names mail,
+  in the person's words or its own, is never shown (`handedOffMail`): not
+  looked yet, the harness looks; looked already, it is sent back to answer
+  from that, and a second hand-off is replaced by what the search found.
+  A hand-off that names no mail ("set an alarm") stands. The trip to the
+  operator also left its answer in the thread, and after that the harness
+  could search and the model still answered "from Sam Rivers, dated 176
+  days ago", three replays of three: so after the harness has looked, a
+  reply that names a sender the mail tools did not return is replaced by
+  what they did return (`sendersNotFound`, only the word after "from"),
+  and so is a one-paragraph reply that points at a list "above" which
+  only the model was shown. The same
+  conversation had asked "what is your last email" and been told there
+  were no unread emails: `search_email` looks back 30 days by default and
+  the newest message was eleven weeks old. A default window that comes up
+  empty now lists the newest messages whatever their age, said to be
+  older; a window the call named does not.
+- "Try again" reached the model as two words under the reply it was
+  about. After a redirect it wrote the redirect again, and again on a
+  second try; every check that reads the person's words read "try again",
+  so a mailbox question was no longer one. Six replays of twelve looked
+  nothing up. A typed retry with no instruction in it (`asksAgain`, a
+  closed list) is now the request before, asked again, with the model's
+  own reply taken out of what it is shown; the harness's own "Ask again
+  and I will…" stays, because with it hidden the same question was
+  answered "I don't have access". Only when asking the first time changed
+  nothing: every turn since the request must be on record, word for word,
+  and have called nothing that acts or makes (`requestToRetry`), or the
+  two words go to the model as typed. A new harness step that does work
+  needs no entry anywhere; one that is only bookkeeping goes in
+  `BOOKKEEPING_STEPS`, or a retry after it is never asked again. Replay
+  `again.mjs`-style cases with one trace record per turn: a replay with
+  no records behind its thread routed "try again" to the generalist, and
+  that was written down as the app's behaviour when it was the replay's.
 - A question about mail that is a judgement is not a query. "Did anything
   important arrive today?" was searched as the word "important", then
   "meeting", then "project update", and answered "nothing important

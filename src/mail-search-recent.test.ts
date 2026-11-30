@@ -109,3 +109,54 @@ test("a search that matches, or has no words, or has an empty mailbox behind it,
   assert.equal(queries.length, 2);
   assert.equal(out, "No messages matched in sam@example.com.");
 });
+
+/** A mailbox that keeps to the days it is asked for: `age` is how many
+ *  days ago a message arrived. */
+function aged(inbox: Array<(typeof INBOX)[number] & { age: number }>) {
+  const queries: string[] = [];
+  globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+    const { args } = JSON.parse(String(init?.body ?? "{}")) as { args: { query: string; max: number } };
+    queries.push(args.query);
+    const window = /newer_than:(\d+)([dy])/.exec(args.query);
+    const days = window ? Number(window[1]) * (window[2] === "y" ? 365 : 1) : Infinity;
+    const words = args.query.replace(/\b(?:from|newer_than):\S+/g, " ").toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = inbox.filter((m) => m.age <= days && words.every((w) => `${m.from} ${m.subject} ${m.snippet}`.toLowerCase().includes(w)));
+    return new Response(JSON.stringify({ ok: rows.slice(0, args.max) }), { status: 200 });
+  }) as typeof fetch;
+  return queries;
+}
+
+test("nothing in the default thirty days: the newest messages are listed, said to be older", async () => {
+  // "What is your last email?" in an account whose newest message was
+  // eleven weeks old was "No messages matched", said on as "there are no
+  // unread emails".
+  const OLD = [
+    { ...INBOX[0]!, age: 78, date: "2026-09-13T08:02:00" },
+    { ...INBOX[1]!, age: 120, date: "2026-08-02T16:30:00" },
+  ];
+  let queries = aged(OLD);
+  let out = text(await search.run({}));
+  assert.deepEqual(queries, ["newer_than:30d", "newer_than:10y"]);
+  assert.match(out, /^Nothing arrived in sam@example\.com in the last 30 days\. The 2 most recent messages are older than that:\n\n\[p1\] 2026-09-13/);
+  assert.match(out, /Read one with read_email using its \[id\]\.$/);
+
+  // With words that matched nothing: still said not to be matches.
+  queries = aged(OLD);
+  out = text(await search.run({ query: "important" }));
+  assert.deepEqual(queries, ["important newer_than:30d", "newer_than:30d", "newer_than:10y"]);
+  assert.match(out, /^Nothing in sam@example\.com matched "important", and nothing at all arrived in the last 30 days\. The 2 most recent messages are older than that and did NOT match: listed so you can see/);
+
+  // One is said as one.
+  aged([OLD[0]!]);
+  assert.match(text(await search.run({})), /The most recent message is older than that:/);
+
+  // The days were asked for: nothing today is the answer, and no older
+  // message is offered in its place.
+  queries = aged(OLD);
+  assert.equal(text(await search.run({ days: 1 })), "No messages matched in sam@example.com.");
+  assert.deepEqual(queries, ["newer_than:1d"]);
+  // And a mailbox with nothing in it at all says so.
+  queries = aged([]);
+  assert.equal(text(await search.run({})), "No messages matched in sam@example.com.");
+  assert.deepEqual(queries, ["newer_than:30d", "newer_than:10y"]);
+});

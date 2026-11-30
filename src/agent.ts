@@ -2,7 +2,7 @@ import { relative } from "node:path";
 import { config } from "./config.js";
 import { complete } from "./model.js";
 import { buildMemoryBlock, logMessage, retractLastAssistantMessage, saveFoldSummary } from "./memory/store.js";
-import { lastSpecialist, recordTurn, type StepRecord } from "./memory/traces.js";
+import { lastSpecialist, lastTurnsCalled, recordTurn, type StepRecord } from "./memory/traces.js";
 import { exemplarBlock, preferenceBlock } from "./memory/learning.js";
 import { getSpecialist, route, toolsFor, lastRouteDecision } from "./specialists.js";
 import { skillCatalogue } from "./skills.js";
@@ -17,7 +17,7 @@ import { packGuide, packRequest, planFor } from "./packs.js";
 import { desktopEnabled, NOT_OPENED, offerSavedRecipe, planReply } from "./tools/desktop.js";
 import { anyBrowser, isBrowser } from "./browsers.js";
 import { NEVER_RAN, neverRan } from "./tool-detail.js";
-import { toolMakes, toolReads, toolsWhere } from "./tool-traits.js";
+import { toolMakes, toolReads, toolsWhere, traitsOf } from "./tool-traits.js";
 import { verificationFor, verifyFailed } from "./verify.js";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -874,6 +874,9 @@ const MAILBOX_FORMS: RegExp[] = [
   new RegExp(`\\bwhat(?:'s|’s|\\s+is|\\s+are)\\s+(?:my|your|the|our)\\s+(?:\\w+\\s+)?${MAILBOX}`, "i"),
   new RegExp(`\\bwhat\\s+${MAILBOX}\\s+(?:do|did|have)\\s+(?:i|you|we)\\b`, "i"),
   new RegExp(`\\banything\\b.{0,20}?\\b(?:in|on)\\s+(?:my|your|the|our)\\s+${MAILBOX}`, "i"),
+  // ok, but is the last read email; what was the most recent email about.
+  // Mail by name only: "your last message" is as likely the reply before.
+  new RegExp(`\\b(?:last|most\\s+recent)\\s+(?:\\w+\\s+){0,2}?${MAILBOX.replace("|inbox|messages?", "")}`, "i"),
 ];
 export function asksForMailbox(text: string): boolean {
   const said = text.trim();
@@ -888,6 +891,41 @@ export function asksForMailbox(text: string): boolean {
 
 /** A reply that hands the request to another agent, in the shared rules'
  *  own form: Enio does that — send "@operator check my inbox". */
+/** Mail named in so many words. An @mention is an agent's name, not the
+ *  subject: "@mail" in a message says who, and would make everything mail. */
+function namesMail(text: string): boolean {
+  return /\b(?:e-?mails?|mails?|inbox|mailbox)\b/i.test(text.replace(/@[a-z]+/gi, " "));
+}
+
+/**
+ * Senders a reply names ("from Sam Rivers") that the mailbox did not
+ * return this turn.
+ *
+ * In a conversation that had been to the operator, which read the Mail
+ * app, "what is your last email" was searched by the harness and then
+ * answered "from Sam Rivers, dated 176 days ago": the operator's reply
+ * from up the thread, about another mailbox, three replays of three with
+ * the search result in hand. Only the word after "from", and only against
+ * what the mail tools printed: over 108 replayed turns with a mail call
+ * it marked those three and nothing else. Months and weekdays follow
+ * "from" too and are not senders.
+ */
+const NOT_SENDERS = new Set(
+  "january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday today yesterday".split(" "),
+);
+export function sendersNotFound(reply: string, found: string): string[] {
+  const held = found.toLowerCase();
+  const missing: string[] = [];
+  for (const m of reply.matchAll(/\b[Ff]rom:?\*{0,2}\s+\*{0,2}((?:[A-Z][\w'’.-]*)(?:\s+[A-Z][\w'’.-]*){0,3})/g)) {
+    const words = m[1]!
+      .split(/\s+/)
+      .map((w) => w.replace(/['’]s$/, "").replace(/^[.,:;*]+|[.,:;*]+$/g, "").toLowerCase())
+      .filter((w) => w && !NOT_SENDERS.has(w));
+    if (words.length > 0 && !words.every((w) => held.includes(w))) missing.push(m[1]!);
+  }
+  return missing;
+}
+
 function handsOff(reply: string): boolean {
   return /\bsend\s+["“”'‘]@[a-z]/i.test(reply);
 }
@@ -1509,7 +1547,7 @@ function conversationBlock(): string {
  */
 
 export async function runTurn(
-  userInput: string,
+  typed: string,
   history: Message[],
   registry: Registry,
   sessionId: string,
@@ -1523,6 +1561,22 @@ export async function runTurn(
   // would file the next conversation's work under this one's request.
   // Inside a plan or automation run the run already holds the scope, and
   // the turn joins it.
+  // "try again" (asksAgain): the turn is the request before, asked again in
+  // the thread as it stood when that was first asked. Settled here, above
+  // everything, so that every check below reads the request and not the
+  // two words, and so that what the turn makes is filed under what was
+  // asked for. Not with an @mention, in a step, or with nobody there: the
+  // same three a short answer to a question is not read in.
+  const retry = overrides.specialist || overrides.assembled || overrides.unattended ? null : requestToRetry(typed, history, sessionId);
+  const userInput = retry ? retry.request : typed;
+  if (retry) {
+    // In place, like the fold below: the caller's record is the thread the
+    // model is shown, and its own reply is the one thing it must not be
+    // shown again (asksAgain). What the harness wrote in its place stays.
+    if (!retry.invited) history.splice(retry.at);
+    const shown = userInput.replace(/\s+/g, " ").trim();
+    handlers.onNotice?.(`Asking again: "${shown.length > 80 ? `${shown.slice(0, 80)}…` : shown}"`);
+  }
   enterAssetTurn({ request: userInput, source: "chat", conversationId: sessionId, agent: overrides.specialist ?? null });
   // Account state of its own for the length of the turn (inTurn): what the
   // person's words chose, the account in use, the one a step is set to.
@@ -1533,6 +1587,97 @@ export async function runTurn(
   } finally {
     leaveAssetTurn();
   }
+}
+
+/**
+ * "try again", typed, with nothing else in it.
+ *
+ * The two words reached the model as the whole request, under the reply
+ * they were about. Replayed on the model after a redirect ('send
+ * "@operator check my inbox"') it wrote the same redirect again, and again
+ * on a second try; after a wrong answer about a message it said it had no
+ * access to the message. Six replays of twelve ended with nothing looked
+ * up. And every check that reads the person's words read "try again": a
+ * question about the mailbox was no longer one, so nothing sent the turn
+ * to look.
+ *
+ * A closed list of how a retry is asked when it carries no instruction of
+ * its own. "try again with the work account" is not on it, because it
+ * changes the request, and neither is "do it again", which asks for
+ * something that worked to be done a second time.
+ */
+const AGAIN = new RegExp(
+  "^(?:(?:please|pls|ok(?:ay)?|no|hmm+|well|so)[,.]?\\s+)?(?:(?:can|could|would|will)\\s+you\\s+)?(?:please\\s+)?" +
+    "(?:try\\s+(?:(?:that|it|this)\\s+)?(?:again|once\\s+more|one\\s+more\\s+time)|re-?try(?:\\s+(?:that|it|this))?|again|once\\s+more|one\\s+more\\s+time)" +
+    "(?:,?\\s+(?:please|pls))?$",
+  "i",
+);
+export function asksAgain(text: string): boolean {
+  const said = text.trim().replace(/[.!?…]+$/, "").trim();
+  return said.length > 0 && said.length <= 40 && AGAIN.test(said);
+}
+
+/** What a turn records about itself that is not something it did. Any
+ *  other harness step is a note written, a plan proposed, a message left
+ *  waiting, a file saved. A name missing here reads as work, which is the
+ *  safe way to be wrong: the retry is then left to the model, as before. */
+const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected"]);
+
+/**
+ * The request a typed "try again" is about, and where it sits in the
+ * thread, or null to leave the two words as they are.
+ *
+ * Asked again only when asking the first time changed nothing. A request
+ * that added an event, wrote a note or left a message waiting would do it
+ * twice, and "try again" under a plan card is not a second plan. So every
+ * turn since the request must be on record (lastTurnsCalled), the oldest
+ * of them must be this request word for word, and none may have called a
+ * tool that acts or makes, a tool the table does not know (a connected
+ * server's), or a harness step that is not bookkeeping. Word for word also
+ * keeps out a request the window sent with an @mention or a file: what the
+ * turn ran on is not what the thread holds, and asked again from the
+ * thread it would be a different request.
+ *
+ * `invited` says the reply being retried is the harness's own, which is
+ * kept in view; any other is taken out with the request it answered.
+ */
+function requestToRetry(
+  typed: string,
+  history: Message[],
+  sessionId: string,
+): { request: string; at: number; invited: boolean } | null {
+  if (!asksAgain(typed)) return null;
+  // The newest thing the person said that is not itself a retry: a second
+  // "try again" is about the same request as the first.
+  let at = -1;
+  let turns = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i]!;
+    if (m.role !== "user" || typeof m.content !== "string") continue;
+    turns++;
+    if (!asksAgain(m.content)) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) return null;
+  const request = String(history[at]!.content);
+  const recorded = lastTurnsCalled(sessionId, turns);
+  if (!recorded || recorded[0]!.question.trim() !== request.trim()) return null;
+  const didWork = (step: { kind: string; name: string | null }) => {
+    if (step.kind === "harness") return !BOOKKEEPING_STEPS.has(step.name ?? "");
+    if (step.kind !== "tool") return false;
+    const traits = traitsOf(step.name ?? "");
+    return !traits || traits.acts || traits.makes !== null;
+  };
+  if (recorded.some((turn) => turn.steps.some(didWork))) return null;
+  // "Ask again and I will check before I answer": the harness's own words
+  // where a reply was withdrawn. Left in the thread, because they say what
+  // went wrong and the model acts on them. With one in view "try again"
+  // was a search two times of two; asked the same question with it taken
+  // out, the model said it had no access to the mailbox.
+  const replyBefore = [...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
+  return { request, at, invited: /\bAsk again\b/.test(String(replyBefore?.content ?? "")) };
 }
 
 /** How much of the thread a note is written from: "a note of what we just
@@ -3276,9 +3421,26 @@ async function runTurnInner(
   // Asked what is in the mailbox, with no owner's word to go by, and no
   // mail tool called at all. Judged on the calls and not on the reply,
   // which came in three shapes (asksForMailbox).
-  const mailboxUnread =
-    mailboxQuestion && !steps.some((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email"));
-  const unreadAsked = ownerUnread || mailboxUnread;
+  const mailLooked = steps.some((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email"));
+  // The mail agent sending the person to another agent for mail. In the
+  // owner's own conversation, after the fix above: "ok, but is the last
+  // read email" got 'send "@operator check my inbox"' with no call, and
+  // "show me the email" got the same sentence AFTER a search. Followed,
+  // it reached the operator, which read the Mail app on the Mac: another
+  // mailbox, 176 days stale. Mail is this agent's, so a hand-off that
+  // names mail (in the person's words or in its own) is never the
+  // answer: not looked yet, the harness looks, as for a question about
+  // the mailbox; looked already, it is sent back to answer from that.
+  // "set an alarm" handed to the operator names no mail and stands.
+  const handedOffMail =
+    specialistName === "mail" &&
+    !overrides.assembled &&
+    allowedToolNames.has("search_email") &&
+    handsOff(reply) &&
+    (asksForMailbox(userInput) || namesMail(`${userInput}\n${reply}`));
+  const mailboxUnread = (mailboxQuestion || handedOffMail) && !mailLooked;
+  const handedOffAfterLook = handedOffMail && mailLooked;
+  const unreadAsked = ownerUnread || mailboxUnread || handedOffAfterLook;
   // A reading agent that announced a lookup as its last words and stopped.
   const announcedLookup =
     (specialistName === "mail" || specialistName === "researcher") && trailingAnnouncement(reply);
@@ -3379,7 +3541,9 @@ async function runTurnInner(
                 : rewriteFromSources
                   ? `That answer named things not found in its sources (${inventedNames.slice(0, 3).join(", ")}). Writing it again from the sources.`
                   : unreadAsked
-                    ? `That answer came without looking in ${!ownerUnread ? "the mailbox" : askedMailOf === "agent" ? "Enio's own mailbox" : "your mailbox"}. Reading it.`
+                    ? !ownerUnread && !mailboxUnread
+                      ? "That reply sent you to another agent for mail. Answering from the mailbox."
+                      : `That answer came without looking in ${!ownerUnread ? "the mailbox" : askedMailOf === "agent" ? "Enio's own mailbox" : "your mailbox"}. Reading it.`
                   : quotedUnreadMail
                     ? writingAsked
                       ? "That reply wrote the message out instead of putting it in front of you to send. Fixing that."
@@ -3461,7 +3625,13 @@ async function runTurnInner(
                 // model opened a message from the other mailbox.
                 // Whose mailbox is said only when the person's word chose
                 // one that exists; otherwise the result says whose it is.
-                (!ownerUnread
+                (!ownerUnread && !mailboxUnread
+                  ? // Looked, and then sent the person away. No search is
+                    // made for it: what it found is above.
+                    "(Mail is yours to read: you hold search_email and read_email, and you looked in the mailbox " +
+                    "this turn. Do not send me to another agent. Answer my question from the results above. If " +
+                    "they do not hold the answer, say what you looked for and that it was not there.)"
+                  : !ownerUnread
                   ? "(I asked what is in the mailbox and you did not look in it this turn. It has been searched for " +
                     "you: the search_email result follows. Answer my question from that result. Use read_email " +
                     "only for an [id] in that result.)"
@@ -3589,7 +3759,7 @@ async function runTurnInner(
       }
       // The same for a mailbox that was asked for and not looked in. No
       // arguments: recent mail, in the account the person's word chose.
-      if (unreadAsked) {
+      if (ownerUnread || mailboxUnread) {
         const seeded: ToolCall = {
           id: "seed_mail",
           type: "function",
@@ -3761,8 +3931,23 @@ async function runTurnInner(
           ? // The harness made the read, so "did a tool run" is always
             // yes and passed whatever came next. Seen once in twelve:
             // with the search result in hand, "do you have any messages?"
-            // was answered with the redirect to the operator again.
-            handsOff(reply)
+            // was answered with the redirect to the operator again. Or
+            // with a sender the mailbox did not return (sendersNotFound).
+            // Or with "the three messages listed above", to a person
+            // who was shown no list: the search was the harness's, and
+            // its result is in the model's view only. One paragraph: a
+            // reply that lists them and then says "above" means its own.
+            handsOff(reply) ||
+            ((ownerUnread || mailboxUnread) &&
+              !/\n/.test(reply.trim()) &&
+              /\b(?:listed|shown|mentioned|outlined|provided|as|messages?|e-?mails?) above\b/i.test(reply)) ||
+            sendersNotFound(
+              reply,
+              steps
+                .filter((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email"))
+                .map((st) => st.output ?? "")
+                .join("\n"),
+            ).length > 0
         : announcedLookup
           ? // Its correction offers two ways out: make the call, or report
             // what a tool already answered or refused. A call the harness
@@ -3770,9 +3955,20 @@ async function runTurnInner(
             // ran nothing -- only a turn with no call at all is floored.
             !steps.some((st) => st.kind === "tool")
           : !steps.some(ranTool);
+    // The search the harness made, or, for a hand-off after a look, the
+    // last one the turn made itself.
     const seededMail = unreadAsked
-      ? (steps.slice(stepsBeforeCorrection).find((st) => st.kind === "tool" && st.name === "search_email")?.output ?? "")
+      ? (
+          (ownerUnread || mailboxUnread
+            ? steps.slice(stepsBeforeCorrection).find((st) => st.kind === "tool" && st.name === "search_email")
+            : [...steps].reverse().find((st) => st.kind === "tool" && st.name === "search_email" && !st.error)
+          )?.output ?? ""
+        )
           .replace(/\n*Read one with read_email using its \[id\]\.\s*$/, "")
+          // And less what the tool says to the model about messages that
+          // did not match: the person is shown what was found, not how to
+          // read it.
+          .replace(/[,:] listed so you can see whether[^\n]*?nothing in them goes into a message you write\./, ".")
           .trim()
       : "";
     if (floorNeeded && !harnessFinal) {
