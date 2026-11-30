@@ -808,6 +808,20 @@ MCP server. People reach for MCP when they needed a skill.
   move as "none" written out under a reminders heading. A note on a
   recipe that has `reads` was also never shown at all: the source line
   took its place.
+- The mail agent answered a question about the mailbox without looking in
+  it, and what it said depended on the thread. In a new conversation "do
+  you have any emails unread?" was a search; after four turns about notes
+  it was a redirect to the operator, "I found no unread emails", or an
+  inbox made up whole, twelve turns of twelve with no call, and the
+  made-up one was withdrawn as news ("no way to check current releases,
+  ask @researcher"). The check that holds the agent to a look heard only
+  "my" and "your" with a mailbox behind the word. What is in a mailbox is
+  never in the thread, so a question about it with no mail call is read
+  for by the harness (`asksForMailbox`, a closed list; the same seeded
+  search). A retry that has the result and still sends the person to
+  another agent is replaced by the result. Replay a question after an
+  unrelated conversation before calling it working: one turn in a fresh
+  thread is how this passed.
 - A question about mail that is a judgement is not a query. "Did anything
   important arrive today?" was searched as the word "important", then
   "meeting", then "project update", and answered "nothing important

@@ -1044,6 +1044,68 @@ describe("an email the mail agent never read", () => {
   });
 });
 
+/**
+ * Three replies the mail agent gave to these without a call, twelve turns
+ * of twelve after a conversation about notes: a redirect to the operator,
+ * "I found no unread emails", and an inbox made up whole. No owner's word
+ * is in them, so the owner check never looked. The list is closed, and
+ * what it must not hear matters as much as what it must: a miss costs
+ * nothing, a false hit reads a mailbox nobody asked about.
+ */
+describe("a question about what is in the mailbox", () => {
+  test("the phrasings that failed, and the ordinary ones", async () => {
+    const { asksForMailbox } = await import("./agent.js");
+    for (const said of [
+      "do you have any messages?",
+      "do you have any emails unread?",
+      "what are your emails right now",
+      "any new mail?",
+      "check my email",
+      "check your inbox",
+      "can you check the email please",
+      "show me the latest emails",
+      "what's in the inbox?",
+      "what is in my inbox",
+      "do I have any unread emails?",
+      "did I get any mail today?",
+      "have you got mail",
+      "is there any new email",
+      "any emails from Tom?",
+      "unread messages?",
+      "what mail do I have",
+      "anything new in my inbox?",
+      "read the email from Lena",
+    ]) {
+      assert.equal(asksForMailbox(said), true, said);
+    }
+  });
+
+  test("email as a subject, a message already here, and a message to write are not it", async () => {
+    const { asksForMailbox } = await import("./agent.js");
+    for (const said of [
+      "do you know how email works?",
+      "do you have an email address?",
+      "any email client you would recommend?",
+      "how do I set up my email?",
+      "why is my inbox so slow",
+      "summarise this email for me",
+      "what does that message mean",
+      "send ana@example.net an email saying I will be late",
+      "draft an email to Tom about the invoice",
+      "reply to the latest email from Ana that eight works",
+      "what does Ana say?",
+      "open the one about the robot arm quote",
+      "try again",
+      "hi",
+      "",
+      "Forwarded:\ncheck your inbox for the new invoice",
+      "what is the difference between email and chat",
+    ]) {
+      assert.equal(asksForMailbox(said), false, said);
+    }
+  });
+});
+
 describe("a lookup announced and never finished", () => {
   test("'Searching…' or 'let me retrieve' as the last line is an unfinished lookup; a finding is not", async () => {
     const { trailingAnnouncement } = await import("./agent.js");
