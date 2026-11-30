@@ -49,6 +49,7 @@ const LIVED_WITH: string[] = [
   "did the mail carrier leave anything in my mailbox today",
 ];
 
+const ONE_MESSAGE = { id: "m1", from: "ana@example.net", subject: "Dinner", date: "2026-11-27", snippet: "At eight?" };
 const realFetch = globalThis.fetch;
 /**
  * Stand in for the Apps Script bridge and, when replies are given, for the
@@ -530,7 +531,10 @@ describe("whose account it is", () => {
     type Call = { name: string; args: Record<string, unknown> };
     /** Every script address the turn reached, in order. */
     const reached = async (text: string, calls: Call[], session = sid, overrides: Record<string, unknown> = {}) => {
-      const seen = stubScript([], [...calls.map((tool) => ({ tool })), { content: "Nothing new there." }]);
+      // One message in every mailbox: an empty one is asked twice, the
+      // default days and then further back (mail-search-recent.test.ts),
+      // and what is counted here is which mailbox a call reaches.
+      const seen = stubScript([ONE_MESSAGE], [...calls.map((tool) => ({ tool })), { content: "Nothing new there." }]);
       await runTurn(text, [], registry, session, {}, { specialist: "mail", ...overrides });
       return seen.filter((c) => /script\.google\.com/.test(c.url)).map((c) => /script\.google\.com\/([^/]+)\/exec/.exec(c.url)![1]!);
     };
@@ -616,7 +620,7 @@ describe("whose account it is", () => {
       assert.equal(acc.turnMessageNow(), null, "a stopped turn leaves nothing behind");
       assert.equal(acc.askedOwnerThisTurn(), null);
       const search = mailTools.find((t) => t.name === "search_email")!;
-      const direct = stubScript();
+      const direct = stubScript([ONE_MESSAGE]);
       await search.run({ account: "enio's" });
       await search.run({});
       assert.match(direct[0]!.url, /enio@example\.com/);
@@ -736,7 +740,7 @@ describe("whose account it is", () => {
         })),
         edges: [],
       });
-      const seen = stubScript([], steps.flatMap((st) => [{ tool: { name: st.tool ?? "search_email", args: st.args ?? {} } }, { content: "Done." }]));
+      const seen = stubScript([ONE_MESSAGE], steps.flatMap((st) => [{ tool: { name: st.tool ?? "search_email", args: st.args ?? {} } }, { content: "Done." }]));
       const failed: string[] = [];
       const result = await pipelines.runPipeline(saved, registry as never, (event) => {
         if (event.type === "node_failed") failed.push(event.error);
@@ -1060,6 +1064,58 @@ describe("whose account it is", () => {
       assert.match(away.reply, /^I looked in the mailbox and did not answer from it\. This is what the search returned:\n\n/);
       assert.match(away.reply, /\[enio-m7\]/);
       assert.doesNotMatch(away.reply, /read_email|@operator/);
+      // Sent to another agent for mail, in words the list above does not
+      // hear. Mail is this agent's: the harness looks.
+      const handed = await turn("ok, but is the last read email", [
+        { content: 'Enio does that — send "@operator check my inbox" to do it here.' },
+        { content: "The last one is from lena@example.com." },
+      ]);
+      assert.equal(handed.urls.length, 1);
+      assert.deepEqual(looked(handed.notices), ["That answer came without looking in the mailbox. Reading it."]);
+      assert.equal(handed.reply, "The last one is from lena@example.com.");
+      // Sent away AFTER a look: no second search, the answer is asked for
+      // from what was found.
+      const after = await turn("show me the email", [
+        { tool: { name: "search_email", args: { query: "Samira" } } },
+        { content: 'Enio does that — send "@operator check my inbox" to do it here.' },
+        { content: "It is from lena@example.com, about a quote." },
+      ]);
+      assert.equal(after.urls.length, 1, "the turn's own search is the only one");
+      assert.deepEqual(after.notices.filter((n) => /another agent/.test(n)), ["That reply sent you to another agent for mail. Answering from the mailbox."]);
+      assert.equal(after.reply, "It is from lena@example.com, about a quote.");
+      // And sent away again: what the search found is shown.
+      const twice = await turn("show me the email", [
+        { tool: { name: "search_email", args: {} } },
+        { content: 'Enio does that — send "@operator check my inbox" to do it here.' },
+        { content: 'Enio does that — send "@operator check my inbox" to do it here.' },
+        { content: 'Enio does that — send "@operator check my inbox" to do it here.' },
+      ]);
+      assert.match(twice.reply, /^I looked in the mailbox and did not answer from it\. This is what the search returned:\n\n/);
+      assert.match(twice.reply, /\[enio-m7\]/);
+      assert.doesNotMatch(twice.reply, /@operator/);
+      // Looked for, and answered with a sender the mailbox did not
+      // return: the reply from up the thread about another mailbox. What
+      // the search found is shown in its place.
+      const stale = await turn("what is your last email", [
+        { content: "There are no unread emails." },
+        { content: "The last email in your inbox is from Sam Rivers, dated 176 days ago." },
+        { content: "The last email in your inbox is from Sam Rivers, dated 176 days ago." },
+      ]);
+      assert.match(stale.reply, /^I looked in the mailbox and did not answer from it\. This is what the search returned:\n\n/);
+      assert.match(stale.reply, /lena@example\.com/);
+      assert.doesNotMatch(stale.reply, /Sam Rivers/);
+      // And answered by pointing at a list the person was never shown.
+      const above = await turn("do you have any emails?", [
+        { content: "No, nothing new." },
+        { content: "The mailbox contains only the message listed above." },
+        { content: "The mailbox contains only the message listed above." },
+      ]);
+      assert.match(above.reply, /^I looked in the mailbox and did not answer from it\. This is what the search returned:\n\n/);
+      assert.match(above.reply, /\[enio-m7\]/);
+      // A hand-off that names no mail is another agent's work, and stands.
+      const alarm = await turn("set an alarm for 7", [{ content: 'Enio does that — send "@operator set my alarm for 7" to do it here.' }]);
+      assert.equal(alarm.urls.length, 0);
+      assert.equal(alarm.reply, 'Enio does that — send "@operator set my alarm for 7" to do it here.');
       // A step of an automation is the executor's to judge, and email as a
       // subject is not the mailbox.
       const stepBare = await turn("do you have any messages?", [{ content: "Nobody." }], { assembled: true });
