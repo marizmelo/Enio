@@ -1422,9 +1422,10 @@ describe("the current date reaches the model", () => {
       const today = new Intl.DateTimeFormat("en-GB", { dateStyle: "full" }).format(new Date());
       const lastUser = [...sent].reverse().find((m) => m.role === "user");
       assert.ok(lastUser, "a user message reached the model");
+      // With the time of day, which is no longer in the system message.
       assert.ok(
-        String(lastUser!.content).includes(`(Today is ${today}.)`),
-        `the newest user message must carry the date; got: ${lastUser!.content}`,
+        new RegExp(`\\(Today is ${today.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, about \\d{2}:\\d{2}\\.\\)`).test(String(lastUser!.content)),
+        `the newest user message must carry the date and the time; got: ${lastUser!.content}`,
       );
       // And the transcript the user sees is untouched: the stamp is a view at
       // the model boundary, never an edit to what was said.
@@ -1449,6 +1450,47 @@ describe("the current date reaches the model", () => {
     const rulesAt = system_prompt.indexOf("Call one tool at a time");
     assert.ok(dateAt > -1 && rulesAt > -1);
     assert.ok(dateAt < rulesAt, "the date precedes the role and rules");
+  });
+
+  test("nothing above the role changes within a day", async () => {
+    // The model server reuses a request only up to its first changed
+    // character, and the system message is the first thing in it. "about
+    // 11:38" stood 600 characters in, so a minute later the role, the tool
+    // definitions and the whole conversation were read again: six to
+    // fifteen seconds before the first word, where a reused request starts
+    // in under one.
+    const registry = await buildRegistry();
+    const prompts: string[] = [];
+    const RealDate = Date;
+    try {
+      for (const at of ["2026-11-30T11:38:10", "2026-11-30T11:52:40", "2026-11-30T17:05:00"]) {
+        const fixed = new RealDate(at).getTime();
+        globalThis.Date = class extends RealDate {
+          constructor(...a: unknown[]) {
+            if (a.length) super(...(a as [number]));
+            else super(fixed);
+          }
+          static override now() {
+            return fixed;
+          }
+        } as DateConstructor;
+        const sessionId = store.startSession();
+        scriptModel([{ content: "Noted." }]);
+        await runTurn("hello", [], registry, sessionId);
+        const { system_prompt } = getDb()
+          .prepare(`SELECT system_prompt FROM turns ORDER BY id DESC LIMIT 1`)
+          .get() as { system_prompt: string };
+        prompts.push(system_prompt);
+      }
+    } finally {
+      globalThis.Date = RealDate;
+    }
+    assert.match(prompts[0]!, /Today is Monday, 30 November 2026 \(/);
+    assert.doesNotMatch(prompts[0]!, /\babout \d{1,2}:\d{2}\b/, "no time of day in the system message");
+    const stable = (p: string) => p.slice(0, p.indexOf("Call one tool at a time"));
+    assert.ok(stable(prompts[0]!).length > 500);
+    assert.equal(stable(prompts[1]!), stable(prompts[0]!), "fourteen minutes later");
+    assert.equal(stable(prompts[2]!), stable(prompts[0]!), "that afternoon");
   });
 });
 

@@ -8037,3 +8037,72 @@ connected" alone, which is also how a result that DID read can open
 (asked for theirs by the model, read from the conversation's), and would
 have replaced a good reply with the listing.
 
+### The minute left the system message (November 2026)
+
+The owner's turns were slow and asked for speed first. Measured on the
+idle model server (M4, 24 GB, Qwen3 4B at 4-bit): it reads a prompt at
+about 340 tokens a second and writes at about 27. A 5,200-token request
+it has not seen takes 15.6 seconds to its first token; the same request
+with a new last message takes 0.35 to 0.7, because the server keeps what
+it has read and reuses it up to the first character that differs.
+
+It almost never could. `dateBlock` wrote "Today is Monday, 30 November
+2026, about 11:38" 600 characters into the system message, which is the
+first thing in every request. Read off the app's own traces, consecutive
+turns of one agent shared 10 or 11 percent of their system message, and
+86 percent the one time two fell in the same minute.
+
+**What changed.** The system message says the day and the zone. The
+minute is on the newest message, where the day already was
+(`withDateOnLatest`): "(Today is Monday, 30 November 2026, about 11:38.)".
+
+- *Not dropped.* Five agents hold no clock tool and answer "what time is
+  it?" from the prompt.
+- *Not rounded to the quarter hour.* The request would still be read
+  again four times an hour, and the time would be wrong by up to
+  fourteen minutes.
+- *Not moved to the end of the system message.* It would still sit ahead
+  of the tool definitions and the conversation, which follow the system
+  text in the rendered prompt.
+
+**On the model.** Two threads of four turns, each held to one agent, the
+clock moved two minutes between turns, eight facts in memory. First
+request of turns two to four:
+
+| | reused, of the request | first token | whole turn |
+|---|---|---|---|
+| mail thread, before | 149 of 2,223 tokens | 5.6 s | 6.5 s |
+| mail thread, after | 915 of 2,223 | 3.6 s | 4.5 s |
+| plain chat, before | 149 of 1,800 | 4.5 s | 5.5 s |
+| plain chat, after | 846 of 1,803 | 2.7 s | 3.8 s |
+
+**The time is still read.** Every agent asked the time, and the day,
+two passes after and one before. The time was right to the minute in 12
+of 12 after and 6 of 6 before, read by the five agents with no clock
+tool from the message. What was wrong was wrong on both: "what is
+today's date?" is answered "I cannot verify current events, releases, or
+news from here" by the mail, coder, librarian and planner agents, 9 of
+10 after and 5 of 5 before. That is the made-up-news check taking a date
+question for one, and it is not this change's.
+
+**The larger half, not done.** What still differs every turn sits after
+the role: what memory has something on, the facts recalled for this
+message, the worked examples. In the rendered prompt the tool
+definitions and the whole conversation come after them, so about 1,300
+tokens of a 2,200-token request are still read again, 3.6 seconds of it.
+Put after the conversation, the reused part would be everything but the
+last exchange, and the first token should come in about a second; that
+figure is from the idle-server measurement and not from a turn. It moves
+recalled memory out of the system message, which every agent's use of
+memory was measured with, so it needs its own replay of the sets that
+depend on memory before it is taken.
+
+**Also seen.** The server keeps three reused requests
+(`--prompt-cache-size 3`). The router and one agent are two; a
+conversation that moves between three agents evicts one each time.
+Stopping a reply in the window does not stop the agent: the server has
+no handler for a closed stream and `runTurn` takes no signal, so the
+model writes the rest of a reply nobody is reading. And a replay against
+the owner's model server slows their chat: do not run one while they are
+using it.
+

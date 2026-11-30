@@ -135,13 +135,25 @@ The conversation so far appears above each new message. Earlier messages in it a
  * across a long conversation, and it names the timezone so "9am" means what
  * the user means. current_time stays for the exact minute and the clock
  * widget; this block covers the day and the reasoning.
+ *
+ * The day and not the minute. "about 11:38" stood here, 600 characters
+ * into a system message that is the first thing in every request, and the
+ * model server reuses what it has already read only up to the first
+ * character that differs. So a minute later it read the whole request
+ * again: role, tool definitions and the conversation, about 340 tokens a
+ * second, six seconds before the first word of a short mail turn and
+ * fifteen on a long thread, where a request it can reuse starts in under
+ * one. Consecutive turns of one agent shared a tenth of their system
+ * message. The minute rides on the newest message instead
+ * (withDateOnLatest), which is new text every turn anyway. Nothing that
+ * changes within a day belongs above the role: add it at the end, or on
+ * the message.
  */
 function dateBlock(now = new Date()): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeZone: zone }).format(now);
-  const time = new Intl.DateTimeFormat("en-GB", { timeStyle: "short", timeZone: zone }).format(now);
   return (
-    `Today is ${day}, about ${time} (${zone}). ` +
+    `Today is ${day} (${zone}). ` +
     `Your training data ends earlier than this, so your own sense of the current date, and of what is recent or latest, is out of date. ` +
     `Use the date above for anything that depends on today; never state a date from memory as if it were today's. ` +
     `Events you remember as upcoming, scheduled or "not yet held" may already have happened — that is exactly what being out of date means — so for who won, what was released, what happened or what is latest, look it up rather than answering from memory.`
@@ -171,10 +183,13 @@ function withDateOnLatest(messages: Message[], alsoSay = ""): Message[] {
   if (last < 0 || messages[last]!.role !== "user") return messages;
   const m = messages[last]!;
   if (typeof m.content !== "string") return messages;
-  const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "full" }).format(new Date());
+  const now = new Date();
+  const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "full" }).format(now);
+  // The time of day, which used to be in the system message (dateBlock).
+  const time = new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }).format(now);
   return [
     ...messages.slice(0, last),
-    { ...m, content: `${m.content}\n\n(Today is ${day}.)${alsoSay ? `\n\n${alsoSay}` : ""}` },
+    { ...m, content: `${m.content}\n\n(Today is ${day}, about ${time}.)${alsoSay ? `\n\n${alsoSay}` : ""}` },
   ];
 }
 
