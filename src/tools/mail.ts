@@ -257,14 +257,23 @@ const searchTool: BuiltinTool = {
       // The connected account is Gmail, whose message ids are addressable
       // in the browser. The link rides with each row so "open this in my
       // browser" is a fact the model can quote, not one it has to invent.
-      const printed = (list: Array<Record<string, string>>) =>
-        list.map(
-          (m) =>
-            `[${m.id}] ${clockText(String(m.date ?? "")).slice(0, 10)}  ${m.from ?? "unknown"}\n` +
+      // Which row is the newest is said, not left to be worked out. Asked
+      // "what was the last message you received?" over three rows, newest
+      // first, the reply named the second row or the bottom one ("last" in
+      // the list) in most replays, and the top one in few. Comparing dates
+      // is arithmetic, the reminders lesson again, so the harness compares
+      // them and marks one row.
+      const printed = (list: Array<Record<string, string>>) => {
+        const times = list.map((m) => Date.parse(String(m.date ?? "")));
+        const newest = list.length > 1 && times.every((t) => Number.isFinite(t)) ? times.indexOf(Math.max(...times)) : -1;
+        return list.map(
+          (m, at) =>
+            `[${m.id}] ${clockText(String(m.date ?? "")).slice(0, 10)}  ${m.from ?? "unknown"}${at === newest ? "   <- NEWEST: the last of these to arrive" : ""}\n` +
             `      ${m.subject || "(no subject)"}\n` +
             `      ${String(m.snippet ?? "").replace(/\s+/g, " ").slice(0, 140)}\n` +
             `      open: ${gmailLink(String(m.id ?? ""))}`,
         );
+      };
       if (rows.length === 0) {
         // A search for words nobody wrote. Asked "did anything important
         // arrive today?", the mail step searched for "important", then

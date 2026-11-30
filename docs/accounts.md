@@ -253,6 +253,15 @@ the next one that names no one goes back to the conversation's account.
 Opening a message from a list you just saw opens it in the mailbox it was
 listed from.
 
+With only Enio's own account connected, "you" does the same with no
+"your" in it: "do you have any emails?", "what was the last message you
+received?" and "who emailed you?" read Enio's account, because it is the
+one mailbox there is. A mail question that names nobody ("any new mail?",
+"when did the last message arrive?") is still not answered from Enio's
+mail: the reply says that no account of yours is connected and how to ask
+for Enio's. With an account of yours connected, "do you have any emails?"
+reads the conversation's account, as it always did.
+
 To move the whole conversation, use the account chip or the account's
 name, as above. "My" and "your" never move it.
 
@@ -314,9 +323,17 @@ your last email?" has an answer in an account that has been quiet for
 months. Ask about a period ("anything today?") and nothing in that period
 is the answer.
 
+**The newest message is marked.** In every list of messages the agent is
+given, Enio's own code compares the dates and marks the row that arrived
+last, so "what was the last message?" does not depend on the model
+comparing dates. It usually names that row now; when a reply's date looks
+wrong, the notice under it says which account was searched and you can ask
+for the list.
+
 **Mail questions are answered from the mailbox.** With an account
 connected, a question about what is in the mailbox is looked up before it
-is answered, and the mail agent does not pass mail on to another agent: if
+is answered, including one that only says a message was received or
+arrived ("what was the last message you received?"), and the mail agent does not pass mail on to another agent: if
 its reply would send you to one for something that is mail, Enio reads the
 mailbox and answers from it, or shows you what the search returned. (The
 operator reads the Mail app on this computer, which is a different mailbox

@@ -160,3 +160,34 @@ test("nothing in the default thirty days: the newest messages are listed, said t
   assert.equal(text(await search.run({})), "No messages matched in sam@example.com.");
   assert.deepEqual(queries, ["newer_than:30d", "newer_than:10y"]);
 });
+
+test("the newest row of a listing is marked, whatever order the rows came in", async () => {
+  // Asked for the last message over three rows the model named the second
+  // one, or the bottom one, more often than the top. Which is newest is
+  // the harness's to say.
+  const marked = (out: string) => out.split("\n").filter((line) => /<- NEWEST/.test(line));
+  const THREE = [
+    { id: "q1", from: "Ana Costa <ana@example.net>", subject: "Dinner", date: "2026-11-27T08:02:00", snippet: "At eight?" },
+    { id: "q2", from: "Marta Reis <marta@reis-accounting.example>", subject: "Dinner bill", date: "2026-11-29T16:30:00", snippet: "Split three ways." },
+    { id: "q3", from: "Tom Hale <tom@example.org>", subject: "Dinner photos", date: "2026-11-28T10:00:00", snippet: "Here they are." },
+  ];
+  bridge(THREE);
+  let out = text(await search.run({ query: "dinner" }));
+  assert.deepEqual(marked(out), ["[q2] 2026-11-29  Marta Reis <marta@reis-accounting.example>   <- NEWEST: the last of these to arrive"]);
+  // The rows stay in the order the mailbox gave them.
+  assert.ok(out.indexOf("[q1]") < out.indexOf("[q2]") && out.indexOf("[q2]") < out.indexOf("[q3]"));
+
+  // One row has nothing to be newer than, and a date that cannot be read
+  // marks none: a wrong mark is worse than no mark.
+  bridge([THREE[0]!]);
+  assert.deepEqual(marked(text(await search.run({ query: "dinner" }))), []);
+  bridge([THREE[0]!, { ...THREE[1]!, date: "yesterday" }]);
+  assert.deepEqual(marked(text(await search.run({ query: "dinner" }))), []);
+
+  // The listings that stand in for a search that found nothing mark it too.
+  bridge(THREE);
+  out = text(await search.run({ query: "important" }));
+  assert.match(out, /did NOT match/);
+  assert.equal(marked(out).length, 1);
+  assert.match(marked(out)[0]!, /^\[q2\]/);
+});

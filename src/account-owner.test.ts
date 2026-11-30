@@ -286,6 +286,60 @@ describe("whose account it is", () => {
     }
   });
 
+  test("Enio as the one who has the mail, with no possessive to say so", () => {
+    for (const said of [
+      "what was the last message you received?",
+      "what's the last message you got?",
+      "what is the most recent email you've received",
+      "do you have any emails?",
+      "do you have any emails unread?",
+      "did you get any mail today?",
+      "have you got mail",
+      "have you received a message from Tom?",
+      "what mail do you have",
+      "which messages did you get this week?",
+      "who sent you the last message?",
+      "who emailed you last?",
+      "has Lena sent you an email?",
+      // "Your", with no verb of looking for ownerAsked to hear.
+      "what is your last email",
+      "your last email?",
+      "what was your most recent email about",
+      "what are your emails right now",
+      "any of your unread emails from Tom?",
+    ]) {
+      assert.equal(acc.agentHoldsAsked(said), true, said);
+    }
+    for (const said of [
+      // The person's, or nobody's.
+      "what was the last message I received?",
+      "do I have any emails?",
+      "any new mail?",
+      "when did the last message arrive?",
+      // "You" doing something else.
+      "can you check for new mail?",
+      "did you send the email?",
+      "what was your last message?",
+      "do you have a pen?",
+      "I sent you the address earlier",
+      "do you know how email works?",
+      // An address, or a message Enio wrote.
+      "what's your email?",
+      "what is your email address",
+      "there's a typo in your last email",
+      "in your emails you always sign off with Enio",
+      "resend your last email to Ana",
+      "what did your last email to Tom say?",
+      // Somebody else's "you".
+      "message Tom and ask did you get the email I sent",
+      "Ana says did you get my email",
+      'reply "did you receive the message?" to Tom',
+      "Forwarded:\ndo you have any emails for me",
+    ]) {
+      assert.equal(acc.agentHoldsAsked(said), false, said);
+    }
+  });
+
   test("a message long enough to hold someone else's words is left alone", () => {
     // Pasted mail has no quotation marks around it, and its author's
     // "check your inbox" is not the person asking.
@@ -1213,7 +1267,89 @@ describe("whose account it is", () => {
         assert.match(outputs.join("\n"), /No account of yours is connected/);
         assert.equal(turnCalls.filter((c) => /script\.google\.com/.test(c.url)).length, 0);
       }
+      // "You" with no possessive, and Enio's is the one mailbox there is
+      // (agentHoldsAsked). It was refused as nobody's: "No account of yours
+      // is connected", to "what was the last message you received?".
+      {
+        const { runTurn } = await import("./agent.js");
+        const registry = { all: mailTools, byName: new Map(mailTools.map((t) => [t.name, t])), dropped: [] };
+        const ask = async (text: string, model: Array<{ content?: string; tool?: { name: string; args: unknown } }>) => {
+          const made = stubScript([ONE_MESSAGE], model);
+          const outputs: string[] = [];
+          const result = await runTurn(text, [], registry, store.startSession(), { onToolEnd: (_n, o) => outputs.push(String(o)) }, { specialist: "mail" });
+          return { urls: made.filter((c) => /script\.google\.com/.test(c.url)).map((c) => c.url), outputs: outputs.join("\n"), reply: result.reply };
+        };
+        // Answered about the conversation, with no call: looked for, in
+        // Enio's own, and answered from that.
+        const received = await ask("what was the last message you received?", [
+          { content: "The last message I received was from you, asking to take a note." },
+          { content: "The last message in my own inbox is from ana@example.net, about dinner." },
+        ]);
+        assert.equal(received.urls.length, 1);
+        assert.match(received.urls[0]!, /enio@example\.com/);
+        assert.doesNotMatch(received.outputs, /No account of yours is connected/);
+        assert.equal(received.reply, "The last message in my own inbox is from ana@example.net, about dinner.");
+        // "Your", with no verb of looking: the same.
+        const yours = await ask("what is your last email", [
+          { content: "There are no emails in the mailbox." },
+          { content: "My last email is from ana@example.net, about dinner." },
+        ]);
+        assert.match(yours.urls[0]!, /enio@example\.com/);
+        assert.equal(yours.reply, "My last email is from ana@example.net, about dinner.");
+        // The model's own call is read from Enio's too.
+        const called = await ask("do you have any emails?", [
+          { tool: { name: "search_email", args: {} } },
+          { content: "One, from ana@example.net." },
+        ]);
+        assert.match(called.urls[0]!, /enio@example\.com/);
+        assert.equal(called.reply, "One, from ana@example.net.");
+        // Nobody named: still not read. Whose mail "any new mail?" means
+        // is the person's to say.
+        const unowned = await ask("when did the last message arrive?", [{ content: "This morning." }, { content: "No account of yours is connected." }]);
+        assert.equal(unowned.urls.length, 0);
+        assert.match(unowned.outputs, /No account of yours is connected/);
+        // The look read nothing and the retry presents mail all the same:
+        // a colleague and a meeting, or "my own account has no new mail"
+        // of an account nobody read. The tool's sentence is the reply,
+        // and not "I looked in the mailbox", which would not be true.
+        for (const invented of [
+          'The last message that arrived is from your colleague, Alex Chen: "The review is on Friday."',
+          "My own account has no new mail. The user's account is not connected.",
+        ]) {
+          const made = await ask("what was the last message that arrived?", [{ content: "It arrived this morning." }, { content: invented }, { content: invented }]);
+          assert.equal(made.urls.length, 0);
+          assert.match(made.reply, /^No account of yours is connected\. The only connected account is my own account/, invented);
+          assert.doesNotMatch(made.reply, /I looked in the mailbox|Alex Chen|no new mail/, invented);
+        }
+        // The same when the refused call was the model's own.
+        const own = await ask("any new mail?", [
+          { tool: { name: "search_email", args: {} } },
+          { content: "My own account has no new mail. The user's account is not connected." },
+        ]);
+        assert.equal(own.urls.length, 0);
+        assert.match(own.reply, /^No account of yours is connected\. The only connected account is my own account/);
+        // A reply that already gives the tool's sentence stands as written.
+        const said = await ask("any new mail?", [
+          { tool: { name: "search_email", args: {} } },
+          { content: "No account of yours is connected. Only my own is, and I did not read it." },
+        ]);
+        assert.equal(said.reply, "No account of yours is connected. Only my own is, and I did not read it.");
+        // And theirs asked for is theirs, with "you" somewhere else in it.
+        const mine = await ask("can you tell me the last message I received?", [{ content: "It was from Tom." }, { content: "No account of yours is connected." }]);
+        assert.equal(mine.urls.length, 0);
+      }
       for (const a of theirs) put(a);
+      // With an account of theirs connected, "you" chooses nothing: the
+      // mailbox a conversation reads is read, as before.
+      {
+        const { runTurn } = await import("./agent.js");
+        const registry = { all: mailTools, byName: new Map(mailTools.map((t) => [t.name, t])), dropped: [] };
+        const made = stubScript([ONE_MESSAGE], [{ content: "From you, a moment ago." }, { content: "The last one is from ana@example.net." }]);
+        await runTurn("what was the last message you received?", [], registry, store.startSession(), {}, { specialist: "mail" });
+        const urls = made.filter((c) => /script\.google\.com/.test(c.url)).map((c) => c.url);
+        assert.equal(urls.length, 1);
+        assert.doesNotMatch(urls[0]!, /enio@example\.com/);
+      }
 
       // Only theirs is connected. Asked for ENIO'S, theirs is read and the
       // result says what it is.

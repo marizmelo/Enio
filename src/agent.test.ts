@@ -1129,6 +1129,18 @@ describe("a question about what is in the mailbox", () => {
       "ok, but is the last read email",
       "the last email?",
       "what was the most recent email about",
+      // A message that was received, arrived or was sent to somebody is
+      // mail, with no mail word beside it.
+      "what was the last message you received?",
+      "what's the last message you got?",
+      "what was the last message that arrived?",
+      "which message came in last?",
+      "when did the last message arrive?",
+      "who sent you the last message?",
+      "who sent me the last message?",
+      "the last message I got, who is it from?",
+      "what's the newest message you've received?",
+      "what messages have arrived",
     ]) {
       assert.equal(asksForMailbox(said), true, said);
     }
@@ -1140,6 +1152,14 @@ describe("a question about what is in the mailbox", () => {
       // "message" with "last" is as likely the reply before as mail.
       "what was your last message?",
       "repeat the last message",
+      "what was my last message?",
+      "what did I say in my last message?",
+      "the last message I sent you",
+      "ignore my last message",
+      // Received, and said to be this conversation's.
+      "what was the last message you got from me?",
+      "what was the last message you received in this conversation?",
+      "which message came in last here?",
       "what is the last email address I gave you?",
       "reply to the last email from Tom",
       "do you know how email works?",
