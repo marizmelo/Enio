@@ -845,6 +845,20 @@ MCP server. People reach for MCP when they needed a skill.
   the newest message was eleven weeks old. A default window that comes up
   empty now lists the newest messages whatever their age, said to be
   older; a window the call named does not.
+- The mail agent said it could not see things it had not looked for.
+  "How much is the arm in Lena's quote?" got "I don't have access to
+  Lena's quote or its context", and "when did Lena send the quote?" got
+  "I do not have any emails from Lena… would you like me to search?",
+  with a mailbox connected and no call. The check for a denied account
+  (`deniesMailAccess`) hears only "access to your email / account". A
+  denial in the mail agent with no tool called at all (`deniedUnlooked`,
+  closed shapes in `deniesWithoutLooking`) is sent back to search with
+  its own words, or to say in one sentence whose work it is when the
+  question is not mail: told only to search, the weather would be looked
+  for in the inbox. Nothing is searched for it, unlike a question about
+  the mailbox: what to look for is in the question. Read only where
+  nothing ran, because after a search "I don't see a message from Tom" is
+  the finding.
 - "Try again" reached the model as two words under the reply it was
   about. After a redirect it wrote the redirect again, and again on a
   second try; every check that reads the person's words read "try again",

@@ -320,7 +320,9 @@ is answered, and the mail agent does not pass mail on to another agent: if
 its reply would send you to one for something that is mail, Enio reads the
 mailbox and answers from it, or shows you what the search returned. (The
 operator reads the Mail app on this computer, which is a different mailbox
-from a connected account.)
+from a connected account.) The same goes for "I don't have access to
+that": said about something that could be in a message, before any
+search, it is sent back to search first.
 
 **Writing and sending.** Ask Enio to send, reply or draft, and it writes the
 message and stops. The reply shows the whole message and says it has not been
