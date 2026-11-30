@@ -7482,3 +7482,115 @@ The test pins a computer in California and one in Tokyo against the
 instants the script returns. Still wrong on the script route: an event
 with no time is listed as 00:00 to 00:00, because the script does not
 say that it is one. Saying so needs a script version.
+
+### Asked what is in the mailbox, the mail agent looks (November 2026)
+
+The owner, with one Google account connected and mail tools on the mail
+agent: "do you have any messages?" was answered `Enio does that — send
+"@operator check my inbox" to do it here.` Then "try again", the same.
+The next day "do you have any emails unread?", the same. The route was
+right each time (mail, by the fast router), `search_email` was held, the
+account was named in the role, and no tool was called.
+
+**It did not reproduce, and then it did.** The same questions in a new
+conversation, on the model, against a stand-in mailbox set up as the
+owner's is (one account, the person's, labelled "Enio's"): nine of ten
+searched, one answered "no messages" with no call. The owner's turns were
+not in a new conversation. They came after four turns about notes, whose
+replies are the harness's ("Where should this note go? … the Notes app on
+this Mac"). With those eight messages in front, three phrasings, four
+passes each:
+
+| asked | what came back, 4 of 4 |
+|---|---|
+| do you have any messages? | the redirect to the operator |
+| do you have any emails unread? | "I found no unread emails in your inbox", no call |
+| what are your emails right now | an inbox made up, withdrawn as "I made that up — I have no way to check current releases or news… Ask @researcher" |
+| check my email | a search, and the three messages |
+
+Twelve of twelve with no call, and three different replies. The fourth
+row is the existing owner check (`unreadAsked`): "my" names an owner with
+a mailbox, so a turn that did not look in it is sent back with the search
+made for it. The other three have no owner's word ("you" is not "your"),
+or name one with no mailbox of their own ("your", with only the person's
+account connected), so nothing held them to a look.
+
+**What was built.** `asksForMailbox` (`agent.ts`): a closed list of the
+ways a line asks what is in the mailbox now. On the mail agent, in a
+conversation, such a question with no `search_email` and no `read_email`
+this turn takes the path the owner check already had: the reply is
+withdrawn, the harness makes the search, and the question is answered
+from the result. The correction does not say whose mailbox when no
+owner's word chose one; the result says. Such a question is also no
+longer a "current world" fabrication: that check is for an agent with no
+way to look, and it had sent the person to the researcher from the agent
+holding the tool.
+
+A retry with the result in hand passed on "a tool ran", which the
+harness's own search always satisfies. Seen in two turns of the first
+twelve replayed with the fix: the search result, then the redirect to
+the operator again. A retry that still sends the person to another agent
+(`handsOff`, the shared rules' own sentence) is replaced by what the
+search returned, under one line saying so.
+
+**On the model, with both.** The same stand-in mailbox, three kinds of
+thread:
+
+| thread before the question | mail questions | read the mailbox and answered from it |
+|---|---|---|
+| the four turns about notes | 12 | 12 (9 by the correction, 3 "check my email" by themselves) |
+| those, then the question and its redirect | 6 | 6 |
+| none | 6 | 6 |
+
+The replacement for a retry that redirects did not fire in these 24; it
+is held by a test and by the two turns that showed the need. Read in the
+replies, and not fixed: the search lists recent mail and does not know
+what is unread, and asked about unread mail the reply calls all of it
+unread. One reply of twelve said "as listed above" about a listing the
+person cannot see. And a correct listing drew "Not found in this turn's
+sources: From Lena Fischer, From GitHub… These may be invented" in 4 of
+33 turns that read, before the fix as after: the grounding check takes
+"From" for the first word of a name.
+
+The three-mailbox replay (`scripts/whose-account-live.mjs`, one pass, 18
+judged turns): 12 right, 5 with no call, 1 wrong, which is where it
+stood. The wrong one is "has Lena replied to you yet?", unheard before
+and still. The new check fired once, on "any new mail?", and the search
+it made was in the account that conversation reads.
+
+**Considered and declined.**
+
+- *Rewording the role or the shared rules.* "Search before you answer —
+  never guess what is in the inbox" is already the role's second
+  sentence, and the redirect is the shared rules' example imitated. A
+  line in the prompt had not held, and moving the examples moves every
+  other agent's redirects with them.
+- *Searching before the model on every mail turn*, as the researcher's
+  seed does. Most mail turns already search, a turn that opens a listed
+  message or writes one has no use for a listing, and the seed would be
+  the wrong query for "anything from Tom?". The read is made only when
+  the turn made none.
+- *Judging the reply.* Three shapes in twelve turns; the redirect alone
+  would have left the other two. What they share is the question and the
+  missing call (the operator lesson, again).
+- *A wide grammar.* Email as a subject ("do you know how email works?",
+  "any email client you like?"), a message somebody points at ("summarise
+  this email") and a message to write are left out, and a step of an
+  automation is the executor's to judge. A request the list misses is
+  handled as before; a false hit reads a mailbox nobody asked about.
+  `agent.test.ts` holds both lists.
+
+**One expectation changed on purpose.** With only Enio's account
+connected, "check my email" answered "Nothing new." with no call used to
+stand, on the reasoning that there was nothing of theirs for the harness
+to read. It is now sent to look: the tool refuses ("No account of yours
+is connected"), Enio's inbox is still not read as theirs, and the reply
+is written from the refusal.
+
+**Not fixed.** "try again" after a redirect went to the generalist and
+repeated the redirect from the thread: a conversation that already holds
+the bad reply still has it to imitate, for any question the list does
+not hear. The owner's account is stored as theirs and labelled "Enio's"
+(it was connected under Connections; Enio's own is connected under
+Settings), so replies call it "Enio's inbox" and "your inbox" by turns.
+That is a setting, and theirs to move.
