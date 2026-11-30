@@ -663,8 +663,32 @@ export function connectedMailAccount(kind: "read" | "send"): PickedAccount | nul
   // failure the owner model exists for; the agent's mail is read when the
   // person chose it (conversation or default) or named it, never by
   // fallback. Sending is the opposite: the agent's address IS the default.
-  if (kind === "read" && account.owner === "agent" && !turn().active && !defaultAccountId() && turn().asked !== "agent") return null;
+  if (kind === "read" && account.owner === "agent" && !turn().active && !defaultAccountId() && turn().asked !== "agent" && !readAsOnlyMailbox()) return null;
   return picked(account);
+}
+
+/**
+ * The one exception to "never by fallback": a person asked about mail and
+ * named nobody, and Enio's own account is the only one that can read any.
+ *
+ * The rule was written for two mailboxes, and for one it refused nearly
+ * everything: "show me the email", "any new mail?", "is the last read
+ * email", and "try again" after any of them all ended on "No account of
+ * yours is connected … ask for Enio's inbox by name", to someone whose
+ * only mailbox is Enio's and who had been asking about it all along. What
+ * the rule protects is that Enio's mail is never PRESENTED as the
+ * person's, and that is kept another way: the tool's result opens by
+ * saying whose it is (mailReadAccount), and a reply that calls it "your
+ * inbox" is withdrawn (misownedAccount in agent.ts).
+ *
+ * Not when they said "my": theirs was asked for and there is none, which
+ * is the answer. Not in a step of an automation, which has nobody's words
+ * and its own Account setting. And not with any account of theirs
+ * connected, or one whose owner was never set: then there is a choice,
+ * and a fallback would be making it.
+ */
+export function readAsOnlyMailbox(): boolean {
+  return turn().asked === null && turn().message !== null && !turn().pinned && onlyAgentReadsMail();
 }
 
 /** Whether any connected account can read mail at all — the question the
@@ -1077,30 +1101,48 @@ export function ownerAsked(text: string): AccountOwner | null {
  * is one mailbox it can mean.
  */
 const MAIL_SAID = "(?:e-?mails?|mails?|messages?)";
-const YOU_HOLD: RegExp[] = [
+/** The shapes, for one side of the conversation: who has the mail, who it
+ *  was sent to, whose it is. */
+const holdShapes = (subject: string, object: string, possessive: string): RegExp[] => [
   // do you have any emails, did you get any mail today, have you got mail
-  new RegExp(`\\b(?:do|did|have)\\s+you\\s+(?:have|get|got|gotten|receive|received)\\b[^.?!;\\n]{0,30}?\\b${MAIL_SAID}\\b`, "i"),
+  new RegExp(`\\b(?:do|did|have)\\s+${subject}\\s+(?:have|get|got|gotten|receive|received)\\b[^.?!;\\n]{0,30}?\\b${MAIL_SAID}\\b`, "i"),
   // what mail do you have, which messages did you get
-  new RegExp(`\\b(?:what|which)\\s+${MAIL_SAID}\\s+(?:do|did|have)\\s+you\\b`, "i"),
+  new RegExp(`\\b(?:what|which)\\s+${MAIL_SAID}\\s+(?:do|did|have)\\s+${subject}\\b`, "i"),
   // the last message you received, the emails you've got
-  new RegExp(`\\b${MAIL_SAID}\\s+(?:that\\s+|which\\s+)?you(?:'ve|\\s+have)?\\s+(?:just\\s+)?(?:have|received|got|gotten)\\b`, "i"),
+  new RegExp(`\\b${MAIL_SAID}\\s+(?:that\\s+|which\\s+)?${subject}(?:'ve|\\s+have)?\\s+(?:just\\s+)?(?:have|received|got|gotten)\\b`, "i"),
   // who sent you the last message, who emailed you
-  new RegExp(`\\bsent\\s+you\\s+(?:(?:the|that|an?|any|your)\\s+)?(?:(?:last|latest|newest|most\\s+recent)\\s+)?${MAIL_SAID}\\b`, "i"),
-  /\bwho\s+(?:has\s+|just\s+)?(?:e-?mailed|mailed|written\s+to|wrote\s+to)\s+you\b/i,
+  new RegExp(`\\bsent\\s+${object}\\s+(?:(?:the|that|an?|any|${possessive})\\s+)?(?:(?:last|latest|newest|most\\s+recent)\\s+)?${MAIL_SAID}\\b`, "i"),
+  new RegExp(`\\bwho\\s+(?:has\\s+|just\\s+)?(?:e-?mailed|mailed|written\\s+to|wrote\\s+to)\\s+${object}\\b`, "i"),
   // what is your last email, your unread emails, what are your emails right
   // now. ownerAsked wants a verb of looking before "your", and these have
   // none. "Your email" bare is an address or a message Enio wrote ("a typo
   // in your email"), so it takes a word of which one, or the plural.
-  /(?<!\bin\s)\byour\s+(?:(?:last|latest|newest|most\s+recent|recent|new|unread)\s+){1,2}(?:e-?mails?|mail)\b(?!\s+(?:address(?:es)?|to\b))/i,
-  /(?<!\bin\s)\byour\s+e-?mails\b(?!\s+to\b)/i,
+  new RegExp(`(?<!\\bin\\s)\\b${possessive}\\s+(?:(?:last|latest|newest|most\\s+recent|recent|new|unread)\\s+){1,2}(?:e-?mails?|mail)\\b(?!\\s+(?:address(?:es)?|to\\b))`, "i"),
+  new RegExp(`(?<!\\bin\\s)\\b${possessive}\\s+e-?mails\\b(?!\\s+to\\b)`, "i"),
 ];
-export function agentHoldsAsked(text: string): boolean {
+const TELLS_THE_PERSON =
+  /^\s*(?:(?:please|can\s+you|could\s+you|ok|okay|now|hey|hi)[\s,]+)*(?:tell|remind|ask|email|e-mail|message|text|write|send|forward)\s+(?:me|us)\b/i;
+const YOU_HOLD = holdShapes("you", "you", "your");
+const I_HOLD = holdShapes("(?:i|we)", "(?:me|us)", "(?:my|our)");
+const saysWhoHolds = (text: string, shapes: RegExp[]): boolean => {
   if (text.length > ASKED_AT_MOST || /\n/.test(text.trim())) return false;
   const whole = unquoted(text);
-  // "Message Tom and ask did you get the email": that "you" is Tom.
-  if (WRITES_TO_SOMEONE.test(whole)) return false;
+  // "Message Tom and ask did you get the email": that "you" is Tom, and
+  // "tell Ana I got the email" asks for nothing to be read.
+  // "Can you tell me the last message you received?" opens the same way
+  // and is said to nobody else.
+  if (WRITES_TO_SOMEONE.test(whole) && !TELLS_THE_PERSON.test(whole)) return false;
   const own = ownWords(whole);
-  return YOU_HOLD.some((shape) => shape.test(own));
+  return shapes.some((shape) => shape.test(own));
+};
+export function agentHoldsAsked(text: string): boolean {
+  return saysWhoHolds(text, YOU_HOLD) && !saysWhoHolds(text, I_HOLD);
+}
+/** The same said of themselves: "the last message I received", "do I have
+ *  any emails?". With only Enio's account connected that is a question
+ *  about a mailbox that is not there, and must not be read off Enio's. */
+export function personHoldsAsked(text: string): boolean {
+  return saysWhoHolds(text, I_HOLD) && !saysWhoHolds(text, YOU_HOLD);
 }
 
 /** Enio's own account can read mail and no other account can. */

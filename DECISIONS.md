@@ -7932,7 +7932,8 @@ message from them that is not there. "Who emailed you last?" searched for
 The three account-marked-as-theirs sets cannot reach `agentHoldsAsked`,
 which is off with an account of the person's connected.
 
-**Open, and the owner's to decide.** With only Enio's own account
+**Open, and the owner's to decide** (decided the same day: next entry).
+With only Enio's own account
 connected, a mail question that names nobody is not read: "show me the
 email", "any new mail?", "is the last read email", and "try again" after
 one of them. That is the rule that Enio's mail is never read by fallback,
@@ -7952,3 +7953,87 @@ not contain" as a denial.
 any messages?" had been replayed with the stand-in marked as the
 person's, where it is read. Marked as Enio's it was refused, and that was
 the state on the owner's Mac.
+
+### Enio's own mailbox is read when it is the only one (November 2026)
+
+Put to the owner by the entry above, and answered yes.
+
+**The rule being narrowed.** Enio's mail is read when the person chose it
+(the conversation, the default) or asked for it, never by fallback. It
+was written when "check my email" was answered from Enio's inbox and
+called the person's. It assumes a second mailbox to fall back from. With
+Enio's own the only account, a question that names nobody had nowhere
+else to go and was refused: in the owner's own conversation shape, "ok,
+but is the last read email", "show me the email" and "try again" ended
+on "No account of yours is connected", six replays of six.
+
+**What changed.** `readAsOnlyMailbox`: a person's message this turn, no
+owner heard in it, no step's account, and every account that can read
+mail is Enio's own. Then the picker hands over Enio's account.
+
+- *Not for "my".* Theirs was asked for and there is none; that is the
+  answer, and it is still given. The same for "do I have any emails?"
+  and "the last message I received": with a question that names nobody
+  now read, those had to be heard as theirs (`personHoldsAsked`, the
+  mirror of the entry above), or they would be read off Enio's.
+- *Not with any account of theirs connected, or one whose owner was
+  never set.* Then there are two mailboxes and a fallback would be
+  choosing between them, which is what the rule forbids.
+- *Not in a step of an automation.* A step has nobody's words and its
+  own Account setting, and what steps do with mail was measured under
+  the old behaviour (`scripts/step-bench.mjs`).
+- *Not by making Enio's the default account.* That is the owner's
+  setting, it would also move sends and the calendar, and it would stay
+  set after an account of theirs was connected.
+
+**What the old rule protected, kept another way.** That Enio's mail is
+not presented as the person's. Reading it brought the failure straight
+back: replayed with the read allowed and nothing else, 5 replies of 10
+that named nobody said "the last message in your inbox is from Google".
+Two things hold it now.
+
+- The result opens "This is my own account (…), the only account
+  connected. It is my mail, not yours: no account of yours is
+  connected." In Enio's voice to the person, because a floor shows a
+  result as the tool wrote it; the first wording said "the user's" and
+  was shown to the user.
+- A reply that still says "your inbox / mailbox / email / mail" and
+  nowhere "my …" keeps its answer and gets one line from the harness
+  under it: "That is my own account (…), not yours. No account of yours
+  is connected." Not a withdrawal and a second answer: on most of these
+  turns the one corrective round was already spent (the look was the
+  harness's), the existing check for it (`misownedAccount`) is off when
+  Enio's was asked for, and the answer itself was right. True whenever
+  it is said, since it is said only where nothing of theirs can read
+  mail.
+
+**On the model**, the account marked Enio's own, 30 turns on the final
+code: the 22 that name nobody or name Enio all read the mailbox. In 11
+the model said "my inbox" itself, in 7 the harness line is under the
+reply, 2 are the search result shown, which opens with whose it is, and
+2 name no owner at all ("No email from Lena Fischer was found in the
+last 90 days"); none is left calling it the person's. "Check my email"
+and "do I have any new emails?" are refused as before. The owner's
+thread: "is the last read email" and "show me the email" end on the
+search result shown, as they do with the account marked as the
+person's; "try again" searched for the album in the operator's old reply
+and said it is not there.
+
+The sets with an account of the person's connected were not replayed
+again: `readAsOnlyMailbox` and `personHoldsAsked` are both off there, and
+the suite holds the two-account turns.
+
+**Not fixed, seen in this replay.** With a mailbox now readable, the
+denial check of two entries above fires where it could not before: "what
+was my last message?" answered "I don't have access to a record of your
+previous messages" is sent to search, and came back "I searched Enio's
+inbox for 'last message'". "How much is the arm in Lena's quote?" in a
+new conversation went to the researcher and was answered about a film.
+One reply added "I wrote a reply to it", which did not happen.
+
+**Tightened on the way.** The refusal is matched by its whole opening
+(`REFUSED_AS_NOBODYS`). The commit before matched "No account of yours is
+connected" alone, which is also how a result that DID read can open
+(asked for theirs by the model, read from the conversation's), and would
+have replaced a good reply with the listing.
+
