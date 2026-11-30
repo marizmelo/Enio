@@ -841,6 +841,57 @@ function asksAboutCalendar(text: string): boolean {
   return /\b(?:calendar|schedule|agenda|appointment|meeting|event|todo|to-do|task)s?\b/i.test(text);
 }
 
+/**
+ * A question about what is in the mailbox now: "do you have any emails
+ * unread?", "what are your emails right now", "any new mail?".
+ *
+ * The owner check below (unreadAsked) hears "my" and "your". These have
+ * neither, or name an owner with no mailbox of their own, so nothing held
+ * the mail agent to a look: after a conversation about notes, "do you have
+ * any messages?" was answered with a redirect to the operator, "do you
+ * have any emails unread?" with "I found no unread emails", and "what are
+ * your emails right now" with an inbox made up whole, twelve turns of
+ * twelve with no call. What is in a mailbox is never in the thread.
+ *
+ * Closed forms, and narrow on purpose. Email as a subject is not the
+ * mailbox ("do you know how email works?", "any email client you like?"),
+ * a message somebody is pointing at is already here ("summarise this
+ * email"), and writing one is the outbox's. A request these miss is
+ * handled as it was before.
+ */
+const MAILBOX = "(?:e-?mails?|mails?|inbox|messages?)(?!\\s+(?:clients?|apps?|address(?:es)?|providers?|accounts?|servers?|templates?|signatures?|settings?|services?|programs?|marketing|etiquette))\\b";
+const MAILBOX_FORMS: RegExp[] = [
+  // check my email, show me the latest emails, read the email from Lena
+  new RegExp(`^\\s*(?:please\\s+|(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?)?(?:check|show|list|get|fetch|read|open|look\\s+(?:at|in|through)|go\\s+through)\\b.{0,40}?\\b${MAILBOX}`, "i"),
+  // do you have any messages, did I get any mail today, have you got mail
+  new RegExp(`\\b(?:do|did|have)\\s+(?:i|you|we)\\s+(?:have|get|got|receive|received)\\b.{0,30}?\\b${MAILBOX}`, "i"),
+  new RegExp(`\\bhave\\s+(?:i|you|we)\\s+got\\b.{0,30}?\\b${MAILBOX}`, "i"),
+  // is there any new mail, any emails from Tom, unread messages?
+  new RegExp(`\\b(?:is|are)\\s+there\\b.{0,30}?\\b${MAILBOX}`, "i"),
+  new RegExp(`\\b(?:any|new|unread|latest|recent|newest)\\s+(?:\\w+\\s+){0,2}?${MAILBOX}`, "i"),
+  // what is in my inbox, what are your emails right now, what mail do I have
+  new RegExp(`\\bwhat(?:'s|’s|\\s+is|\\s+are)\\s+(?:in|on)\\s+(?:my|your|the|our)\\s+${MAILBOX}`, "i"),
+  new RegExp(`\\bwhat(?:'s|’s|\\s+is|\\s+are)\\s+(?:my|your|the|our)\\s+(?:\\w+\\s+)?${MAILBOX}`, "i"),
+  new RegExp(`\\bwhat\\s+${MAILBOX}\\s+(?:do|did|have)\\s+(?:i|you|we)\\b`, "i"),
+  new RegExp(`\\banything\\b.{0,20}?\\b(?:in|on)\\s+(?:my|your|the|our)\\s+${MAILBOX}`, "i"),
+];
+export function asksForMailbox(text: string): boolean {
+  const said = text.trim();
+  // A line the person typed. Longer, or over several lines, something was
+  // pasted in, and "check your inbox" inside it is its author talking.
+  if (!said || said.length > 200 || /\n/.test(said)) return false;
+  if (/\b(?:this|that|these|those|the\s+following|the\s+attached|attached)\s+(?:\w+\s+)?(?:e-?mails?|mails?|messages?)\b/i.test(said)) return false;
+  if (/^\s*(?:how|why)\b/i.test(said)) return false;
+  if (composeIntent(said) || requestsCompose(said)) return false;
+  return MAILBOX_FORMS.some((form) => form.test(said));
+}
+
+/** A reply that hands the request to another agent, in the shared rules'
+ *  own form: Enio does that — send "@operator check my inbox". */
+function handsOff(reply: string): boolean {
+  return /\bsend\s+["“”'‘]@[a-z]/i.test(reply);
+}
+
 /** A reply handing Enio's own things to the user: "your calendar", "your inbox". */
 function claimsUsersOwn(reply: string): boolean {
   return /\byour (?:own )?(?:calendar|events?|schedule|agenda|to-?dos?|tasks?|inbox|e-?mail|mail|account|drive|contacts?)\b/i.test(reply);
@@ -3152,10 +3203,19 @@ async function runTurnInner(
   // news question: the planner was told to defer to @researcher about its
   // own calendar. A calendar question goes to the calendar check below.
   const calendarQuestion = specialistName === "planner" && asksAboutCalendar(userInput);
+  // The same for the mail agent and its mailbox (asksForMailbox). "What are
+  // your emails right now" is a question about now, and the made-up inbox
+  // it got was withdrawn as news: "I have no way to check current releases
+  // … ask @researcher", from the agent holding search_email.
+  // Not a step of an automation: its text is a prompt, nobody's question,
+  // and a step is judged by the executor on what it called.
+  const mailboxQuestion =
+    specialistName === "mail" && !overrides.assembled && allowedToolNames.has("search_email") && asksForMailbox(userInput);
   const fabricatedCurrent =
     !toolRanThisTurn &&
     !alreadyKnown &&
     !calendarQuestion &&
+    !mailboxQuestion &&
     !activeTools.some((t) => WEB_TOOL_NAMES.has(t.name)) &&
     asksAboutCurrentWorld(userInput) &&
     assertsFreshFact(reply) &&
@@ -3211,8 +3271,14 @@ async function runTurnInner(
   // and no call reached it. What ran is known by account (turnMailReads),
   // so opening a message in the mailbox that WAS asked for is not this.
   const askedMailOf = specialistName === "mail" && !asksAboutCalendar(userInput) ? askedOwnerThisTurn() : null;
-  const unreadAsked =
+  const ownerUnread =
     askedMailOf !== null && allowedToolNames.has("search_email") && canReadMailOf(askedMailOf) && !mailReadOf(askedMailOf);
+  // Asked what is in the mailbox, with no owner's word to go by, and no
+  // mail tool called at all. Judged on the calls and not on the reply,
+  // which came in three shapes (asksForMailbox).
+  const mailboxUnread =
+    mailboxQuestion && !steps.some((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email"));
+  const unreadAsked = ownerUnread || mailboxUnread;
   // A reading agent that announced a lookup as its last words and stopped.
   const announcedLookup =
     (specialistName === "mail" || specialistName === "researcher") && trailingAnnouncement(reply);
@@ -3313,7 +3379,7 @@ async function runTurnInner(
                 : rewriteFromSources
                   ? `That answer named things not found in its sources (${inventedNames.slice(0, 3).join(", ")}). Writing it again from the sources.`
                   : unreadAsked
-                    ? `That answer came without looking in ${askedMailOf === "agent" ? "Enio's own mailbox" : "your mailbox"}. Reading it.`
+                    ? `That answer came without looking in ${!ownerUnread ? "the mailbox" : askedMailOf === "agent" ? "Enio's own mailbox" : "your mailbox"}. Reading it.`
                   : quotedUnreadMail
                     ? writingAsked
                       ? "That reply wrote the message out instead of putting it in front of you to send. Fixing that."
@@ -3393,7 +3459,13 @@ async function runTurnInner(
                 // makes the search (below). Sent back to an id from the
                 // conversation, which is the unread-mail correction, the
                 // model opened a message from the other mailbox.
-                (askedMailOf === "agent"
+                // Whose mailbox is said only when the person's word chose
+                // one that exists; otherwise the result says whose it is.
+                (!ownerUnread
+                  ? "(I asked what is in the mailbox and you did not look in it this turn. It has been searched for " +
+                    "you: the search_email result follows. Answer my question from that result. Use read_email " +
+                    "only for an [id] in that result.)"
+                  : askedMailOf === "agent"
                   ? "(I asked about YOUR OWN mailbox — you are Enio — and you did not look in it this turn. " +
                     "It has been searched for you: the search_email result follows. Answer my question from " +
                     "that result in the first person: it is your inbox, so \"my inbox\", \"wrote to me\". Use read_email only for an [id] in that result.)"
@@ -3685,6 +3757,12 @@ async function runTurnInner(
                 )) &&
             !/\?\s*$/.test(reply.trim()) &&
             !(reply.trim().length <= 220 && !/\n/.test(reply.trim()) && /\b(?:cannot|can't|can’t|not able|unable|no way to)\b/i.test(reply))
+        : unreadAsked
+          ? // The harness made the read, so "did a tool run" is always
+            // yes and passed whatever came next. Seen once in twelve:
+            // with the search result in hand, "do you have any messages?"
+            // was answered with the redirect to the operator again.
+            handsOff(reply)
         : announcedLookup
           ? // Its correction offers two ways out: make the call, or report
             // what a tool already answered or refused. A call the harness
@@ -3692,6 +3770,11 @@ async function runTurnInner(
             // ran nothing -- only a turn with no call at all is floored.
             !steps.some((st) => st.kind === "tool")
           : !steps.some(ranTool);
+    const seededMail = unreadAsked
+      ? (steps.slice(stepsBeforeCorrection).find((st) => st.kind === "tool" && st.name === "search_email")?.output ?? "")
+          .replace(/\n*Read one with read_email using its \[id\]\.\s*$/, "")
+          .trim()
+      : "";
     if (floorNeeded && !harnessFinal) {
       // Two failures, two honest floors. The "propose a plan" line is the
       // operator's — offered to a researcher that refused to search, it read
@@ -3733,6 +3816,11 @@ async function runTurnInner(
               "Ask again and I will read it with read_calendar."
           : quotedUnreadMail && writingAsked
             ? "I wrote that message into my reply instead of putting it in front of you to send. Ask again and I will."
+          : unreadAsked && seededMail
+            ? // The mailbox was read and the reply sent the person away
+              // from it. What was found is theirs to see: the tool's own
+              // text, less its line to the model.
+              `I looked in the mailbox and did not answer from it. This is what the search returned:\n\n${seededMail}`
           : promisedAction
             ? // Its own floor. The one below it said "I answered that
               // without looking anything up" to someone who had asked for

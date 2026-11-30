@@ -1031,6 +1031,41 @@ describe("whose account it is", () => {
       // An automation step's words are not a person asking.
       const step = await turn("did anyone write to you?", [{ content: "Nobody." }], { assembled: true });
       assert.deepEqual(looked(step.notices), []);
+
+      // No owner's word at all (asksForMailbox). After a conversation about
+      // notes the reply to these came in three shapes, twelve turns of
+      // twelve, and none held a call. Read for it, in the mailbox a
+      // conversation reads, and not called anybody's.
+      const bare = await turn("do you have any messages?", [
+        { content: 'Enio does that — send "@operator check my inbox" to do it here.' },
+        { content: "There is one message, from lena@example.com." },
+      ]);
+      assert.equal(bare.urls.length, 1);
+      assert.deepEqual(looked(bare.notices), ["That answer came without looking in the mailbox. Reading it."]);
+      assert.equal(bare.reply, "There is one message, from lena@example.com.");
+      // A question about now, and not the news: the made-up inbox was
+      // withdrawn with "no way to check current releases, ask @researcher".
+      const now = await turn("what are your emails right now", [
+        { content: "As of today, 29 November 2026, you have two new emails from Google." },
+        { content: "There is one message, from lena@example.com." },
+      ]);
+      assert.equal(now.urls.length, 1);
+      assert.equal(now.reply, "There is one message, from lena@example.com.");
+      // Read, and the person sent away again: what was found is shown.
+      const away = await turn("do you have any emails unread?", [
+        { content: "I found no unread emails in your inbox." },
+        { content: 'Enio does that — send "@operator list messages" to do it here.' },
+        { content: 'Enio does that — send "@operator list messages" to do it here.' },
+      ]);
+      assert.match(away.reply, /^I looked in the mailbox and did not answer from it\. This is what the search returned:\n\n/);
+      assert.match(away.reply, /\[enio-m7\]/);
+      assert.doesNotMatch(away.reply, /read_email|@operator/);
+      // A step of an automation is the executor's to judge, and email as a
+      // subject is not the mailbox.
+      const stepBare = await turn("do you have any messages?", [{ content: "Nobody." }], { assembled: true });
+      assert.deepEqual(looked(stepBare.notices), []);
+      const about = await turn("do you know how email works?", [{ content: "It is passed from server to server." }]);
+      assert.equal(about.urls.length, 0);
     } finally {
       acc.setActiveAccount(null);
       acc.setAskedOwner(null);
@@ -1059,16 +1094,27 @@ describe("whose account it is", () => {
       assert.match(typeof refused === "string" ? refused : refused.text, /No account of yours is connected/);
       assert.equal(calls.length, 0, "Enio's inbox was not read as theirs");
       acc.setActiveAccount(null);
-      // And through a turn: with nothing of theirs to look in, there is
-      // nothing for the harness to go and read either. The tool's own
-      // answer is the one that says so.
+      // And through a turn. "Nothing new." with no call is an answer about
+      // a mailbox nobody looked in, so the turn is sent to look
+      // (asksForMailbox), and it is not said to be "your mailbox": there
+      // is none. The tool's own answer is the one that says so, and
+      // Enio's inbox is still not read as theirs.
       {
         const { runTurn } = await import("./agent.js");
         const registry = { all: mailTools, byName: new Map(mailTools.map((t) => [t.name, t])), dropped: [] };
-        const turnCalls = stubScript([], [{ content: "Nothing new." }]);
+        const turnCalls = stubScript([], [{ content: "Nothing new." }, { content: "No account of yours is connected." }]);
         const notices: string[] = [];
-        await runTurn("check my email", [], registry, store.startSession(), { onNotice: (n) => notices.push(n) }, { specialist: "mail" });
-        assert.deepEqual(notices.filter((n) => /came without looking in/.test(n)), []);
+        const outputs: string[] = [];
+        await runTurn(
+          "check my email",
+          [],
+          registry,
+          store.startSession(),
+          { onNotice: (n) => notices.push(n), onToolEnd: (_n, o) => outputs.push(String(o)) },
+          { specialist: "mail" },
+        );
+        assert.deepEqual(notices.filter((n) => /came without looking in/.test(n)), ["That answer came without looking in the mailbox. Reading it."]);
+        assert.match(outputs.join("\n"), /No account of yours is connected/);
         assert.equal(turnCalls.filter((c) => /script\.google\.com/.test(c.url)).length, 0);
       }
       for (const a of theirs) put(a);
