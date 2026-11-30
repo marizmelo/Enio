@@ -379,9 +379,10 @@ need the Google Tasks API enabled in your project, and contacts are not
 available at all.
 
 Times are shown on this computer's clock: an event at two in the afternoon is
-listed at 14:00, and mail is dated the day it arrived where you are. On an
-account connected with the script, an event with no time is listed as 00:00 to
-00:00.
+listed at 14:00, and mail is dated the day it arrived where you are. An event
+you ask for at two is added at two on this computer's clock, whatever time zone
+the account or its script is set to. On an account connected with the script,
+an event with no time is listed as 00:00 to 00:00.
 
 A day's name is turned into a date by Enio's own code, not by the model.
 Readings show the weekday beside each date, and an event or todo for "Friday"

@@ -27,7 +27,7 @@ writeFileSync(
         provider: "appsscript",
         email: "me@example.com",
         owner: "user",
-        grants: ["mail.read", "calendar.read"],
+        grants: ["mail.read", "calendar.read", "calendar.write"],
         addedAt: 1,
         scriptUrl: "https://script.google.com/macros/s/live/exec",
         scriptSecret: "s3cret",
@@ -36,7 +36,7 @@ writeFileSync(
   }),
 );
 
-const { clockText } = await import("./day-check.js");
+const { clockText, instantText } = await import("./day-check.js");
 const { googleTools } = await import("./tools/google.js");
 const { mailTools } = await import("./tools/mail.js");
 
@@ -48,9 +48,12 @@ afterEach(() => {
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Answer as the deployed script does: instants, from toISOString(). */
+const sent: Array<{ op: string; args: Record<string, string> }> = [];
 function script(perOp: Record<string, unknown>) {
+  sent.length = 0;
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}"));
+    sent.push({ op: body.op, args: body.args ?? {} });
     return new Response(JSON.stringify({ ok: perOp[body.op] ?? null }), { status: 200 });
   }) as typeof fetch;
 }
@@ -106,5 +109,51 @@ describe("a moment from Google is read on this computer's clock", () => {
     script({ "mail.recent": [{ ...late, snippet: "It is done" }], "mail.read": { ...late, body: "It is done." } });
     assert.match(text(await run(mailTools, "search_email", { query: "draft" })), /\[18f2ab\] 2026-11-30 {2}Ana <ana@example\.net>/);
     assert.match(text(await run(mailTools, "read_email", { id: "18f2ab" })), /^Date: {4}2026-11-30 17:00$/m);
+  });
+});
+
+/**
+ * The same arithmetic the other way. An event was added by sending
+ * "2026-11-30 14:00" on, and the script read that on its own project's
+ * clock. The one real run came back at 2pm because the script and the Mac
+ * were both on Pacific time; with either one moved, the event is made at
+ * 2pm somewhere else and every reading after shows the wrong hour,
+ * correctly.
+ */
+describe("a time asked for is sent as the moment it is here", () => {
+  test("a time with no zone is this computer's, wherever the computer is", () => {
+    assert.equal(instantText("2026-11-30 14:00"), "2026-11-30T22:00:00.000Z");
+    assert.equal(instantText("2026-11-30T14:00:00"), "2026-11-30T22:00:00.000Z");
+    assert.equal(instantText(" 2026-11-30 9:05 "), "2026-11-30T17:05:00.000Z");
+    // Summer time is the zone's business, not the caller's.
+    assert.equal(instantText("2026-07-04 14:00"), "2026-07-04T21:00:00.000Z");
+    process.env.TZ = "Asia/Tokyo";
+    assert.equal(instantText("2026-11-30 14:00"), "2026-11-30T05:00:00.000Z");
+  });
+
+  test("a bare date is midnight here, not midnight in Greenwich", () => {
+    // Handed to Date as text it is the afternoon of the 29th in California.
+    assert.equal(instantText("2026-11-30"), "2026-11-30T08:00:00.000Z");
+  });
+
+  test("what already says its zone, or is not a time, goes on as it was", () => {
+    for (const as of ["2026-11-30T22:00:00.000Z", "2026-11-30T14:00:00-08:00", "2026-11-30 2pm", "tomorrow at 2", "", "2026-13-01 14:00", "2026-11-31 14:00", "2026-11-30 25:00"]) {
+      assert.equal(instantText(as), as);
+    }
+  });
+
+  test("add_event sends the instant, and reading it back gives the hour asked for", async () => {
+    script({ "calendar.add": { id: "e1", title: "Lunch with Ana" } });
+    await run(googleTools, "add_event", { title: "Lunch with Ana", start: "2026-11-30 14:00", end: "2026-11-30 15:00" });
+    const add = sent.find((c) => c.op === "calendar.add")!;
+    assert.equal(add.args.start, "2026-11-30T22:00:00.000Z");
+    assert.equal(add.args.end, "2026-11-30T23:00:00.000Z");
+    // The round trip, on a computer in another zone than the one above.
+    process.env.TZ = "Asia/Tokyo";
+    script({ "calendar.add": { id: "e2", title: "Lunch with Ana" } });
+    await run(googleTools, "add_event", { title: "Lunch with Ana", start: "2026-11-30 14:00", end: "2026-11-30 15:00" });
+    const there = sent.find((c) => c.op === "calendar.add")!;
+    assert.equal(there.args.start, "2026-11-30T05:00:00.000Z");
+    assert.equal(clockText(there.args.start!), "2026-11-30 14:00");
   });
 });

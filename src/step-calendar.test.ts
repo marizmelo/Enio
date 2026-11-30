@@ -146,8 +146,9 @@ test("an addition on the wrong day never reaches the calendar, and the right one
   ]);
   const outcome = await pipelines.runPipeline(draft(ask), registry, () => {});
   assert.equal(outcome.status, "succeeded");
-  // One addition, on the day that was asked.
-  assert.deepEqual(seen.bridge.filter((b) => b.op === "calendar.add").map((b) => b.args.start), [`${day.ymd} 12:00`]);
+  // One addition, on the day that was asked. It leaves as the instant noon
+  // is on this computer, not as text for the account's clock (instantText).
+  assert.deepEqual(seen.bridge.filter((b) => b.op === "calendar.add").map((b) => b.args.start), [new Date(`${day.ymd}T12:00:00`).toISOString()]);
   assert.match(seen.results[0]!, new RegExp(`^Not added: ${wrong.ymd} is a ${wrong.name}, not a ${day.name}\\. The coming ${day.name} is ${day.ymd}, and the one after is [0-9-]+\\. Call add_event again with the right date\\.$`));
   // The role carries the days to copy from, and what a step is told.
   assert.match(seen.system[0]!, new RegExp(`\\n${day.name}: ${day.ymd}\\n`));

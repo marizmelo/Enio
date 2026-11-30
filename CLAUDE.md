@@ -790,7 +790,13 @@ MCP server. People reach for MCP when they needed a skill.
   showed it, least of all the weekday, which was right for the wrong
   day. A time from an account goes through `clockText` before it is
   printed. A todo's due date does not: it is a day, stored as midnight in
-  Greenwich, and converting it moves it to the day before.
+  Greenwich, and converting it moves it to the day before. The same goes
+  out: `add_event` sent "2026-11-30 14:00" on as text and the script read
+  it on its own project's clock, right only while that and the computer
+  were in one zone. A time asked for leaves as an instant (`instantText`).
+  And `npm test` runs the copy in `dist/`: a test that reads a source file
+  finds it from `src/`, not beside itself, where it failed or, worse,
+  listed an empty folder and passed.
 - A reading that covers less than the question says so in its result, not
   in a note above it. `todays_events` reads today. Asked about the week,
   the reply offered to "fetch the week next"; told in a note that only

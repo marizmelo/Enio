@@ -418,7 +418,12 @@ describe("what a refusal says", () => {
 });
 
 describe("what this route cannot be made to do", () => {
-  const source = readFileSync(join(here, "google-api.ts"), "utf8");
+  // The sources, from wherever this runs: npm test runs the compiled copy
+  // in dist/, where there is no .ts beside it and the tools folder holds no
+  // .ts at all, so a path from here failed the first check and passed the
+  // second by reading nothing.
+  const src = join(here, "..", "src");
+  const source = readFileSync(join(src, "google-api.ts"), "utf8");
 
   test("nothing in it deletes or overwrites", () => {
     // A script account's limit is the script: it has no function that
@@ -437,10 +442,10 @@ describe("what this route cannot be made to do", () => {
   test("no tool sends: the send is reached from the outbox alone", () => {
     // The model writes a message and a person sends it. A tool that named
     // this operation would be a way around the card.
-    const tools = join(here, "tools");
+    const tools = join(src, "tools");
     for (const file of readdirSync(tools).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))) {
       assert.ok(!/call(?:Account|Script|Google)\([^;]*?"mail\.send"/s.test(readFileSync(join(tools, file), "utf8")), `${file} sends mail`);
     }
-    assert.match(readFileSync(join(here, "outbox.ts"), "utf8"), /callAccount\(\s*account,\s*"mail\.send"/);
+    assert.match(readFileSync(join(src, "outbox.ts"), "utf8"), /callAccount\(\s*account,\s*"mail\.send"/);
   });
 });
