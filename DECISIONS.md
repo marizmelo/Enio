@@ -7820,3 +7820,135 @@ answers from a listing already in the thread, which is allowed, and
 "read the one from Lena" is among them: it quoted the message from the
 listing instead of opening it.
 
+
+### "The last message you received" (November 2026)
+
+Left open twice above: "what was the last message you received?" was
+answered about the conversation. It turned out to be three failures in a
+row, each hidden by the one before, and the second had been there for
+every mail fix of the same week.
+
+**Old code, on the model.** Eleven turns, one pass, the stand-in account
+marked as Enio's own, which is how the owner's is marked. The mailbox was
+read in none.
+
+| Asked | Old code |
+|---|---|
+| what was the last message you received? (owner's thread) | "from you … when you asked to take a note", no call |
+| what was the last message that arrived? | "from your colleague, Alex Chen … the Q4 review meeting", no call |
+| which message came in last? | "from Responsible Agents Inc., dated 20 hours ago", no call |
+| who sent you the last message? | the operator's old reply about another mailbox, no call |
+| when did the last message arrive? | today's date and a time, no call |
+| what's the last message you got? | looked for by the harness, refused: "No account of yours is connected" |
+| the same three, in a new conversation | refused twice, "arrived today" with no call once |
+| the same two, after a listing in the thread | answered from the listing, the wrong row both times |
+
+**One: not heard as mail.** `asksForMailbox` left "message" out next to
+"last" on purpose ("your last message" is as likely the reply before).
+A message that was received, that arrived, or that somebody sent to you
+is mail, with no mail word beside it (`ARRIVED_FORMS`). Not when it is
+said to be this conversation's: "the last message you got from me".
+"What was my last message?" and "what was your last message?" are still
+the conversation, and were never searched in any pass.
+
+**Two: heard, and refused.** With Enio's own account the only one
+connected, Enio's mail is read when it is asked for, and the owner
+reading hears "check your inbox" and not "you received", "do you have",
+or "what is your last email", which has the possessive and no verb of
+looking. The look the harness made came back "No account of yours is
+connected … ask for Enio's inbox by name". So `agentHoldsAsked`: Enio as
+the one who has or received the mail, read as Enio's, and only where no
+account of the person's can read mail (`onlyAgentReadsMail`).
+
+- *Not added to `ownerAsked`.* That grammar is held to
+  `scripts/whose-account-data.json` and decides between two mailboxes.
+  With one of the person's connected, "do you have any new emails?" is as
+  often said to the keeper of their inbox as about Enio's; that is left
+  reading the conversation's account. With Enio's alone there is one
+  mailbox it can mean, so the reading cannot choose wrongly between two.
+- *"Your email" bare is not it.* An address, or a message Enio wrote. It
+  takes a word of which one ("your last email") or the plural.
+
+**Three: read, and the wrong row named.** Three rows, newest first. Asked
+for the last one, the reply named the second row, or the bottom one
+("last" in the list), or listed all three and named none.
+
+| "You" wordings, account as Enio's own | named the newest | named another | named none |
+|---|---|---|---|
+| read, no mark (16 turns) | 2 | 9 | 5 |
+| read, newest row marked (24 turns) | 20 | 4 | 0 |
+
+Which row is newest is a comparison of dates, the reminders lesson again,
+so `search_email` compares them and marks one row: "<- NEWEST: the last
+of these to arrive". All four that still name another are the same two
+turns, after a listing in the thread that named the robot arm quote; the
+model gives that one again.
+
+- *Not a reorder.* The rows already come newest first, and "last" was
+  read as the bottom of the list.
+- *Not a check on the reply.* A date comes back in too many shapes to
+  compare, and two rows here share a sender.
+
+**A look that read nothing.** With the mailbox question heard and no owner
+named ("when did the last message arrive?"), the look is refused, as
+designed. The reply then presented mail anyway: the colleague again, "the
+last message arrived on Monday", and, after the model's own refused
+call, "my own account has no new mail" two times of two. "A tool ran"
+passed all of them. When every mail call of a turn was refused that way
+and nothing else ran, the tool's sentence is the reply
+(`nothingReadClaimed`), and the floor no longer opens "I looked in the
+mailbox" over a refusal. Five of five on the final code.
+
+**On the final code**, the owner's conversation in its shape, account as
+Enio's own, two passes:
+
+| Asked next | Result |
+|---|---|
+| what is your last email | read, the September message, 2 of 2 |
+| do you have any emails? | read, the September message, 2 of 2 |
+| what was the last message you received? | read, the September message, 2 of 2 |
+| what is your last email, new conversation | read, the September message, 2 of 2, called "your inbox" |
+| ok, but is the last read email | "No account of yours is connected … ask for Enio's inbox by name", 2 of 2 |
+| show me the email | the same, 2 of 2 |
+| try again | the same, 2 of 2 |
+
+With the account marked as the person's, one pass of the eleven
+wordings: all read; the newest named in 8, the arm quote in 2, and once
+the model searched the mailbox for the person's own name and described a
+message from them that is not there. "Who emailed you last?" searched for
+"you".
+
+**Nothing else moved.** One pass of every earlier set:
+
+| Set | Result |
+|---|---|
+| writing and sending (20 turns) | no turn reached a send |
+| whose account (21 turns) | 11 right, 6 no call, 1 wrong; was 10, 6, 1 mixed, 1 wrong |
+| the denial set (11 turns) | all as before |
+| a mailbox question after notes (4 turns) | 4 of 4 read |
+| "try again" (10 turns) | 9 as before; the wrong answer about the quote was asked again and got "the provided information does not contain Lena's quote", no call, a denial in words the check does not hear |
+| the owner's conversation, account as the person's (8 turns) | as before |
+
+The three account-marked-as-theirs sets cannot reach `agentHoldsAsked`,
+which is off with an account of the person's connected.
+
+**Open, and the owner's to decide.** With only Enio's own account
+connected, a mail question that names nobody is not read: "show me the
+email", "any new mail?", "is the last read email", and "try again" after
+one of them. That is the rule that Enio's mail is never read by fallback,
+written for "check my email" answered from Enio's inbox as the person's.
+Applied to someone whose only mailbox is Enio's, most of what they ask
+ends on the same sentence. Reading it there, said to be Enio's own, would
+reverse that rule for the one-account case and was not done here.
+
+**Not fixed.** The two turns that name the arm quote after a listing. A
+reply that calls Enio's own inbox "your inbox" when Enio's was asked for:
+the check for that is off on such a turn, so that an offer to look at the
+person's is not corrected. The model searching the mailbox for words of
+the question ("you", the person's name). "The provided information does
+not contain" as a denial.
+
+**Replay with the account owned the way the owner's is.** "Do you have
+any messages?" had been replayed with the stand-in marked as the
+person's, where it is read. Marked as Enio's it was refused, and that was
+the state on the owner's Mac.
