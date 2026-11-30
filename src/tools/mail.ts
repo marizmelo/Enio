@@ -1,6 +1,7 @@
 import { config } from "../config.js";
 import {
   agentOnlyMailAccount,
+  readAsOnlyMailbox,
   anyMailReadAccount,
   askedOwnerThisTurn,
   findAccountByName,
@@ -112,9 +113,17 @@ function mailReadAccount(
   const preface =
     asked && account && account.owner !== asked
       ? `${asked === "user" ? "No account of yours is connected" : "I have no account of my own that can read mail"} — this is ${account.spoken}.\n\n`
-      : written && !arg && account && wanted?.id !== account.id
-        ? `This is ${account.spoken}.\n\n`
-        : "";
+      : // Nobody named, and Enio's own is the one mailbox there is
+        // (readAsOnlyMailbox). Read, and said to be Enio's before anything
+        // from it: this sentence is what keeps "you have three new
+        // messages" from being said of a mailbox that is not theirs.
+        !asked && account?.owner === "agent" && readAsOnlyMailbox()
+        ? // In Enio's voice to the person, like the refusal below: the
+          // floor shows a result as the tool wrote it.
+          `This is ${account.spoken}, the only account connected. It is my mail, not yours: no account of yours is connected.\n\n`
+        : written && !arg && account && wanted?.id !== account.id
+          ? `This is ${account.spoken}.\n\n`
+          : "";
   return { account, preface, refusal: null };
 }
 

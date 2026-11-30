@@ -43,6 +43,8 @@ import {
   explicitSwitch,
   ownerAsked,
   agentHoldsAsked,
+  agentOnlyMailAccount,
+  personHoldsAsked,
   onlyAgentReadsMail,
   setAskedOwner,
   setTurnMessage,
@@ -949,6 +951,12 @@ export function sendersNotFound(reply: string, found: string): string[] {
   }
   return missing;
 }
+
+/** search_email or read_email refusing to read Enio's own mail as the
+ *  person's (onlyAgentMail in tools/mail.ts). The whole opening, because a
+ *  result that DID read can open "No account of yours is connected — this
+ *  is my own account …" and is not a refusal. */
+const REFUSED_AS_NOBODYS = /^No account of yours is connected\. The only connected account\b/;
 
 function handsOff(reply: string): boolean {
   return /\bsend\s+["“”'‘]@[a-z]/i.test(reply);
@@ -2430,11 +2438,14 @@ async function runTurnInner(
   // start, which in a step is the node's own prompt.)
   // "The last message you received", "do you have any emails?": no
   // possessive, and Enio is who was asked. Read as Enio's only where
-  // Enio's is the one mailbox there is (agentHoldsAsked).
+  // Enio's is the one mailbox there is (agentHoldsAsked). And the same
+  // said of themselves is theirs, so that "do I have any mail?" is not
+  // read off Enio's now that a question naming nobody is.
   setAskedOwner(
     named || overrides.assembled
       ? null
-      : (ownerAsked(userInput) ?? (onlyAgentReadsMail() && agentHoldsAsked(userInput) ? "agent" : null)),
+      : (ownerAsked(userInput) ??
+        (onlyAgentReadsMail() ? (agentHoldsAsked(userInput) ? "agent" : personHoldsAsked(userInput) ? "user" : null) : null)),
   );
   // And the message itself, for the one question a mail tool asks of it:
   // whether the person's words are behind an account the model names.
@@ -3976,7 +3987,7 @@ async function runTurnInner(
     const lookReadNothing =
       unreadAsked &&
       mailCallsJudged.length > 0 &&
-      mailCallsJudged.every((st) => /^No account of yours is connected\b/.test((st.output ?? "").trim()));
+      mailCallsJudged.every((st) => REFUSED_AS_NOBODYS.test((st.output ?? "").trim()));
     const floorNeeded = owedAWrite
       ? !wroteAfterCorrection
       : quotedUnreadMail && writingAsked
@@ -4198,13 +4209,13 @@ async function runTurnInner(
   // sentence is the answer: it says what is connected and how to ask for
   // it. Not when the turn ran anything else, whose answer this may be.
   const mailCallsMade = steps.filter((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email"));
-  const refusedLook = [...mailCallsMade].reverse().find((st) => /^No account of yours is connected\b/.test((st.output ?? "").trim()));
+  const refusedLook = [...mailCallsMade].reverse().find((st) => REFUSED_AS_NOBODYS.test((st.output ?? "").trim()));
   const nothingReadClaimed =
     !harnessFinal &&
     specialistName === "mail" &&
     !overrides.assembled &&
     refusedLook !== undefined &&
-    steps.filter(ranTool).every((st) => mailCallsMade.includes(st) && /^No account of yours is connected\b/.test((st.output ?? "").trim())) &&
+    steps.filter(ranTool).every((st) => mailCallsMade.includes(st) && REFUSED_AS_NOBODYS.test((st.output ?? "").trim())) &&
     reply.trim() !== "" &&
     !reply.includes("No account of yours is connected");
   if (nothingReadClaimed) {
@@ -4220,6 +4231,45 @@ async function runTurnInner(
     } else if (handlers.onRestart) handlers.onRestart(reason);
     else handlers.onNotice?.(reason);
     emitContent((held || handlers.onRestart ? "" : "\n\n") + reply);
+    history.push({ role: "assistant", content: reply });
+    logMessage(sessionId, "assistant", reply);
+  }
+
+  // Enio's own mailbox, read because it is the only one, and the reply
+  // calls it the person's: "the last message in your inbox is from
+  // Google", five replies of ten once a question naming nobody was read
+  // from it. That sentence is what "never read Enio's mail by fallback"
+  // was for. The answer is otherwise right, so it is kept and the owner is
+  // said under it by the harness; withdrawing it for a re-answer was
+  // already spent on most of these turns (the look was the harness's), and
+  // the check for it (misownedAccount) is off when Enio's was asked for.
+  // True whenever it is said: this is only where nothing of theirs can
+  // read mail.
+  const ownMailbox =
+    !harnessFinal && specialistName === "mail" && !overrides.assembled && onlyAgentReadsMail() && mailReadOf("agent") ? agentOnlyMailAccount() : null;
+  if (
+    ownMailbox &&
+    /\byour (?:own )?(?:inbox|mailbox|e-?mails?|mail)\b/i.test(reply) &&
+    !/\bmy (?:own )?(?:inbox|mailbox|account|e-?mails?|mail)\b|\bnot yours\b|No account of yours\b/i.test(reply)
+  ) {
+    const wrong = reply;
+    const line = `That is ${ownMailbox.spoken}, not yours. No account of yours is connected.`;
+    retractLastAssistantMessage(sessionId, wrong);
+    const last = history[history.length - 1];
+    if (last?.role === "assistant" && last.content === wrong) history.pop();
+    reply = `${wrong.trimEnd()}\n\n${line}`;
+    const reason = "That reply called Enio's own mailbox yours. Said whose it is.";
+    if (held) {
+      held = [];
+      handlers.onNotice?.(reason);
+      emitContent(reply);
+    } else if (handlers.onRestart) {
+      handlers.onRestart(reason);
+      emitContent(reply);
+    } else {
+      handlers.onNotice?.(reason);
+      emitContent(`\n\n${line}`);
+    }
     history.push({ role: "assistant", content: reply });
     logMessage(sessionId, "assistant", reply);
   }

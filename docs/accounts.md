@@ -222,6 +222,11 @@ With only Enio's own account connected, "my inbox" reads nothing — Enio's
 mail is never presented as yours — but calendar, todo and contact questions
 use Enio's account and say so, since a calendar grant on it is something
 you set up; a notice under the reply carries the link to connect yours.
+A mail question that names nobody ("any new mail?", "show me the email")
+is answered from Enio's account, since it is the one mailbox there is, and
+the reply says it is Enio's own mail and that nothing of yours is
+connected. As soon as an account of yours is connected, such a question
+reads yours and Enio's is read only when you ask for it.
 
 Which door you connect through is what records whose it is, so nothing
 asks; each account also takes a label ("work", "personal"). An account
@@ -253,14 +258,13 @@ the next one that names no one goes back to the conversation's account.
 Opening a message from a list you just saw opens it in the mailbox it was
 listed from.
 
-With only Enio's own account connected, "you" does the same with no
-"your" in it: "do you have any emails?", "what was the last message you
-received?" and "who emailed you?" read Enio's account, because it is the
-one mailbox there is. A mail question that names nobody ("any new mail?",
-"when did the last message arrive?") is still not answered from Enio's
-mail: the reply says that no account of yours is connected and how to ask
-for Enio's. With an account of yours connected, "do you have any emails?"
-reads the conversation's account, as it always did.
+With only Enio's own account connected, "you" and "I" do the same with no
+"your" or "my" on the mailbox: "do you have any emails?", "what was the
+last message you received?" and "who emailed you?" are Enio's, and "do I
+have any emails?" and "the last message I received" are yours, which is
+answered by saying that no account of yours is connected. With an account
+of yours connected, "do you have any emails?" reads the conversation's
+account, as it always did.
 
 To move the whole conversation, use the account chip or the account's
 name, as above. "My" and "your" never move it.
