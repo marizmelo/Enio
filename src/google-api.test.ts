@@ -225,7 +225,7 @@ describe("mail", () => {
 });
 
 describe("the calendar", () => {
-  test("upcoming events come soonest first, with this computer's time and all-day ones marked", async () => {
+  test("upcoming events come soonest first, timed ones as instants and all-day ones marked", async () => {
     const at = new Date(2026, 10, 30, 14, 0, 0); // 30 Nov 2026, 14:00 on this computer
     const seen = google([
       [
@@ -245,8 +245,9 @@ describe("the calendar", () => {
     assert.deepEqual(result, {
       ok: true,
       result: [
-        // Not UTC: the tool prints these characters as the time.
-        { id: "e1", title: "Lunch with Ana", start: "2026-11-30T14:00:00", end: "2026-11-30T15:00:00", location: "Café" },
+        // Instants, as the script gives them: the tool puts them on this
+        // computer's clock.
+        { id: "e1", title: "Lunch with Ana", start: at.toISOString(), end: new Date(at.getTime() + 3_600_000).toISOString(), location: "Café" },
         { id: "e2", title: "Holiday", start: "2026-12-01", end: "", location: "", allDay: true },
       ],
     });

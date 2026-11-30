@@ -7417,3 +7417,30 @@ stand-alone preview with a stand-in agent, not in the packaged app.
 - The mail list on this route shows Gmail's own preview line, about 200
   characters, where the script cuts the body at 300; and a deck read
   from Drive comes without the script's "slide N" markers.
+
+**The times, fixed the same day.** The first item above was worse than
+it was written: the owner's Mac is on Pacific time, so every event on
+the connected calendar was being listed eight hours late, and a message
+that arrived after four in the afternoon was dated the next day. It had
+been so since the calendar tool was written, through all the work on
+weekdays, because the weekday was computed correctly from the wrong day.
+
+`clockText` (`day-check.ts`) puts an instant on this computer's clock,
+and the calendar and mail readings use it on both routes. The sign-in
+route had answered with local times of its own; it now answers with
+instants like the script, so there is one shape and one conversion. Only
+a value that names its zone is converted. A todo's due date is a day
+stored as midnight in Greenwich, and moving it across a zone would make
+it due the day before, so it is still cut and not converted; the test
+holds both.
+
+Considered: asking the script for local times (`Utilities.formatDate`
+in the calendar's own zone). That is the calendar's zone and not the
+computer's, and it is a new script version every connected person has
+to redeploy. The conversion belongs where the clock is.
+
+Not verified on the owner's calendar: reading it is theirs to allow.
+The test pins a computer in California and one in Tokyo against the
+instants the script returns. Still wrong on the script route: an event
+with no time is listed as 00:00 to 00:00, because the script does not
+say that it is one. Saying so needs a script version.

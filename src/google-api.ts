@@ -303,19 +303,13 @@ async function mailSend(ctx: Ctx, a: Json): Promise<unknown> {
 
 /* -------------------------------------------------------------- calendar */
 
-const pad = (n: number) => String(n).padStart(2, "0");
-/** A moment as this computer's clock shows it, in the shape the tool cuts. */
-const localStamp = (at: Date): string =>
-  `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}:00`;
-
 /**
  * Events from now, soonest first.
  *
- * The times are this computer's, not UTC. The script answers with
- * toISOString(), which is UTC, and the tool prints the first sixteen
- * characters, so on that route an event at 14:00 in São Paulo reads 17:00.
- * That is not copied here. An event with no time is marked allDay and
- * carries its date alone.
+ * A timed event's start and end are instants, as the script's are; the
+ * tool puts them on this computer's clock (clockText). An event with no
+ * time is marked allDay and carries its date alone, which the script
+ * cannot say.
  */
 async function calendarUpcoming(ctx: Ctx, a: Json): Promise<unknown> {
   const days = Math.min(60, Math.max(1, Number(a.days) || 7));
@@ -331,7 +325,7 @@ async function calendarUpcoming(ctx: Ctx, a: Json): Promise<unknown> {
     const timed = Boolean(ev.start?.dateTime);
     const stamp = (edge: Edge | undefined) => {
       const at = new Date(String(edge?.dateTime ?? ""));
-      return Number.isNaN(at.getTime()) ? "" : localStamp(at);
+      return Number.isNaN(at.getTime()) ? "" : at.toISOString();
     };
     return {
       id: String(ev.id ?? ""),

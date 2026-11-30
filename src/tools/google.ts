@@ -1,7 +1,7 @@
 import { agentOnlyAccount, anyAccountWith, pinnedAccountNow, connectedAccountWith, type PickedAccount } from "../accounts.js";
 import { callAccount } from "../account-call.js";
 import type { Operation } from "../appsscript.js";
-import { dayLabel } from "../day-check.js";
+import { clockText, dayLabel } from "../day-check.js";
 import type { BuiltinTool } from "../types.js";
 
 /**
@@ -76,8 +76,9 @@ const readCalendarTool: BuiltinTool = {
     // The weekday is written here, not left to the reply (dayLabel).
     const now = new Date();
     const lines = events.map((e) => {
-      const start = String(e.start ?? "").slice(0, 16).replace("T", " ");
-      const end = String(e.end ?? "").slice(11, 16);
+      // On this computer's clock, not Greenwich's (clockText).
+      const start = clockText(String(e.start ?? ""));
+      const end = clockText(String(e.end ?? "")).slice(11, 16);
       const when = start.length >= 10 ? `${dayLabel(start, now)}${start.slice(10)}` : start;
       // Only the sign-in route marks an event as having no time; printed
       // with a dash and nothing after it, it read as an event cut short.
