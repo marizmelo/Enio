@@ -15,6 +15,7 @@
  *                exactly before the calendar is touched
  *   dayLabel     a date in a reading, with its weekday said beside it
  *   clockText    a moment Google gave, as this computer's clock shows it
+ *   instantText  a time written on this computer's clock, as the moment it is
  *
  * A leaf: it imports nothing, and every function takes its clock.
  */
@@ -84,6 +85,34 @@ export function clockText(value: string): string {
     if (!Number.isNaN(at.getTime())) return `${ymd(at)} ${two(at.getHours())}:${two(at.getMinutes())}`;
   }
   return text.slice(0, 16).replace("T", " ");
+}
+
+/**
+ * A time written with no zone, as the instant it is on this computer.
+ *
+ * The other direction of clockText. add_event carries "2026-11-30 14:00",
+ * which is a time on the clock of whoever asked. Sent on as it was, the
+ * script read it with `new Date()` on its own project's clock: right for
+ * as long as the script and the computer were in one zone, and an event
+ * at 2pm somewhere else the day they were not, which the reading would
+ * then have shown faithfully at the wrong hour. The first real run came
+ * back right only because both were on Pacific time.
+ *
+ * Built from the numbers, not parsed from the text: a bare date handed to
+ * `Date` is midnight in Greenwich, which here is the afternoon before.
+ * Anything this does not read exactly (a zone already on it, "2pm", a
+ * 13th month) goes on untouched, to be read or refused as it was before.
+ */
+export function instantText(value: string): string {
+  const text = value.trim();
+  const given = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(text);
+  if (!given) return value;
+  const [year, month, day, hour, minute, second] = given.slice(1).map((n) => Number(n ?? 0)) as [number, number, number, number, number, number];
+  const at = new Date(year, month - 1, day, hour, minute, second);
+  // Date rolls a 13th month or a 25th hour into the next one. A time that
+  // is not one is not ours to correct.
+  if (Number.isNaN(at.getTime()) || at.getMonth() !== month - 1 || at.getDate() !== day || hour > 23 || minute > 59 || second > 59) return value;
+  return at.toISOString();
 }
 
 /** A date written out in the request: then the day's name is not what decides. */

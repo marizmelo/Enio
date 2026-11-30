@@ -7439,7 +7439,45 @@ in the calendar's own zone). That is the calendar's zone and not the
 computer's, and it is a new script version every connected person has
 to redeploy. The conversion belongs where the clock is.
 
-Not verified on the owner's calendar: reading it is theirs to allow.
+Run once on the owner's connected calendar, with their yes (29 November
+2026). The calendar was empty for sixty days, so one event was added the
+way `add_event` adds it, start "2026-11-30 14:00", and read back. The
+script answered `2026-11-30T22:00:00.000Z`, and the line printed was
+"Monday 2026-11-30 (tomorrow) 14:00–14:30". Before the fix it would have
+been 22:00 to 22:30. The event is still there: the script cannot delete
+one. Not run: the sign-in route, a mail date, a computer in another zone
+than the script's.
+
+That last one is a hole the run found and did not test. Adding sent a
+time with no zone, and the script read it with `new Date(a.start)` on
+its own project's clock. It came back right because the script's zone
+and this Mac's are the same. With the Mac taken to another zone, or a
+script set to another, an event asked for at 2pm would be stored at 2pm
+somewhere else and then read back, correctly, as the wrong hour. The
+sign-in route built the instant on this computer and did not have it.
+
+Closed the same evening: `add_event` sends the instant (`instantText`,
+`day-check.ts`), built from the numbers on this computer's clock, to
+both routes. Considered: converting in the script, with the computer's
+zone passed along. That is a script version for every connected person
+to redeploy, for arithmetic the harness can do before the call; the
+script's `new Date()` reads an instant the same in any zone. The day
+check still reads the model's own "2026-11-30 14:00", before the
+conversion, so the day it holds is the day here. What is not read
+exactly ("2pm", a zone already written, a 13th month) goes on as it
+did. A bare date is midnight here; handed to `Date` as text it was
+midnight in Greenwich, the afternoon before. Not run against the real
+script: the one event already on the owner's calendar was added the old
+way, and a second needs their yes.
+
+Found on the way: `npm test` runs the compiled tests in `dist/`, and the
+check that the sign-in route has no deleting call read its source from
+beside itself. In `dist/` there is no `.ts` there, so that group failed
+under `npm test` from the commit that added it, and the check that no
+tool sends mail listed a folder with no `.ts` in it and passed on
+nothing. Both read from `src/` now. They had passed every time they
+were run from source, which is how they were run.
+
 The test pins a computer in California and one in Tokyo against the
 instants the script returns. Still wrong on the script route: an event
 with no time is listed as 00:00 to 00:00, because the script does not

@@ -1,7 +1,7 @@
 import { agentOnlyAccount, anyAccountWith, pinnedAccountNow, connectedAccountWith, type PickedAccount } from "../accounts.js";
 import { callAccount } from "../account-call.js";
 import type { Operation } from "../appsscript.js";
-import { clockText, dayLabel } from "../day-check.js";
+import { clockText, dayLabel, instantText } from "../day-check.js";
 import type { BuiltinTool } from "../types.js";
 
 /**
@@ -112,8 +112,10 @@ const addEventTool: BuiltinTool = {
     const { account, fallback } = pick;
     const result = await callAccount(account, "calendar.add", {
       title: String(args.title ?? ""),
-      start: String(args.start ?? ""),
-      end: String(args.end ?? ""),
+      // As the instant it is here, not as text for the account's clock to
+      // read (instantText).
+      start: instantText(String(args.start ?? "")),
+      end: instantText(String(args.end ?? "")),
       location: args.location ? String(args.location) : "",
       description: args.description ? String(args.description) : "",
       meet: args.meet === true,
