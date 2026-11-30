@@ -958,6 +958,21 @@ export function deniesMailAccess(reply: string): boolean {
   return /\b(?:don'?t|do not|cannot|can'?t) (?:have )?access(?: to)? your (?:personal )?(?:e-?mail|account|address)|not stored in the system/i.test(plain);
 }
 
+/**
+ * The closed shapes of "I cannot see that": no access, cannot view, no
+ * information. Read only where nothing was looked up (deniedUnlooked):
+ * after a search "I don't see a message from Tom" is a finding.
+ */
+export function deniesWithoutLooking(reply: string): boolean {
+  const plain = reply.replace(/[\u2018\u2019\u02BC]/g, "'");
+  const cannot = "(?:(?:I|we)\\s+(?:do not|don't|cannot|can't|can not)|I(?:'m| am)\\s+(?:unable|not able)\\s+to|we(?:'re| are)\\s+(?:unable|not able)\\s+to)";
+  return (
+    new RegExp(`\\b${cannot}\\s+(?:currently\\s+|directly\\s+)?(?:have\\s+(?:any\\s+|direct\\s+)?access\\s+to|access|see|view|read|retrieve|check)\\b`, "i").test(plain) ||
+    /\b(?:I|we)\s+(?:do not|don't)\s+have\s+(?:any\s+|enough\s+)?(?:information|details|context|records?|data|visibility|e-?mails?|mails?|messages?)\b/i.test(plain) ||
+    /\b(?:I|we)\s+have\s+no\s+(?:access|information|records?|way\s+to)\b/i.test(plain)
+  );
+}
+
 export function disclaimsLiveAccess(text: string): boolean {
   // Curly apostrophes first. The model emits don’t (U+2019), and the first
   // version of this guard matched only don't — one character, and it was
@@ -3460,6 +3475,28 @@ async function runTurnInner(
   // The mail agent denying knowledge of the account it is connected to.
   const mailAccount = specialistName === "mail" ? connectedMailAccount("read") : null;
   const deniesMailAccount = Boolean(mailAccount) && deniesMailAccess(reply);
+  // The mail agent saying it cannot see something it never looked for.
+  // "How much is the arm in Lena's quote?" got "I don't have access to
+  // Lena's quote or its context", and "when did Lena send the quote?" got
+  // "I don't have access to email threads", with a mailbox connected and
+  // no call: the model's stock sentence for a thing it was not shown. It
+  // was shown nothing because it had not searched. Nothing is searched
+  // for it, unlike a question about the mailbox: what to look for is in
+  // the question, and told that it can look the model writes that query
+  // well. Not a request to write mail, which has its own ways to go
+  // wrong, and not beside a failure that already has a correction. A
+  // request, not a composing verb anywhere (composeIntent): the first
+  // version used that and let "when did Lena send the quote?" and "what
+  // did Lena write to me?" keep their denials, three replays of four.
+  const deniedUnlooked =
+    specialistName === "mail" &&
+    !overrides.assembled &&
+    Boolean(mailAccount) &&
+    allowedToolNames.has("search_email") &&
+    !toolRanThisTurn &&
+    !deniesMailAccount && !unreadAsked && !quotedUnreadMail && !announcedLookup && !composedUnasked &&
+    !requestsCompose(userInput) && !writingAsked &&
+    deniesWithoutLooking(reply);
   // The planner saying no calendar is connected when one is. Watched: with
   // only Enio's own account connected, two turns of "no account is
   // connected" sat in the thread, and the third calendar question was
@@ -3494,7 +3531,7 @@ async function runTurnInner(
     askedOwnerThisTurn() !== "agent";
   const stale =
     disclaimed || answeredFromMemory || codeInReply || promisedWrite || composedUnasked ||
-    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniesCalendar || misownedAccount || announcedLookup || unreadAsked || promisedAction;
+    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniedUnlooked || deniesCalendar || misownedAccount || announcedLookup || unreadAsked || promisedAction;
   if (
     !harnessFinal &&
     reply.trim() &&
@@ -3525,7 +3562,7 @@ async function runTurnInner(
     const rewriteFromSources =
       inventedNames.length > 0 &&
       !disclaimed && !answeredFromMemory && !codeInReply && !composedUnasked &&
-      !deniesMailAccount && !deniesCalendar && !misownedAccount && !announcedLookup && !quotedUnreadMail && !unreadAsked && !promisedAction;
+      !deniesMailAccount && !deniedUnlooked && !deniesCalendar && !misownedAccount && !announcedLookup && !quotedUnreadMail && !unreadAsked && !promisedAction;
     const reason = disclaimed
       ? "That reply said it could not look things up — but it holds the tools to. Correcting."
       : answeredFromMemory
@@ -3548,6 +3585,8 @@ async function runTurnInner(
                     ? writingAsked
                       ? "That reply wrote the message out instead of putting it in front of you to send. Fixing that."
                       : "That reply presented an email, but no email was read this turn. Reading it."
+                    : deniedUnlooked
+                      ? "That reply said it could not see that, without looking in the mailbox. Looking."
                     : deniesMailAccount
                       ? "That reply denied knowing the connected account. Correcting."
                       : deniesCalendar
@@ -3642,6 +3681,15 @@ async function runTurnInner(
                   : "(I asked about MY mailbox and you did not look in it this turn. It has been searched for " +
                     "you: the search_email result follows. Answer my question from that result. Use read_email " +
                     "only for an [id] in that result.)")
+            : deniedUnlooked
+              ? // Two ways out, as for an announced lookup: the search, or
+                // the sentence that sends a request that is not mail to
+                // whoever does it. Told only to search, "what's the
+                // weather?" would be looked for in the inbox.
+                `(You did not look. You hold search_email, and ${mailAccount!.described} is connected: a message there may hold ` +
+                "the answer. Search it now with a name or a word from my question, and answer from what you find. If " +
+                "nothing matches, say you searched and it is not there. Only if my question has nothing to do with " +
+                "mail, say in one sentence who does it.)"
             : deniesMailAccount
               ? `(Not true: the account in use is ${mailAccount!.described}. Answer with it, and with the other connected accounts listed in your instructions.)`
             : deniesCalendar
@@ -3897,6 +3945,11 @@ async function runTurnInner(
           looksLikeQuotedEmail(reply) && (announcesDraft(reply) || !presentsReceivedMail(reply, ownAddresses))
       : composedUnasked
         ? looksLikeMailDraft(reply)
+        : deniedUnlooked
+          ? // Looked, or said whose work it is. A hand-off that names
+            // mail is neither: mail is this agent's.
+            !steps.slice(stepsBeforeCorrection).some((st) => st.kind === "tool" && (st.name === "search_email" || st.name === "read_email")) &&
+            !(handsOff(reply) && !namesMail(`${userInput}\n${reply}`))
         : denialOnly
           ? // A pure re-answer too: the correction names the account and
             // asks for no call, so "did a tool run" floored every good
@@ -3983,6 +4036,11 @@ async function runTurnInner(
         : composedUnasked
           ? "I drafted an email nobody asked for. Ask again and I will just answer — " +
             "say reply or send when you want mail written."
+        : deniedUnlooked
+          ? // "Ask again" on purpose: a typed "try again" keeps this in
+            // view (requestToRetry), and with it there the model searched.
+            "I said I could not see that, and I had not looked in the mailbox. " +
+            "Ask again and I will search it before I answer."
         : denialOnly || (deniesMailAccount && deniesMailAccess(reply))
           ? // The retry denied it again, or still did not say which account,
             // so the harness says what is true. Beside another failure this

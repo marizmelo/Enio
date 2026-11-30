@@ -1112,6 +1112,46 @@ describe("whose account it is", () => {
       ]);
       assert.match(above.reply, /^I looked in the mailbox and did not answer from it\. This is what the search returned:\n\n/);
       assert.match(above.reply, /\[enio-m7\]/);
+      // Said it could not see something it had not looked for: sent
+      // back, and it searches with its own words.
+      const denied = await turn("how much is the arm in the quote from lena@example.com?", [
+        { content: "I don't have access to that quote or its context." },
+        { tool: { name: "search_email", args: { query: "quote", from: "lena@example.com" } } },
+        { content: "The quote from lena@example.com says 4,300." },
+      ]);
+      assert.equal(denied.urls.length, 1);
+      assert.deepEqual(denied.notices.filter((n) => /could not see/.test(n)), ["That reply said it could not see that, without looking in the mailbox. Looking."]);
+      assert.equal(denied.reply, "The quote from lena@example.com says 4,300.");
+      // A question with a composing verb in it is still a question.
+      const sendVerb = await turn("when did lena@example.com send the quote?", [
+        { content: "I don't have access to email threads to say when." },
+        { tool: { name: "search_email", args: { from: "lena@example.com" } } },
+        { content: "lena@example.com sent it on 27 November." },
+      ]);
+      assert.equal(sendVerb.urls.length, 1);
+      assert.equal(sendVerb.reply, "lena@example.com sent it on 27 November.");
+      // Still no look: said so, in words a retry acts on.
+      const deniedTwice = await turn("how much is the arm in the quote from lena@example.com?", [
+        { content: "I don't have access to that quote." },
+        { content: "I don't have access to that quote. Could you paste it?" },
+        { content: "I don't have access to that quote. Could you paste it?" },
+      ]);
+      assert.equal(deniedTwice.urls.length, 0);
+      assert.equal(deniedTwice.reply, "I said I could not see that, and I had not looked in the mailbox. Ask again and I will search it before I answer.");
+      // Not mail at all: the sentence that says whose work it is stands.
+      const notMail = await turn("what's the weather in Lisbon?", [
+        { content: "I don't have access to weather data." },
+        { content: 'Enio does that — send "@researcher what is the weather in Lisbon" to do it here.' },
+      ]);
+      assert.equal(notMail.urls.length, 0);
+      assert.equal(notMail.reply, 'Enio does that — send "@researcher what is the weather in Lisbon" to do it here.');
+      // After a look, "I don't see it" is a finding.
+      const finding = await turn("has tom@example.com replied?", [
+        { tool: { name: "search_email", args: { from: "tom@example.com" } } },
+        { content: "I don't see any message from tom@example.com." },
+      ]);
+      assert.deepEqual(finding.notices.filter((n) => /could not see/.test(n)), []);
+      assert.equal(finding.reply, "I don't see any message from tom@example.com.");
       // A hand-off that names no mail is another agent's work, and stands.
       const alarm = await turn("set an alarm for 7", [{ content: 'Enio does that — send "@operator set my alarm for 7" to do it here.' }]);
       assert.equal(alarm.urls.length, 0);
