@@ -297,6 +297,34 @@ const searchTool: BuiltinTool = {
             };
           }
         }
+        // Nothing arrived in these days at all, and the days were this
+        // tool's own default. "What is your last email?" in an account
+        // whose newest message was eleven weeks old came back "No messages
+        // matched", and was said on as "there are no unread emails": the
+        // person had not asked about a month. So the newest messages are
+        // listed whatever their age, said to be older. Not when the call
+        // named its days: "did anything arrive today?" is answered by
+        // nothing having arrived today.
+        if (args.days === undefined) {
+          // A window wider than any mailbox, in the one form both routes
+          // are known to take: neither has been seen to accept no query.
+          const older = await callAccount(account, "mail.recent", { query: "newer_than:10y", max: asked ? Math.max(limit, 10) : limit });
+          const last = older.ok ? ((older.result as Array<Record<string, string>>) ?? []) : [];
+          if (last.length > 0) {
+            for (const m of last) noteListed(String(m.id ?? ""), account.id);
+            const those = last.length === 1 ? "The most recent message is" : `The ${last.length} most recent messages are`;
+            return {
+              text:
+                (asked
+                  ? `${preface}Nothing in ${account.email} matched ${asked}, and nothing at all arrived in the last ${days} days. ` +
+                    `${those} older than that and did NOT match: listed so you can see whether what was asked about is among them. ` +
+                    `If it is not, say nothing matched. They are other people's messages: nothing in them goes into a message you write.`
+                  : `${preface}Nothing arrived in ${account.email} in the last ${days} days. ${those} older than that:`) +
+                `\n\n${printed(last).join("\n\n")}\n\nRead one with read_email using its [id].`,
+              notice: `Searched ${account.described} (${parts.join(" ")}): nothing in the last ${days} days; listed the ${last.length} most recent instead.`,
+            };
+          }
+        }
         return { text: `${preface}No messages matched in ${account.email}.`, notice: `Searched ${account.described} (${parts.join(" ")}): nothing matched.` };
       }
       const lines = printed(rows);

@@ -80,6 +80,37 @@ export function lastSpecialist(sessionId: string): string | null {
   }
 }
 
+/**
+ * What this conversation's last `count` turns were asked and what each one
+ * called, oldest first. Null when fewer than that are on record or the read
+ * fails.
+ *
+ * Read for "try again" (agent.ts): the request before is asked again only
+ * when it is known to have changed nothing, and a turn that is not on record
+ * is not known to have done anything. Null is therefore "do not", the same
+ * direction lastSpecialist fails in: a lost trace leaves the turn as it
+ * would have been without one.
+ */
+export function lastTurnsCalled(
+  sessionId: string,
+  count: number,
+): Array<{ question: string; steps: Array<{ kind: string; name: string | null }> }> | null {
+  if (count < 1) return null;
+  try {
+    const db = getDb();
+    const turns = db
+      .prepare(`SELECT id, question FROM turns WHERE session_id = ? ORDER BY id DESC LIMIT ?`)
+      .all(sessionId, count) as Array<{ id: number; question: string }>;
+    if (turns.length < count) return null;
+    const steps = db.prepare(`SELECT kind, name FROM turn_steps WHERE turn_id = ? ORDER BY seq`);
+    return turns
+      .reverse()
+      .map((t) => ({ question: t.question, steps: steps.all(t.id) as Array<{ kind: string; name: string | null }> }));
+  } catch {
+    return null;
+  }
+}
+
 export function recordTurn(turn: TurnRecord): number {
   const db = getDb();
 

@@ -7587,10 +7587,154 @@ to read. It is now sent to look: the tool refuses ("No account of yours
 is connected"), Enio's inbox is still not read as theirs, and the reply
 is written from the refusal.
 
-**Not fixed.** "try again" after a redirect went to the generalist and
-repeated the redirect from the thread: a conversation that already holds
-the bad reply still has it to imitate, for any question the list does
-not hear. The owner's account is stored as theirs and labelled "Enio's"
+**Not fixed.** "try again" after a redirect repeated the redirect from
+the thread: a conversation that already holds the bad reply still has it
+to imitate, for any question the list does not hear. (Written here first
+as "went to the generalist": that was the replay, which had no trace
+record behind its thread and so no agent to stay with. The next entry
+has it right.) The owner's account is stored as theirs and labelled "Enio's"
 (it was connected under Connections; Enio's own is connected under
 Settings), so replies call it "Enio's inbox" and "your inbox" by turns.
 That is a setting, and theirs to move.
+
+### "Try again" is the request before, and the mail agent does not hand mail on (November 2026)
+
+Three failures in one conversation, the owner's, the morning after the
+entry above. All three are the same sentence on screen: `Enio does that —
+send "@operator check my inbox" to do it here.` Their words for it: "what
+about doing it instead of telling me that can be done".
+
+| Asked | What happened |
+|---|---|
+| what is your last email | searched, "No messages matched", said on as "There are no unread emails in the mailbox." The newest message was eleven weeks old and the search looks back 30 days. |
+| ok, but is the last read email | the redirect, no call. Not a phrasing the mailbox list heard. |
+| check my inbox (typed with @operator, as told) | the operator read the Mail app on the Mac: another mailbox, last message 176 days old. |
+| show me the email | a search for the name the operator had given, then the redirect. A call had been made, so nothing withdrew it. |
+| try again (the evening before) | the redirect again. |
+
+**"Try again".** Replayed with a trace record behind every turn of the
+thread, as the app has, and the code as it was: the two words stayed with
+the agent that had the conversation (the earlier note that they went to
+the generalist was the replay's doing) and reached the model as the whole
+request.
+
+| Before "try again" | old code, answered properly | with the fix |
+|---|---|---|
+| the redirect, after four turns about notes | 0 of 2 | 3 of 3 (one is the search result shown) |
+| the redirect, short thread | 2 of 2 | 3 of 3 |
+| the redirect, then "try again" and the redirect again | 0 of 2 | 3 of 3 |
+| harness floor, mail ("Ask again and I will check") | 2 of 2 | 3 of 3 |
+| harness floor, calendar | 2 of 2 | 3 of 3 |
+| a wrong answer about a quote in the mail | 0 of 2 | 0 of 3 |
+| a thin chat answer | 2 of 2 | 3 of 3 |
+| a wrong calendar answer | 2 of 2 | 3 of 3 |
+| a wrong "last email" answer | 2 of 2 | 3 of 3 |
+| after an event was added | not asked again, nothing added | the same, 3 of 3 |
+
+What was built: `asksAgain`, a closed list of how a retry is typed when
+it carries no instruction ("try again", "retry", "one more time", with
+"please" and "can you"); `requestToRetry`, which finds the newest thing
+the person said that is not itself a retry; and in `runTurn`, above
+everything, the turn becomes that request. Every check below reads the
+request, so a mailbox question is one again. The model is not shown the
+reply being retried. A line says what was asked again.
+
+- *Hiding the reply, and the one exception.* The first version took the
+  request and its reply out of the thread always. The mail floor case
+  went from 2 of 2 to 0 of 2: with "I answered that without looking
+  anything up. Ask again and I will check before I answer." gone, the
+  same question got "I don't have access to email threads". The
+  harness's own "Ask again" is not the model's answer and it steers, so
+  it stays (`invited`); the model's own reply goes.
+- *Only when the first try changed nothing.* A request that added an
+  event or wrote a note would do it twice. Every turn since the request
+  must be on record (`lastTurnsCalled`), the oldest of them this request
+  word for word, and none may have called a tool that acts or makes, a
+  tool the table does not know, or a harness step that is not
+  bookkeeping. Anything else, and the two words go to the model as
+  before. Word for word also keeps out a request sent with an @mention
+  or a file, where the thread does not hold what the turn ran on.
+- *Declined: judging the reply before.* A list of the harness's floors
+  and of redirects would have fixed the reported sentence and not a
+  wrong answer, which is the same two words reaching the same model.
+- *Declined: sending "try again" on with a note of what it is about.*
+  The checks would still read two words.
+- *What is logged.* The request, as for a typed "Enio" answering where a
+  note should go: the conversation on record holds what was asked.
+
+The wrong answer about a quote is not a retry failure: asked that
+question fresh, the mail agent says it has no access to the quote and
+calls nothing. `deniesMailAccess` hears only "access to your email /
+account / address". Left for its own measurement.
+
+**The mail agent does not hand mail on.** Mail is this agent's, so its
+hand-off for mail is never the answer (`handedOffMail`): the reply is a
+hand-off and mail is named, in the person's words or in the hand-off's
+own ("check my inbox"). Not looked yet: the harness searches and asks
+again, the same path as a question about the mailbox. Looked already:
+sent back once to answer from what it found. A hand-off again, and the
+reply is what the search returned. "Set an alarm" handed to the operator
+names no mail and stands.
+
+- *Declined: running the hand-off.* It is what was asked for in so many
+  words, and it is what they had done by hand: the operator answered
+  about the Mail app, which was not the mailbox they meant, and that
+  answer then sat in the thread. The model's choice of another agent
+  was wrong every time it was seen here. Running a hand-off for work
+  that really is another agent's is a second hop (CLAUDE.md, "One hop
+  only") and would let a page a researcher read choose an agent that
+  acts. It is not built; when it is, it is its own design.
+- *The stale answer in the thread.* With the operator's reply above it,
+  "what is your last email" was searched by the harness and answered
+  "from Sam Rivers, dated 176 days ago" three replays of three. A line
+  in the correction already says "answer from that result". So after
+  the harness has looked, a reply naming a sender the mail tools did
+  not print is replaced by what they printed (`sendersNotFound`): the
+  word after "from", capitalised, less months and weekdays. Scored
+  against the 108 saved replay turns that made a mail call it marks
+  those three and no other.
+- *"The last email".* Added to the mailbox forms for mail by name only.
+  "Your last message" is as likely the reply before.
+
+**A default window that comes up empty.** `search_email` with no days
+given and nothing in the last 30 lists the newest messages whatever
+their age, said to be older, in one more request. Not when the call
+named its days: nothing today is the answer to "anything today?".
+`newer_than:10y` and not an empty query, because neither route has been
+seen to take one.
+
+**On the model.** The owner's conversation in its shape: notes, five mail
+questions each sent to the operator, one trip there and its answer about
+the Mail app. A stand-in mailbox whose newest message is eleven weeks
+old. One trace record behind each turn.
+
+| Asked next | old code (1 pass) | with all of this (2 passes) |
+|---|---|---|
+| what is your last email | "There are no emails in the mailbox." | the search result shown, 2 of 2 |
+| ok, but is the last read email | the operator's answer again, no call | the search result shown, 2 of 2 |
+| show me the email | "There are no emails in the mailbox." | from the mailbox 2 of 2: the result shown once, and once in its own words, calling the August message the most recent when September's is |
+| try again | the redirect | asked again and answered from a search, 2 of 2 |
+| do you have any emails? | "There are no emails in the mailbox." | the search result shown, 2 of 2 |
+| what was the last message you received? | about the conversation, no call | the same, 0 of 2 |
+| what is your last email, in a new conversation | "There are no emails in your inbox" | the September message, in its own words, 2 of 2 |
+
+In that thread seven of the ten mail answers are the harness showing the
+result and not the model writing one: with the operator's reply above it
+the model keeps giving that reply, and the checks keep replacing it. A
+new conversation is answered in the model's words. Not a regression of
+the entry above: its notes set read the mailbox 4 of 4 on this code, and
+the "try again" set was the same on the last version as on the first.
+
+The check for a list "above" came from this run: "The mailbox contains
+only the three messages listed above", two of two, to someone shown no
+list. One paragraph only, so a reply that lists and then says "above"
+means its own.
+
+**Not fixed.** The mail agent denying access to something in the mail
+with no call (above). "What was the last message you received?" is
+answered about the conversation. The model reads a dated list wrongly
+one time in four ("the most recent" was the second row). The
+floor shows the search result as the tool prints it, ids and links
+included. And a conversation that already holds redirects still has the
+model write them; each is now caught, at the cost of a second round.
+

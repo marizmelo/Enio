@@ -307,6 +307,21 @@ is handed the most recent messages from the same days, marked as not having
 matched, and picks from those or says nothing matched. The notice under the
 reply says when that happened.
 
+**A quiet mailbox still shows its last messages.** A search looks at the
+last 30 days unless you name a period. When nothing arrived in those 30
+days, the newest messages are listed anyway, said to be older, so "what is
+your last email?" has an answer in an account that has been quiet for
+months. Ask about a period ("anything today?") and nothing in that period
+is the answer.
+
+**Mail questions are answered from the mailbox.** With an account
+connected, a question about what is in the mailbox is looked up before it
+is answered, and the mail agent does not pass mail on to another agent: if
+its reply would send you to one for something that is mail, Enio reads the
+mailbox and answers from it, or shows you what the search returned. (The
+operator reads the Mail app on this computer, which is a different mailbox
+from a connected account.)
+
 **Writing and sending.** Ask Enio to send, reply or draft, and it writes the
 message and stops. The reply shows the whole message and says it has not been
 sent; under it is a card with **Send**, **Edit** and **Discard**. Nothing

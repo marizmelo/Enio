@@ -1052,6 +1052,27 @@ describe("an email the mail agent never read", () => {
  * what it must not hear matters as much as what it must: a miss costs
  * nothing, a false hit reads a mailbox nobody asked about.
  */
+describe("a sender named after the mailbox was read", () => {
+  const FOUND = "3 matches in enio@example.com:\n\n[g1] 2026-09-13  Google <no-reply@accounts.google.example>\n      Terms of Service\n\n[g2] 2026-08-28  Lena Fischer <lena@armworks.example>\n      Robot arm quote";
+  test("is in what was returned, or is reported", async () => {
+    const { sendersNotFound } = await import("./agent.js");
+    assert.deepEqual(sendersNotFound("The last email in your inbox is from Sam Rivers, dated 176 days ago.", FOUND), ["Sam Rivers"]);
+    assert.deepEqual(sendersNotFound("**From:** Tom Hale <tom@example.com>", FOUND), ["Tom Hale"]);
+    for (const reply of [
+      "The most recent email is from Google, dated September 13, 2026.",
+      "1. **From:** Lena Fischer <lena@armworks.example>\n   **Date:** 2026-08-28",
+      "From Lena Fischer at ArmWorks: the arm comes to 4,300 euros.",
+      "It is from Google's accounts team.",
+      "Nothing has arrived since the message from September.",
+      "There are three messages, all from more than 30 days ago.",
+      "I searched from Monday to Friday and found nothing new.",
+      "There are no unread emails in the mailbox.",
+    ]) {
+      assert.deepEqual(sendersNotFound(reply, FOUND), [], reply);
+    }
+  });
+});
+
 describe("a question about what is in the mailbox", () => {
   test("the phrasings that failed, and the ordinary ones", async () => {
     const { asksForMailbox } = await import("./agent.js");
@@ -1075,6 +1096,10 @@ describe("a question about what is in the mailbox", () => {
       "what mail do I have",
       "anything new in my inbox?",
       "read the email from Lena",
+      // The owner's own words, in a conversation where the fix was running.
+      "ok, but is the last read email",
+      "the last email?",
+      "what was the most recent email about",
     ]) {
       assert.equal(asksForMailbox(said), true, said);
     }
@@ -1083,6 +1108,11 @@ describe("a question about what is in the mailbox", () => {
   test("email as a subject, a message already here, and a message to write are not it", async () => {
     const { asksForMailbox } = await import("./agent.js");
     for (const said of [
+      // "message" with "last" is as likely the reply before as mail.
+      "what was your last message?",
+      "repeat the last message",
+      "what is the last email address I gave you?",
+      "reply to the last email from Tom",
       "do you know how email works?",
       "do you have an email address?",
       "any email client you would recommend?",
