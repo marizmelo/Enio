@@ -877,9 +877,22 @@ MCP server. People reach for MCP when they needed a skill.
   result marks it (`printed` in `tools/mail.ts`); 20 of 24 after. And a
   turn whose every mail call was refused (nobody's mailbox asked for) ends
   on the tool's own sentence (`nothingReadClaimed`): with "a tool ran"
-  true, an invented inbox stood under it. A mail question that names
-  nobody is still not read from Enio's own account; whether it should be,
-  when that is the only account, is open in DECISIONS.md.
+  true, an invented inbox stood under it.
+- Enio's mail is never read by fallback, except when it is the only
+  mailbox. The rule was written for two mailboxes ("check my email"
+  answered from Enio's inbox as the person's) and with one it refused
+  nearly everything the owner asked: "show me the email", "any new mail?",
+  "try again" after either. So a person's question that names nobody
+  reads Enio's own account when no other account can read mail
+  (`readAsOnlyMailbox`); not for "my" or "do I have", which are theirs and
+  are answered that none of theirs is connected; not in a step of an
+  automation; not once any account of theirs is connected. What the rule
+  protected is kept another way, and has to be: read this way, five
+  replies of ten called it "your inbox". The result opens by saying whose
+  it is, and a reply that still calls it the person's keeps its answer and
+  gets one harness line under it saying so. Do not widen the exception to
+  two accounts, and do not drop the line because the notice already names
+  the account: the reply is what is read.
   Replay with the account owned the way the person's is: "do you have any
   messages?" had been replayed with the stand-in account marked as the
   person's, where it is read, and the owner's is marked as Enio's, where

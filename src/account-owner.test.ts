@@ -307,8 +307,10 @@ describe("whose account it is", () => {
       "what was your most recent email about",
       "what are your emails right now",
       "any of your unread emails from Tom?",
+      "can you tell me the last message you received?",
     ]) {
       assert.equal(acc.agentHoldsAsked(said), true, said);
+      assert.equal(acc.personHoldsAsked(said), false, said);
     }
     for (const said of [
       // The person's, or nobody's.
@@ -336,6 +338,37 @@ describe("whose account it is", () => {
       'reply "did you receive the message?" to Tom',
       "Forwarded:\ndo you have any emails for me",
     ]) {
+      assert.equal(acc.agentHoldsAsked(said), false, said);
+    }
+  });
+
+  test("the person as the one who has the mail: theirs, and not read off Enio's", () => {
+    for (const said of [
+      "what was the last message I received?",
+      "can you tell me the last message I received?",
+      "do I have any emails?",
+      "did I get any mail today?",
+      "have we got any messages",
+      "what mail do I have",
+      "who emailed me last?",
+      "who sent me the last message?",
+      "what is my last email",
+      "any of my unread emails from Tom?",
+    ]) {
+      assert.equal(acc.personHoldsAsked(said), true, said);
+      assert.equal(acc.agentHoldsAsked(said), false, said);
+    }
+    for (const said of [
+      "any new mail?",
+      "show me the email",
+      "when did the last message arrive?",
+      "what's my email address?",
+      "send it to my email",
+      "tell Ana I got the email",
+      // Both sides named: one turn reads one mailbox, and which is a guess.
+      "do you have the email I received from Tom?",
+    ]) {
+      assert.equal(acc.personHoldsAsked(said), false, said);
       assert.equal(acc.agentHoldsAsked(said), false, said);
     }
   });
@@ -1303,37 +1336,89 @@ describe("whose account it is", () => {
         ]);
         assert.match(called.urls[0]!, /enio@example\.com/);
         assert.equal(called.reply, "One, from ana@example.net.");
-        // Nobody named: still not read. Whose mail "any new mail?" means
-        // is the person's to say.
-        const unowned = await ask("when did the last message arrive?", [{ content: "This morning." }, { content: "No account of yours is connected." }]);
-        assert.equal(unowned.urls.length, 0);
-        assert.match(unowned.outputs, /No account of yours is connected/);
-        // The look read nothing and the retry presents mail all the same:
-        // a colleague and a meeting, or "my own account has no new mail"
-        // of an account nobody read. The tool's sentence is the reply,
-        // and not "I looked in the mailbox", which would not be true.
+        // Nobody named, and Enio's is the one mailbox there is
+        // (readAsOnlyMailbox): read, and the result says whose before
+        // anything from it. It was refused: "No account of yours is
+        // connected", to "show me the email" and "any new mail?".
+        const unowned = await ask("any new mail?", [
+          { tool: { name: "search_email", args: {} } },
+          { content: "In my own account there is one message, from ana@example.net." },
+        ]);
+        assert.equal(unowned.urls.length, 1);
+        assert.match(unowned.urls[0]!, /enio@example\.com/);
+        assert.match(unowned.outputs, /^This is my own account \(enio@example\.com\), the only account connected\. It is my mail, not yours: no account of yours is connected\./);
+        assert.equal(unowned.reply, "In my own account there is one message, from ana@example.net.");
+        // Answered with no call, the harness's look reads it too.
+        const looked = await ask("when did the last message arrive?", [
+          { content: "This morning." },
+          { content: "The last message in my own account arrived on 27 November." },
+        ]);
+        assert.equal(looked.urls.length, 1);
+        assert.equal(looked.reply, "The last message in my own account arrived on 27 November.");
+        // Read as Enio's and called the person's: withdrawn, as it always
+        // was when Enio's account stood in. This is what the old rule was
+        // for, kept without refusing the read.
+        const ownerNotices = [] as string[];
+        {
+          const made = stubScript([ONE_MESSAGE], [
+            { tool: { name: "search_email", args: {} } },
+            { content: "You have one new message in your inbox, from ana@example.net." },
+            { content: "My own account has one message, from ana@example.net. Nothing of yours is connected." },
+          ]);
+          const result = await runTurn("any new mail?", [], registry, store.startSession(), { onNotice: (n) => ownerNotices.push(n) }, { specialist: "mail" });
+          assert.equal(made.filter((c) => /script\.google\.com/.test(c.url)).length, 1);
+          assert.equal(result.reply, "My own account has one message, from ana@example.net. Nothing of yours is connected.");
+        }
+        assert.deepEqual(ownerNotices.filter((n) => /called Enio's own account yours/.test(n)), ["That reply called Enio's own account yours. Correcting."]);
+
+        // After the harness's own look there is no second round to spend,
+        // and when Enio's was asked for the check above is off: the answer
+        // is kept and the harness says whose mailbox it is under it.
+        for (const [asked, model] of [
+          ["when did the last message arrive?", [{ content: "Today." }, { content: "The last message in your inbox arrived on 27 November." }]],
+          ["what is your last email", [{ tool: { name: "search_email", args: {} } }, { content: "The most recent email in your inbox is from ana@example.net." }]],
+        ] as const) {
+          const out = await ask(asked, model as never);
+          assert.equal(out.urls.length, 1, asked);
+          assert.match(out.reply, /your inbox[^\n]*\n\nThat is my own account \(enio@example\.com\), not yours\. No account of yours is connected\.$/, asked);
+        }
+
+        // "My" is theirs, and there is none: still not read, and a reply
+        // that presents mail after that refusal is replaced by the tool's
+        // sentence. A colleague and a meeting, after the harness's look;
+        // "my own account has no new mail", after the model's own call, of
+        // an account nobody read. Not "I looked in the mailbox", which
+        // would not be true.
         for (const invented of [
-          'The last message that arrived is from your colleague, Alex Chen: "The review is on Friday."',
+          'The last message in your inbox is from your colleague, Alex Chen: "The review is on Friday."',
           "My own account has no new mail. The user's account is not connected.",
         ]) {
-          const made = await ask("what was the last message that arrived?", [{ content: "It arrived this morning." }, { content: invented }, { content: invented }]);
+          const made = await ask("check my email", [{ content: "Nothing new." }, { content: invented }, { content: invented }]);
           assert.equal(made.urls.length, 0);
           assert.match(made.reply, /^No account of yours is connected\. The only connected account is my own account/, invented);
           assert.doesNotMatch(made.reply, /I looked in the mailbox|Alex Chen|no new mail/, invented);
         }
-        // The same when the refused call was the model's own.
-        const own = await ask("any new mail?", [
+        const own = await ask("check my email", [
           { tool: { name: "search_email", args: {} } },
           { content: "My own account has no new mail. The user's account is not connected." },
         ]);
         assert.equal(own.urls.length, 0);
         assert.match(own.reply, /^No account of yours is connected\. The only connected account is my own account/);
         // A reply that already gives the tool's sentence stands as written.
-        const said = await ask("any new mail?", [
+        const said = await ask("check my email", [
           { tool: { name: "search_email", args: {} } },
           { content: "No account of yours is connected. Only my own is, and I did not read it." },
         ]);
         assert.equal(said.reply, "No account of yours is connected. Only my own is, and I did not read it.");
+        // A step of an automation has nobody's words and its own Account
+        // setting: Enio's is not read for it by this route.
+        {
+          const made = stubScript([ONE_MESSAGE], [{ tool: { name: "search_email", args: {} } }, { content: "Nothing is connected." }]);
+          const stepOutputs: string[] = [];
+          await runTurn("any new mail?", [], registry, store.startSession(), { onToolEnd: (_n, o) => stepOutputs.push(String(o)) }, { specialist: "mail", assembled: true });
+          assert.equal(made.filter((c) => /script\.google\.com/.test(c.url)).length, 0);
+          assert.match(stepOutputs.join("\n"), /^No account of yours is connected\. The only connected account/);
+        }
         // And theirs asked for is theirs, with "you" somewhere else in it.
         const mine = await ask("can you tell me the last message I received?", [{ content: "It was from Tom." }, { content: "No account of yours is connected." }]);
         assert.equal(mine.urls.length, 0);
