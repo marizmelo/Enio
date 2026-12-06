@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { assetDocuments } from "./assets.js";
 import { config } from "./config.js";
 import { cosine, fromBlob, getDb, libraryFtsAvailable, toBlob } from "./memory/db.js";
 import { embed, embedBatch } from "./memory/embed.js";
@@ -93,12 +94,15 @@ function candidates(): Array<{ path: string; absolute: string; category: string 
   };
   walk(root);
 
-  // What enio writes lands at the workspace root -- meeting notes, generated
-  // documents -- and "search my notes from Tuesday's meeting" should just
-  // work. Root FILES only, as category "created": subfolders are other
-  // machinery (attachments/, project dirs) whose contents already have homes,
-  // and indexing them would put copies of every conversation attachment into
-  // search results claiming to be library documents.
+  // What enio writes is searchable too, as category "created", so "search
+  // my notes from Tuesday's meeting" just works. That is two places. Root
+  // FILES: meeting notes, and documents from before the asset store.
+  // Subfolders there are other machinery (attachments/, project dirs) whose
+  // contents already have homes, and indexing them would put copies of
+  // every conversation attachment into search results claiming to be
+  // library documents. And the documents in the asset store, which is where
+  // a file Enio writes has gone since the store existed: this walk predated
+  // it, so for a while nothing Enio wrote was findable here.
   try {
     for (const entry of readdirSync(config.workspace, { withFileTypes: true })) {
       if (!entry.isFile() || entry.name.startsWith(".")) continue;
@@ -111,6 +115,7 @@ function candidates(): Array<{ path: string; absolute: string; category: string 
   } catch {
     /* workspace missing: the library half is still worth scanning */
   }
+  for (const doc of assetDocuments()) out.push({ ...doc, category: "created" });
   return out;
 }
 

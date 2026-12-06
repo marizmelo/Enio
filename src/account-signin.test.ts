@@ -53,8 +53,8 @@ function signedIn(over: Record<string, unknown> = {}) {
 signedIn();
 
 const accounts = await import("./accounts.js");
-const { mailTools } = await import("./tools/mail.js");
-const { emailTools } = await import("./tools/email.js");
+const { mailTools, refreshMailTools } = await import("./tools/mail.js");
+const { emailTools, refreshEmailTools } = await import("./tools/email.js");
 const { googleTools, refreshGoogleTools } = await import("./tools/google.js");
 const outbox = await import("./outbox.js");
 const { closeDb } = await import("./memory/db.js");
@@ -208,6 +208,21 @@ describe("a signed-in account is an account", () => {
     assert.equal(accounts.connectedMailAccount("read"), null, "a calendar-only sign-in is not a mailbox");
     signedIn();
     refreshGoogleTools();
+  });
+
+  test("the mail tools follow the accounts at each registry build, not only at start", () => {
+    // They were constants set when their modules loaded, so the first
+    // account connected while Enio ran left the mail agent with nothing
+    // until a restart, and one removed left tools that could only fail.
+    signedIn({ grants: ["calendar.read"], scopes: [AUTH + "calendar.readonly"] });
+    assert.deepEqual(refreshMailTools().map((t) => t.name), [], "no account can read mail");
+    assert.deepEqual(refreshEmailTools().map((t) => t.name), [], "and none can send");
+    signedIn();
+    assert.deepEqual(refreshMailTools().map((t) => t.name).sort(), ["read_email", "search_email"]);
+    assert.deepEqual(refreshEmailTools().map((t) => t.name), ["send_email"]);
+    // The same array each time: the registry and these tests hold it.
+    assert.equal(refreshMailTools(), mailTools);
+    assert.equal(refreshEmailTools(), emailTools);
   });
 });
 

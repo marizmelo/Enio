@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { handle as meetings } from "./meetings-routes.js";
 import { handle as library } from "./library-routes.js";
 import { handle as memory } from "./memory-routes.js";
@@ -20,4 +21,13 @@ import { handle as plans } from "./plans-routes.js";
  * server.ts is organization, not behavior: every block moved verbatim,
  * and new features add a file here instead of a hundred lines there.
  */
-export const FEATURE_ROUTES = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, apps, assets, outbox, plans];
+/** What a route module may ask of the server that hosts it. */
+export interface RouteContext {
+  /** Builds the tool registry again, for a change that adds or removes
+   *  tools. Absent when the caller holds a fixed registry. */
+  rebuildRegistry?: () => Promise<unknown>;
+}
+
+type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
+
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, apps, assets, outbox, plans];

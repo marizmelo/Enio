@@ -11,7 +11,7 @@ A local AI agent. It runs a model on your own machine and gives it tools, memory
 that persists across conversations, and — on a Mac — the ability to actually do
 things in your apps.
 
-No API keys. No account. Nothing leaves your computer.
+No API keys or account needed. Nothing leaves your computer unless you ask for it: a web search, an account you connect, a hand-off to a cloud model.
 
 ---
 
@@ -34,10 +34,10 @@ No API keys. No account. Nothing leaves your computer.
 | [Memory](memory.md) | Facts, preferences, examples, and the knowledge graph |
 | [Document library](library.md) | Drop-folders whose files become searchable in chat |
 | [Notes](notes.md) | A managed notebook: selection verbs, comment threads with the AI |
-| [Agents and routing](agents.md) | Why there are six agents and how one gets picked |
+| [Agents and routing](agents.md) | Why there are seven agents and how one gets picked |
 | [Browsing](browsing.md) | Reading the web as a session |
 | [Skills](skills.md) | Teaching it know-how, in markdown, with no code |
-| [Accounts](accounts.md) | Google over OAuth — what Enio may read and change, and no passwords |
+| [Accounts](accounts.md) | Google, by a script you paste or by sign-in — what Enio may read and change, and no passwords |
 | [Watches](watches.md) | Standing checks that speak up only when something changed |
 | [Meetings](meetings.md) | Record, transcribe and summarize locally — into memory |
 | [Avatar](avatar.md) | A face in the app: install the default, bring your own, what the moods mean |
@@ -50,21 +50,21 @@ No API keys. No account. Nothing leaves your computer.
 
 ## What makes it different
 
-**One constraint drives the design: the model is small.** Enio's default runs
-about 1B active parameters. A model that size picks tools badly once it can see
+**One constraint drives the design: the model is small.** On Apple Silicon Enio's default is
+a 4B model, or a 1.7B on Macs with less than 12GB of memory; everywhere else it is the 8B that Ollama serves. A model that size picks tools badly once it can see
 more than a handful, writes malformed JSON often enough that repair is a normal
 path, and is far better at *choosing from a short list* than at generating
 freely.
 
 So nearly everything here turns generation into selection. The router picks one
-of six agents, each with at most six tools. Clicking is done by *name* read
+of seven agents, each with at most six tools. Clicking is done by *name* read
 from the accessibility tree, never by pixel coordinate. Memory extraction uses a
-closed vocabulary of nine relations. Saved scripts are tested and selected, not written by the model
-selects rather than writes.
+closed vocabulary of nine relations. Saved scripts are tested, and the model
+selects one rather than writing it again.
 
 **Nothing irreversible happens without you.** The model proposes; a person
 approves. It can read your calendar without asking and cannot send an email
-without a flag being set. When it wants to do something new on your computer it
+at all: it writes the message and you send it. When it wants to do something new on your computer it
 writes down the exact script and stops — you read it, edit it if you like, test
 a single step, and only then does anything run.
 

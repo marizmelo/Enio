@@ -470,8 +470,9 @@ any prompt, and no tool reads or writes it. Three things not to undo. A
 window is called a guess that often fails, and something never run is
 called unchecked; do not round these up. Nothing is probed: whether macOS
 lets Enio into an app is learned when the app is used, and a check at
-launch would be a permission prompt nobody chose. And it is read-only until
-choosing is built: a default home is state that decides a later turn, which
+launch would be a permission prompt nobody chose. And it is read-only about
+the jobs until choosing is built (the page's one button turns desktop
+control off, which is taking a consent back and not choosing a home): a default home is state that decides a later turn, which
 DECISIONS already declined once for a turn's answer, so when it comes it is
 a setting the person makes on purpose, in one place, never something kept
 from a reply. Linux has the same jobs with its own apps and no claim that
@@ -1026,6 +1027,48 @@ MCP server. People reach for MCP when they needed a skill.
   `stream_options.include_usage`, and read `cached_tokens` per request.
   And do not replay against the server the owner is chatting with: their
   30 to 48 second turns were this session's replays on the same port.
+- A consent that was one click to give took a hand-edited file to take
+  back, a tick that stored nothing, and tools that needed a restart under a
+  panel saying "immediately": three faults found only by checking the docs
+  against the code, each one a join where both halves worked alone. The
+  window's `saveRecipe` named two fields and the server defaulted the two
+  it was not sent, so "safe" on the Scripts tab was never kept. The mail
+  tools were constants set when their modules loaded, so the first account
+  connected gave the mail agent nothing until a restart; they are decided
+  at each registry build now, and the accounts routes build it before they
+  answer. And nothing in the window sent `enabled: false` for desktop
+  control. When a helper passes an object on, pass the fields the caller
+  gave it; when a tool depends on something a person can change while Enio
+  runs, decide it in `buildRegistry`, not at import.
+- A switch saved on and drew itself off. The auto-run switch on the
+  Scripts tab read `e.target.checked` after its request had answered, and
+  a controlled box is back at its old value by then, so the window showed
+  the opposite of what was stored. Read the event before the `await`. No
+  test sees this: it was found by opening the tab in the real window.
+- A test passed because its registry was missing the tools it was about.
+  The mail agent's "let me search your inbox" after a failed turn was
+  never caught: the suite's registry held no mail tools, so the harness
+  had nothing to search with and the case took another path. With the
+  tools following the account, the announcement was the reply. An
+  announcement made after the harness has already searched is replaced by
+  what the search returned (`trailingAnnouncement` in the `unreadAsked`
+  floor). When a test builds the registry, check it holds the tools the
+  case is about.
+- A walk written for where files used to go finds nothing where they go
+  now, and says nothing. The library took `library/` and the files at the
+  top of the workspace, which is where Enio's documents went before the
+  asset store; after it, nothing Enio wrote could be found by
+  `library_search`, with no error, for as long as the store had existed.
+  It walks the store's documents too (`assetDocuments`). A new home for
+  files is a change to everything that lists the old one: the same sweep
+  that called a meeting note an hour old "from before assets were
+  recorded", because it is written beside the older files.
+- The terminal tried its own commands on every line that began with "/"
+  and stopped there, so a skill's `/name` was an "unknown command" under a
+  banner, a `/help` and a tab completion that all offered it. The parser
+  was right; the loop's order was not. `repl-skill.test.ts` runs the real
+  program against a stand-in model, because that is the only place the
+  order exists.
 - Electron and Chromium apps (VSCodium, Slack, Figma, Discord) expose no
   accessibility tree until a client sets `AXManualAccessibility` on the
   application element — no focused field, an empty front window — so a

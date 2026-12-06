@@ -11,10 +11,12 @@ const AGENT_BASE = "http://127.0.0.1:8787";
 
 const EMPTY = { tools: [], skills: [], agents: [], servers: [], files: [] };
 
-/** The launcher's "Enable desktop control" click: records the consent
- *  server-side and rebuilds the tool registry, so the tiles flip on the
- *  capabilities refetch that follows. */
-export async function enableDesktopControl() {
+/** The launcher's "Enable desktop control" click, and "Turn off" on the
+ *  This computer page: records the choice server-side and rebuilds the tool
+ *  registry, so the tiles flip on the capabilities refetch that follows.
+ *  Off had no caller for a long while: the consent was one click to give
+ *  and took a hand-edited file to take back. */
+export async function setDesktopControl(enabled) {
   const token = await window.maple?.getToken();
   const res = await fetch(`${AGENT_BASE}/settings/desktop`, {
     method: "POST",
@@ -22,11 +24,13 @@ export async function enableDesktopControl() {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ enabled: true }),
+    body: JSON.stringify({ enabled: enabled === true }),
   });
-  if (!res.ok) throw new Error(`enable returned ${res.status}`);
+  if (!res.ok) throw new Error(`desktop control returned ${res.status}`);
   return res.json();
 }
+
+export const enableDesktopControl = () => setDesktopControl(true);
 
 export async function fetchCapabilities() {
   try {

@@ -71,9 +71,15 @@ export function RecipesPanel({ open }) {
     setError("");
     setOutput("");
     try {
+      // The vouch was for the script as it stood: an edit to the text takes
+      // it back, an edit to the summary alone does not. The kind is kept
+      // either way, or a shell script would be re-run as AppleScript.
+      const stored = editing.existing ? saved.find((r) => r.name === editing.name) : null;
       const res = await saveRecipe(editing.name, {
         summary: editing.summary,
         script: editing.script,
+        kind: stored?.kind,
+        safe: stored?.safe === true && stored.script.trim() === editing.script.trim(),
       });
       setOutput(res.ran ? `Ran successfully.\n${res.output ?? ""}`.trim() : "Saved.");
       setEditing(null);
@@ -103,7 +109,8 @@ export function RecipesPanel({ open }) {
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
         {!canRun && (
           <p className="mb-3 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
-            Saved scripts need desktop mode to run or be saved. Start enio with{" "}
+            Saved scripts need desktop control to run or be saved. Turn it on from{" "}
+            <span className="text-foreground">Control my computer</span> on a new chat, or start enio with{" "}
             <code className="rounded bg-muted px-1">ENIO_DESKTOP=1</code>.
           </p>
         )}
@@ -150,10 +157,15 @@ export function RecipesPanel({ open }) {
                 disabled={busy || !canRun}
                 className="mt-0.5"
                 onChange={async (e) => {
+                  // Read before the await. React puts a controlled box back
+                  // to its prop once the handler yields, so read afterwards
+                  // this was always false: the switch was stored on and
+                  // drawn off until the panel was opened again.
+                  const next = e.target.checked;
                   setBusy(true);
                   try {
-                    await setAutoRun(e.target.checked);
-                    setAuto(e.target.checked);
+                    await setAutoRun(next);
+                    setAuto(next);
                   } catch (err) {
                     setError(String(err?.message ?? err));
                   } finally {

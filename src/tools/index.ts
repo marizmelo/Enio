@@ -10,8 +10,8 @@ import { libraryTools } from "./library.js";
 import { findFileTool } from "./find-file.js";
 import { skillTools } from "./skills.js";
 import { visionTools } from "./vision.js";
-import { emailTools } from "./email.js";
-import { mailTools } from "./mail.js";
+import { refreshEmailTools } from "./email.js";
+import { refreshMailTools } from "./mail.js";
 import { refreshGoogleTools } from "./google.js";
 import { buildDesktopTools, recipesEnabled } from "./desktop.js";
 import { buildPipelineTools } from "../pipelines.js";
@@ -86,8 +86,8 @@ export async function buildRegistry(
     ...memoryTools,
     ...fsTools,
     ...visionTools,
-    ...emailTools,
-    ...mailTools,
+    ...refreshEmailTools(),
+    ...refreshMailTools(),
     // Beside mail, not at the tail: in single-agent mode the 16-tool registry
     // cap eats the END of this list, and these must not push the web tools
     // off it -- nor be eaten themselves.

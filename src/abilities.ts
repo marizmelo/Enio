@@ -430,8 +430,8 @@ export const ABILITIES: Ability[] = [
     setup: {
       summary: "Email works through any one of three routes.",
       steps: [
-        "Google account: connect one in Connections (the + menu) — the script route needs no Google Cloud setup.",
-        "Mail app on this computer: enable desktop control, and Enio reads Mail through the app itself.",
+        "Google account: connect one in Connections (the plug in the status bar) — the script route needs no Google Cloud setup.",
+        "Mail app on this computer: nothing to set up. Ask in chat and Enio reads what Mail shows, through the app itself; macOS asks for permission the first time.",
         "Any provider by hand: set ENIO_IMAP_* to read and ENIO_SMTP_* to send, then restart.",
       ],
       docs: "docs/accounts.md",
@@ -464,9 +464,9 @@ export const ABILITIES: Ability[] = [
     setup: {
       summary: "Calendar and todos come through a connected Google account.",
       steps: [
-        "Connect a Google account in Connections (the + menu in the composer).",
+        "Connect a Google account in Connections (the plug in the status bar).",
         "Tick the calendar grants — reading, and changes if you want it adding things.",
-        "Restart Enio; the planner agent appears with the account.",
+        "The planner agent is always there; its calendar and todo tools arrive with the account, with no restart.",
       ],
       docs: "docs/accounts.md",
     },

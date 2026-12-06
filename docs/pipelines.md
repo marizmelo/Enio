@@ -18,7 +18,8 @@ you think of them. Picking a tile does two things a typed message cannot:
 - **It removes the routing guess.** A tile pins the agent through the same
   `@mention` grammar you could type by hand; the classifier never runs.
 - **It states the expectation.** "Create document" means a markdown file gets
-  saved; "Send email" means a draft (or a send, if you enabled it).
+  saved; "Email" asked to send something means a message written for you to
+  send, never one Enio sends itself.
 
 Picking a tile **locks onto that ability**: the grid gives way to that one
 ability and three things it is good at, under *Try saying*. The message box
@@ -30,13 +31,13 @@ grid and unpins.
 Unconfigured abilities stay visible, greyed, with the setup path one click
 away (an environment variable, `enio login`, an MCP server). The model is
 only ever shown tools that work — a dead-end tool burns its attention — but a
-*person* is shown what could work, because a person can act on "set
-`ENIO_DESKTOP=1`" where a model can only fail. Tiles marked *soon* (images,
+*person* is shown what could work, because a person can act on "Click Enable
+desktop control below (or set `ENIO_DESKTOP=1`)" where a model can only fail. Tiles marked *soon* (images,
 video) are honest signposts, not features.
 
 ## Automations
 
-"Build an automation" — on the launcher, or the workflow button in the top bar
+"Build an automation" — on the launcher, or the workflow button in the status bar
 once a conversation is underway — opens a canvas where abilities chain into
 one flow:
 describe what you want — *"research a topic and write a document about it"* —
@@ -123,9 +124,9 @@ cancelled — a stopped run never counts as the automation having worked.
 **The execution log.** Every run records what each step replied and every
 file it produced. Opening a saved automation lays its latest run over the
 canvas — the status rings, each step's output (click a step to read it), and
-the files the run wrote, listed by path. Documents land in your workspace
-(`~/enio-workspace` unless you moved it with `ENIO_WORKSPACE`), or in the
-open project's own folder when one is open.
+the files the run wrote, listed by path. Documents land in one dated folder per run under `assets/` in your workspace
+(`~/enio-workspace` unless you moved it with `ENIO_WORKSPACE`), whether or
+not a project is open; see [Assets](assets.md).
 
 **Whose account a step uses.** A step that reads email, sends email or
 works with the calendar has an **Account** choice under its guidance: *Not
@@ -267,7 +268,9 @@ drawer of their own because they are the same kind of thing as an automation:
 something that *runs*, chosen from a list you curate, vouched by having worked
 once. A *Control my computer* step reaches for exactly this list, so the tab
 is where you see and edit what such a step can do. (The tab appears on macOS
-only; the scripts are AppleScript.)
+only: the built-in scripts are AppleScript, and a saved one needs desktop
+control, which is macOS only. A script saved from a plan is AppleScript, shell
+or Python; one written on the tab is AppleScript.)
 
 The switch that lets a vouched script run without asking lives on that tab and
 governs only that tab. Nothing on the Automations tab, and nothing in
@@ -300,8 +303,8 @@ walks the graph directly, with no model and no routing between the schedule
 and the flow you built. The steps inside run as ordinary turns, exactly as
 when you press run yourself. Schedules fire while the desktop app is open (or
 `enio serve` / `enio daemon` runs); see [when automations run](#when-automations-run) for the
-machinery and the CLI, including scheduling a plain prompt rather than an
-automation.
+machinery, and [from the CLI](#from-the-cli) for scheduling from a terminal,
+where a single prompt is saved as a one-step automation.
 
 Renaming an automation carries its schedule along, and deleting one removes
 its schedule with it — a schedule pointing at a flow that no longer exists
@@ -326,8 +329,8 @@ enio automation runs morning-brief            # recent runs and outcomes
 enio automation rm morning-brief              # removes it and any schedule
 ```
 
-`--agent` picks who runs the step, from the same six agents routing uses; the
-default is whoever the router would pick. `--account` says whose account the
+`--agent` picks who runs the step, from the seven built-in agents; without it
+the step is a plain prompt, run by the `generalist`. `--account` says whose account the
 step uses: `enio`, `mine`, or a connected account by its label or address
 (`--account work`). It is the same choice as the Account menu on a step in
 the app. Multi-step automations are built in

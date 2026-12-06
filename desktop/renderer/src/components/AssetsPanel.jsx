@@ -194,6 +194,8 @@ function AssetRow({ asset, armed, onOpen, onRemove, onOpenConversation }) {
                 {made ? `Made by ${made} for ` : "Made for "}
                 <span className="text-foreground/80">“{asset.request}”</span>
               </>
+            ) : asset.meeting ? (
+              "A meeting you recorded. It is also in Notes, under Meetings."
             ) : asset.legacy ? (
               "From before assets were recorded; what made it is not known."
             ) : made ? (

@@ -3004,6 +3004,12 @@ describe("the mail agent's last word", () => {
     // The denial's correction is the one sent, and its test passes the
     // moment the denial is dropped. Alone, that let a retry keep the search
     // it announced and never made, and ship it as the answer.
+    // With an account connected the mail agent holds its tools, so the
+    // mailbox is read for the question before anything is judged, and what
+    // the announcement is replaced with is what that search returned. (This
+    // used to end on "without looking anything up": the tools were chosen
+    // when their module loaded, before this account existed, so the
+    // registry built below had none and nothing could be read.)
     const { config } = await import("./config.js");
     mkdirSync(config.dataDir, { recursive: true });
     const accounts = await import("./accounts.js");
@@ -3023,7 +3029,9 @@ describe("the mail agent's last word", () => {
         { content: "Let me search your inbox." },
       ]);
       const result = await runTurn("check my email", [], registry, sessionId, {}, { specialist: "mail" });
-      assert.match(result.reply, /without looking anything up/);
+      assert.doesNotMatch(result.reply, /Let me search your inbox/);
+      assert.match(result.reply, /I looked in the mailbox and did not answer from it/);
+      assert.match(result.reply, /No messages matched in ana@example\.com/);
     } finally {
       accounts.removeAccount(account.id);
     }

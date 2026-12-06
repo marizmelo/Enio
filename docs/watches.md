@@ -1,7 +1,7 @@
 ---
 title: Watches
 layout: default
-nav_order: 14
+nav_order: 15
 ---
 
 # Watches
@@ -16,7 +16,8 @@ enio watch run      # check everything right now
 enio watch rm 3     # stop watching
 ```
 
-While the scheduler runs — the desktop app open, or `enio daemon` — every
+While the scheduler runs — the desktop app open, or `enio serve` or
+`enio daemon` running — every
 watch is checked on one heartbeat — every 30
 minutes by default, `ENIO_HEARTBEAT` takes a cron expression, `off` disables
 it. Each check runs through the ordinary turn path, and

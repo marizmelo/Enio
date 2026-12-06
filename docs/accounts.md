@@ -1,7 +1,7 @@
 ---
 title: Accounts
 layout: default
-nav_order: 15
+nav_order: 16
 ---
 
 # Accounts
@@ -9,7 +9,8 @@ nav_order: 15
 An account lets Enio reach something of yours that lives online — your Gmail,
 your Calendar, your Drive — rather than only what is on this machine.
 
-Your own accounts are set up in **Connections** (the plug in the toolbar).
+Your own accounts are set up in **Connections** (the plug in the status bar),
+the one panel that also holds cloud models and [MCP servers](mcp.md).
 Enio's own account — the address it sends from, the calendar it can be
 invited to — is set up in **Settings** (the gear). Which door you connect
 through is what says whose it is. Google is the first provider.
@@ -237,8 +238,8 @@ you did: "Searched your account work (…)" or "Sent from Enio's own
 account". From the terminal, `enio accounts` lists them and
 `enio accounts owner <id> agent|user [label]` sets it.
 
-Which account a conversation uses is yours to pick: the account chip in the
-top bar, or a phrase — "use my work email", "switch to Enio's account" —
+Which account a conversation uses is yours to pick, with a
+phrase — "use my work email", "switch to Enio's account" —
 which is matched against the connected list and confirmed with a notice.
 A conversation keeps its choice. With no choice, the default account from
 the panel applies; with no default, reading uses your account and sending
@@ -266,7 +267,7 @@ answered by saying that no account of yours is connected. With an account
 of yours connected, "do you have any emails?" reads the conversation's
 account, as it always did.
 
-To move the whole conversation, use the account chip or the account's
+To move the whole conversation, say the account's
 name, as above. "My" and "your" never move it.
 
 **In an automation, the step says whose.** None of the above reaches a
@@ -299,13 +300,14 @@ Four things worth knowing:
 ## Email through the account
 
 Once an account with the mail grants is connected, the **Email** tile on the
-landing page comes alive and the mail tools flow through it — no IMAP or
+launcher comes alive and the mail tools flow through it — no IMAP or
 SMTP setup needed. The three routes, in the order worth trying:
 
 1. **A connected Google account** — this page, by script or by sign-in; the
    script route needs no Google Cloud setup at all
-2. **The Mail app on this computer** — enable desktop control and Enio reads
-   what Mail shows, through the app itself
+2. **The Mail app on this computer** — nothing to switch on: Enio reads
+   what Mail shows, through the app itself, and macOS asks for Automation
+   permission the first time ([Controlling your computer](mac-control.md))
 3. **Any provider by hand** — `ENIO_IMAP_*` to read, `ENIO_SMTP_*` to send
 
 A connected account outranks IMAP when both exist, and two lines hold
@@ -379,7 +381,7 @@ enio outbox send ID      # send it
 enio outbox drop ID      # discard it
 ```
 
-Inside `enio chat`, `/send` and `/drop` act on the message written in that
+In terminal chat (`enio start` or `enio chat`), `/send` and `/drop` act on the message written in that
 conversation.
 
 **In an automation.** A step that writes a message does not send it either.
@@ -403,10 +405,10 @@ normally.
 
 ## Calendar, todos and contacts
 
-With an account connected, a **planner** agent appears alongside the others:
+The **planner** agent is always there, and a connected account gives it its tools:
 ask "what's on my calendar this week", "add lunch with Ana on Friday, with a
 Meet link", "add finish the deck to my todos", or "what's Ana's email". The
-Calendar tile on the landing page is the same thing, picked by hand.
+Calendar tile on the launcher is the same thing, picked by hand.
 
 Reading works with any connected account. Adding events and todos needs the
 **Add and change events** grant — an account connected read-only is not a

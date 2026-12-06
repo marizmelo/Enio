@@ -1,7 +1,7 @@
 ---
 title: Skills
 layout: default
-nav_order: 13
+nav_order: 14
 ---
 
 # Skills
@@ -9,7 +9,7 @@ nav_order: 13
 A skill is **know-how**, written in markdown, with no code.
 
 The distinction that matters: *MCP gives a model new capability; a skill gives
-it know-how.* A tool lets it send email; a skill tells it how **you** want
+it know-how.* A tool lets it write an email; a skill tells it how **you** want
 emails written. People reach for MCP when what they needed was a skill, get
 something generic, and then re-explain their preferences every time.
 
@@ -19,7 +19,7 @@ would cost a tool slot per server against a sixteen-tool ceiling.
 ## Writing one
 
 ```sh
-enio skills-new commit-message
+enio skills --new commit-message
 enio skills                     # what is installed
 ```
 

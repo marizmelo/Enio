@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 import { getMachine } from "@/lib/machine";
+import { setDesktopControl } from "@/lib/capabilities";
+import { Button } from "@/components/ui/button";
 
 /**
  * This computer, as Enio sees it: for each job, the places it could be
  * done here and what Enio can do in each one today.
  *
- * Read-only on purpose. It is the first half of a setup -- what is here --
- * and the second half, choosing which place Enio uses, is the person's and
- * is not on this page yet. Every line comes from the agent, which looks it
+ * Read-only about the jobs on purpose. It is the first half of a setup --
+ * what is here -- and the second half, choosing which place Enio uses, is
+ * the person's and is not on this page yet. The one thing that can be
+ * changed here is desktop control, and only off: it is given on the
+ * launcher, where what it allows is spelled out, and this is where the
+ * page says it is on, so this is where it is taken back. Every line comes from the agent, which looks it
  * up (a bundle on disk, a tool it holds, a grant on an account): the page
  * draws what it is given and words nothing itself, so it cannot say Enio
  * can do something the agent did not say.
@@ -35,8 +40,22 @@ function Home({ home }) {
   );
 }
 
-export function MachinePanel({ onError }) {
+export function MachinePanel({ onError, onChanged }) {
   const [machine, setMachine] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const turnOff = async () => {
+    setBusy(true);
+    try {
+      await setDesktopControl(false);
+      setMachine(await getMachine());
+      onChanged?.();
+    } catch (err) {
+      onError?.(String(err?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -55,10 +74,18 @@ export function MachinePanel({ onError }) {
       <div className="space-y-1 rounded-md border p-3">
         <p className="text-sm font-medium">{machine.system.version ?? machine.system.label}</p>
         {machine.system.version && <p className="text-[11px] text-muted-foreground">{machine.system.label}</p>}
-        <p className="text-xs">
-          Desktop control is {machine.desktopControl ? "on" : "off"}: Enio{" "}
-          {machine.desktopControl ? "may propose changes to apps here, and you approve each one" : "reads apps here and proposes no changes"}.
-        </p>
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs">
+            Desktop control is {machine.desktopControl ? "on" : "off"}: Enio{" "}
+            {machine.desktopControl ? "may propose changes to apps here, and you approve each one" : "reads apps here and proposes no changes"}.
+            {machine.desktopFromEnv && " ENIO_DESKTOP is set for this run and decides it."}
+          </p>
+          {machine.desktopControl && !machine.desktopFromEnv && (
+            <Button size="sm" variant="outline" className="shrink-0" disabled={busy} onClick={turnOff}>
+              Turn off
+            </Button>
+          )}
+        </div>
         <p className="text-xs">
           {machine.autoRun
             ? "A script you saved and marked safe may run without asking."

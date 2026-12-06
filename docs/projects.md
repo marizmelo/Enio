@@ -49,11 +49,14 @@ goes to the mail agent. What the project adds:
 ## Types
 
 `general`, `code`, or `planning`. The type is a template and a routing prior,
-never a hard mode. Two example skills ship for them: `delegate-coding` (for
+never a hard mode. You pick it when you create the project (`--type` on
+`enio project new`, or the menu beside the name in the app; `general` if you
+pick nothing), and the same menu in the project editor changes it later; the
+CLI has no command for that. Two example skills ship for them: `delegate-coding` (for
 `code` — hand a big change to Claude Code or Gemini CLI if installed, see
-below) and `project-planning` (for `planning`). Copy them into a project with
-`enio skills --install-examples` and the project editor, or just keep them
-global.
+below) and `project-planning` (for `planning`). Nothing has to be copied:
+like the other bundled skills they are read from the installation and are
+there in every project (see [Skills](skills.md)).
 
 ## How paths work
 
@@ -133,7 +136,7 @@ when you save it — a command the shell would refuse is refused in the
 dialog, not at 3am.
 
 Conversations can hold standing attachments of their own (**Add to
-conversation…** in the composer's + menu) with the same alias grammar, the
+conversation…** in the composer's paperclip menu) with the same alias grammar, the
 same refusals (no attaching `/`, your home folder, or enio's own data), and
 the same 120-character note cap — refused, never truncated. When a project is
 open, its aliases win a name collision: the project is the context you
@@ -198,8 +201,11 @@ Only you can widen what Enio reads. Creating a project, attaching a path and
 opening a project are user acts — the CLI or the (authenticated) desktop —
 and no tool the model holds can do any of them. Attaching refuses the
 filesystem root, your home directory itself, and Enio's own data directory.
-The active project is process memory: a restart forgets it, and reopening is
-a fresh click or command. Deleting a project removes its folder and index, but never
+The active project is process memory: when Enio restarts it has no project
+open, and one is opened again only by you — a click, a command, or launching
+the desktop app, which reopens the project you last had open (see
+[Resume](#resume)). Deleting a project (**Delete project** in the project editor, which deletes at once
+without asking, or `enio project delete NAME`) removes its folder and index, but never
 the attached originals. Its conversations stay in history, and what it made
 stays in [Assets](assets.md), still tagged with the project's name. Files it
 generated before assets existed sit in the project's own folder and do go

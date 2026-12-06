@@ -283,8 +283,7 @@ function shortType(mime: string | undefined): string {
 
 /**
  * Reads exist with any connected account; writes only with their grant.
- * Load-time like every other config gate — connecting an account shows the
- * tools on restart. In single-agent mode these count toward the 16-tool
+ * In single-agent mode these count toward the 16-tool
  * registry cap, so they are registered near the mail tools rather than at
  * the tail, where the cap silently eats whatever comes last.
  */

@@ -1,7 +1,7 @@
 ---
 title: Agents and routing
 layout: default
-nav_order: 11
+nav_order: 12
 ---
 
 # Agents and routing
@@ -17,7 +17,7 @@ You'll see the choice in the transcript as `→ coder`.
 | `mail` | Email, and files in the connected Google Drive | `search_email`, `read_email`, `send_email`, `search_drive`, `read_drive`, `read_skill` |
 | `planner` | Your calendar, todos and contacts, through a connected account | `read_calendar`, `add_event`, `list_todos`, `add_todo`, `find_contact`, `read_skill` |
 | `operator` | Doing things in Mac apps | `mac_recipe`, `open_app`, `propose_plan`, `take_screenshot`, `read_image`, `read_skill` |
-| `generalist` | Conversation, reasoning, anything else | `recall`, `current_time`, `weather`, `read_image`, `read_skill` |
+| `generalist` | Conversation, reasoning, running your saved automations, anything else | `recall`, `current_time`, `weather`, `read_image`, `read_skill`, `run_pipeline` |
 
 One request can belong to two of them. A change to your calendar or todo
 list goes to the `planner` when a connected account has been granted
@@ -26,7 +26,7 @@ with desktop control on, it goes to the `operator`, which proposes the same
 change in the Calendar or Reminders app for you to approve. Reading the
 calendar is always the planner's.
 
-The app shows this live: click the **tool count** in the top right and each
+The app shows this live: click **Agents** in the status bar and each
 agent appears with its tools as they stand right now — a crossed-out tool is
 withheld until its setup exists — plus the skills it can act on and the
 automations that run through it.
@@ -109,7 +109,7 @@ up to the sixteen-tool cap.
 
 ## Your own agents
 
-The Agents panel (the robot icon in the top bar) creates agents alongside the
+The Agents panel (the robot icon in the status bar) creates agents alongside the
 built-in ones. A custom agent is the same bargain the built-ins strike — a
 description the router reads, instructions, and **up to five tools** picked
 from the catalog, with `read_skill` always included — so creating one never

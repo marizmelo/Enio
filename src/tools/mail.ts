@@ -498,8 +498,7 @@ const readTool: BuiltinTool = {
 /** Withheld unless IMAP is configured — a tool that can only fail wastes the
  *  model's attention on a dead end. */
 // Offered when either backend can serve it: IMAP config, or a connected
-// account holding the read grant. Evaluated at load like every other
-// config gate -- connecting an account mid-session shows up on restart.
+// account holding the read grant.
 /** A Gmail message id opens in the web client at this address; "#all"
  *  finds it whatever label it carries. Only ever built from an id the
  *  account itself returned. */
@@ -507,5 +506,13 @@ export function gmailLink(id: string): string {
   return `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(id)}`;
 }
 
-export const mailTools: BuiltinTool[] =
-  mailConfigured() || anyMailReadAccount() ? [searchTool, readTool] : [];
+export const mailTools: BuiltinTool[] = [];
+/** Decided again whenever the registry is built. As a constant set when this
+ *  module loaded, the first account connected while Enio ran gave the mail
+ *  agent nothing until a restart, under a panel that says changes take
+ *  effect at once. The array itself is kept, since callers hold it. */
+export function refreshMailTools(): BuiltinTool[] {
+  mailTools.splice(0, mailTools.length, ...(mailConfigured() || anyMailReadAccount() ? [searchTool, readTool] : []));
+  return mailTools;
+}
+refreshMailTools();

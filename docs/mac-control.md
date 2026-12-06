@@ -1,7 +1,7 @@
 ---
 title: Controlling your computer
 layout: default
-nav_order: 9
+nav_order: 10
 ---
 
 # Controlling your computer
@@ -33,8 +33,13 @@ environment-variable form of the same switch, and wins when set:
 cd desktop && ENIO_DESKTOP=1 npm start
 ```
 
-The second lives on the **Scripts** tab of the Automations panel, not in an
-environment variable, because it is a decision you revisit. Turning both on in
+To take it back, **Settings → This computer** says whether desktop control is
+on and has **Turn off**. While `ENIO_DESKTOP` is set it decides, and that page
+says so.
+
+The second lives on the **Scripts** tab of the Automations panel, because it is
+a decision you revisit. `ENIO_AUTO_RUN`, when set to `1` or `0`, wins over the
+switch. Turning both on in
 one gesture would be bundled consent.
 
 Why off by default at all: with desktop control on, the shell allowlist grows
@@ -112,7 +117,9 @@ it used and why. A short name finds the app, not a tool for the app:
 "Chrome" is Google Chrome, never an uninstaller that happens to start with
 the word.
 
-**Screenshots show up in the thread.** The reply's text is the vision
+**Screenshots show up in the thread.** Taking one is the exception in this
+section: it needs desktop control, and `take_screenshot` is not offered until
+that is on. The reply's text is the vision
 model's reading of the screen; the desktop also shows the captured image
 under it, because a reading is sometimes wrong and the pixels are the check.
 Click it to open the full-size capture.
@@ -160,10 +167,13 @@ stops. It cannot run it; only you can. The reply lists the steps and says
 nothing has run; the card under it is where you decide. There are four things
 to do with a plan:
 
-- **Run it** — from the sheet, after reading what each step runs.
+- **Run it** — **Review** on the card opens the approval sheet; after reading
+  what each step runs, press **Run it** there (**Run all steps** when there is
+  more than one). A plan that is a script you saved, or that only opens an app,
+  also has **Run** and **Discard** on the card itself.
 - **Change it** — **Edit** opens the plan in the Automations editor (below).
-- **Discard it.**
-- **Try again** — set this plan aside and have Enio write a new one for the
+- **Discard it** — **Discard**, on the sheet.
+- **Try again** — on the sheet: set this plan aside and have Enio write a new one for the
   same request. Your request is asked again in the conversation, and Enio is
   told which plan you turned down so the new one is not the same plan twice.
 
@@ -258,8 +268,8 @@ Add a reminder in Reminders
 1. Remind: Call Tom, Sat 28 Nov at 17:00
 ```
 
-Check the date before you run it. **Review** shows the script, and **Edit**
-lets you change it.
+Check the date before you run it. **Review** opens the sheet, which shows the script and has **Run it**, and
+**Edit** lets you change it.
 
 How a time is read:
 
@@ -319,12 +329,15 @@ next message.
 This is the part worth understanding, because it is the only thing in the
 design that converts a one-off into permanent capability.
 
-Approve a plan and choose **Save as script**, give it a name, and from then on
+On the sheet, choose **Save as script**, give it a name and press
+**Save and run**, and from then on
 the model *selects* it by name instead of writing it again. The model
 improvises once — expensive and unreliable — you approve once, and after that
 it is deterministic with no model involved.
 
-A script is only saved **after every step ran successfully**. A script that
+A script is only saved **after every step ran successfully**, and only when its
+steps are all one kind (all AppleScript, all shell or all Python), because a
+saved script is a single script. A script that
 never worked would otherwise be re-run verbatim forever, failing identically,
 with nothing positioned to notice.
 
@@ -365,6 +378,6 @@ them: one acts, the other advises.
 | "needs Accessibility access" | Grant it in System Settings → Privacy & Security → Accessibility |
 | "is not installed" / "is not running" | The app name did not resolve; the real list is in the message |
 | "no control named X" | The name is not in the current window — read `window_controls` again |
-| "needs desktop mode" | Start with `ENIO_DESKTOP=1` |
+| "needs desktop mode" | Desktop control is off. Press **Enable desktop control** on the launcher, or start with `ENIO_DESKTOP=1` ([the two switches](#the-two-switches)) |
 | An Electron app (VSCodium, Slack, Figma…) says it has no focused field or no controls | Those apps build their accessibility tree only when asked; Enio asks on every step, and the first action after the app launches can take a second to see it. Retry the step. |
 | "no window is visible to scripting" | The app hides its window from System Events; keystrokes still reach it |

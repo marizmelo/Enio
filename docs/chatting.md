@@ -37,6 +37,10 @@ of the catalogue, run only when you name them.
 
 ## Commands in chat
 
+These are commands of the terminal chat. The desktop app's message box does
+not take them: there a message Enio wrote and a plan it proposed have buttons
+on their cards, and a `/word` that is not a skill is sent as ordinary text.
+
 | | |
 |---|---|
 | `/good` | save the last answer as an example to imitate later |
@@ -45,7 +49,7 @@ of the catalogue, run only when you name them.
 | `/unpref 3` | remove one |
 | `/think` | show the model's reasoning |
 | `/send`, `/drop` | send or discard the [message Enio wrote](accounts.md) in this conversation |
-| `/run`, `/discard` | show and run, or discard, the [plan Enio proposed](mac-control.md) in this conversation |
+| `/run`, `/discard` | print the steps of, or discard, the [plan Enio proposed](mac-control.md) in this conversation; `/run ID`, with the id it printed, runs it |
 | `/stats` | what memory holds |
 | `/clear` | forget this conversation (not what's on disk) |
 | `/quit` | exit and fold this conversation into memory |
@@ -124,7 +128,9 @@ a sentence at a time, so the first sentence plays while the rest is still
 being written. The speaker button under any reply reads that one on its
 own. While anything is being read, the composer's speaker becomes a stop
 button and Escape stops it too; stopping does not switch spoken replies
-off. Needs a voice (`ENIO_TTS`); without one the buttons are not shown.
+off. The voice is built in: there is nothing to install, and its model is
+fetched the first time something is read aloud. With `ENIO_TTS=off` the
+buttons are still shown and nothing is read.
 
 Speech starts as early as it can. The voice needs a finished piece of text
 before it can say it, and making the sound takes roughly two fifths as long
@@ -164,9 +170,11 @@ a voice command: the mic is closed precisely when you would want to barge
 in. Typing a message while the mode listens is fine — the mic pauses,
 the typed reply is spoken, and listening resumes.
 
-The mode needs both halves of the voice stack — speech recognition
-(`enio voice --install`) and a voice (`ENIO_TTS`) — and the button only
-exists when both do. The macOS microphone indicator stays lit for the
+The mode needs both halves of the voice stack — speech recognition and a
+voice — and the button only exists when both do. Speech recognition is one
+install with three ways in: `enio voice --install`, `enio addons add voice`,
+or a click on the dimmed microphone in the message box. Dictation needs only
+that half. The voice is built in and is there unless `ENIO_TTS=off`. The macOS microphone indicator stays lit for the
 whole session: that is the honest signal the mode is on.
 
 With the [avatar](avatar.md) on, the reply is also shown being spoken:
@@ -196,7 +204,7 @@ setup, with the steps one click away.
 
 ## Files and attachments
 
-Attach a file with the **+** menu, by dragging it in, or by pasting an image.
+Attach a file with the paperclip menu in the composer, by dragging it in, or by pasting an image.
 An attachment made this way belongs to **one message**.
 
 **Add to conversation…** in the same menu is the standing version: pick any
@@ -241,7 +249,7 @@ before relying on them.
 **Attachments are stored with the conversation they belong to**, under
 `~/enio-workspace/attachments/<conversation>/`. They stay inside the workspace
 because the filesystem tools are scoped there and a file outside it cannot be
-read at all; the subfolder is what keeps the workspace from becoming a drawer of
+read unless you granted it with **Add to conversation…** or a project; the subfolder is what keeps the workspace from becoming a drawer of
 `screenshot-7.png` with nothing recording which question any of them went with.
 
 Clicking any attachment — in the thread, or in the Files dialog — opens it.
@@ -301,9 +309,10 @@ button takes the canvas **fullscreen** — the whole window for writing, one
 click to bring the conversation back. [Notes](notes.md) open fullscreen by
 default, since opening one is choosing to write.
 
-**It is a real file in a real folder.** The panel's header shows the path —
-your workspace (`~/enio-workspace`), or the project's own folder when one is
-open — and clicking it reveals the file in Finder. Everything else follows
+**It is a real file in a real folder.** A document the agent just wrote is in a dated
+folder under `assets/` in your workspace (`~/enio-workspace`), with or without a
+project open (see [Assets](assets.md)). The panel's header shows the path,
+and clicking it reveals the file in Finder. Everything else follows
 from that: the canvas, the agent, and any editor you open the file in are
 all reading and writing the same bytes on disk.
 

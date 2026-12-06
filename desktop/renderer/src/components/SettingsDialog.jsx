@@ -21,7 +21,7 @@ import { getApps, invalidateApps, setEditor } from "@/lib/apps";
  * the user's. The flag and the resolver are unchanged — a row can still be
  * moved to the other side — only the asking moved.
  */
-export function SettingsDialog({ open, onOpenChange, initialView = "list" }) {
+export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "list" }) {
   const [error, setError] = useState("");
   const [view, setView] = useState("list");
   // Which code editor Enio hands code to. Detected from what is installed;
@@ -94,7 +94,7 @@ export function SettingsDialog({ open, onOpenChange, initialView = "list" }) {
 
         {view === "computer" && (
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            <MachinePanel onError={setError} />
+            <MachinePanel onError={setError} onChanged={onChanged} />
           </div>
         )}
 
