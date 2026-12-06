@@ -113,5 +113,10 @@ const emailTool: BuiltinTool = {
 
 /** Withheld entirely when nothing could send — a tool that always fails
  *  just burns the model's limited attention on a dead end. */
-export const emailTools: BuiltinTool[] =
-  emailConfigured() || connectedMailAccount("send") ? [emailTool] : [];
+export const emailTools: BuiltinTool[] = [];
+/** Decided again at each registry build, for the reason mailTools is. */
+export function refreshEmailTools(): BuiltinTool[] {
+  emailTools.splice(0, emailTools.length, ...(emailConfigured() || connectedMailAccount("send") ? [emailTool] : []));
+  return emailTools;
+}
+refreshEmailTools();

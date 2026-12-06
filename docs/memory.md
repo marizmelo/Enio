@@ -1,7 +1,7 @@
 ---
 title: Memory
 layout: default
-nav_order: 6
+nav_order: 7
 ---
 
 # Memory
@@ -158,7 +158,8 @@ because every line is measured before it ships, and those three changed
 inline instead of to a file, and "end with a next step" made it take the
 step. They still show as the derived or chosen level; they just send
 nothing. The tab shows the exact block the next turn carries. Curiosity is a switch rather than an
-axis: with it on, a question that lands in the gap ledger says so in the
+axis, and it starts off (**quiet**). It is the last row of that tab, or
+`enio personality curiosity flag` in a terminal: with it on (**flag gaps**), a question that lands in the gap ledger says so in the
 app. It is never a line in the prompt, because the rule to say "I don't
 remember that" rather than guess is not something a setting should soften.
 
@@ -168,7 +169,7 @@ model size; the tab lists any standing preference a choice argues with.
 
 ## Seeing what it knows
 
-The desktop app has a **Memory** button in the top bar. It lists everything
+The desktop app has a **Memory** button in the status bar. It lists everything
 memory holds and lets you prune it in place:
 
 - **Facts** — pin, unpin, or forget each one. Pinned facts ride in every
@@ -178,7 +179,7 @@ memory holds and lets you prune it in place:
 - **Preferences** — the standing instructions injected into every turn.
 - **What it lacked** — the gap ledger: questions nothing covered, most
   asked first, closed on their own once a fact answers them.
-- **Behavior** — how replies are shaped (see below).
+- **Behavior** — how replies are shaped (see above).
 - **Conversation summaries** — what past conversations contribute to new
   ones. Forgetting a summary removes it from context but keeps the
   conversation itself (that lives in History). A full `enio reindex`

@@ -40,6 +40,7 @@ const mac = (over: Partial<Facts> = {}): Facts => ({
   apps: new Set(MAC_APPS),
   tools: new Set(["mac_recipe", "open_app", "propose_plan", "take_screenshot", "read_file", "write_file", "run_command", "library_search", "find_file", "web_search", "web_fetch", "browse"]),
   desktopControl: true,
+  desktopFromEnv: false,
   autoRun: false,
   browserAct: false,
   emailSend: false,

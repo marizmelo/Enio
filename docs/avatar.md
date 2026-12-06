@@ -1,7 +1,7 @@
 ---
 title: Avatar
 layout: default
-nav_order: 20
+nav_order: 22
 ---
 
 # Avatar
@@ -23,7 +23,7 @@ for the same reason replies are not read aloud until you ask: a face that
 appears unasked is startling. The window remembers your choice.
 
 Turning the face on turns **Read replies aloud** on with it, so the face
-speaks; mute the speaker and the face still reacts, silently. While
+speaks in the [built-in voice](chatting.md#spoken-replies); mute the speaker and the face still reacts, silently. While
 anything is being read — a reply, or a message you asked for with the
 speaker button under it — the speaker in the composer becomes a stop
 button, and Escape stops it too.
@@ -144,6 +144,5 @@ the window. Nothing leaves the machine.
 ## Limitations
 
 - Lip-sync is approximate (see above) and the shape rules are English.
-- The default head is not published yet; bring your own meanwhile.
 - The face lives inside the chat window. A floating always-on-top
   companion window is a later step.

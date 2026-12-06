@@ -1,17 +1,17 @@
 ---
 title: Configuration
 layout: default
-nav_order: 17
+nav_order: 19
 ---
 
 # Configuration
 
 Every setting is an environment variable read at startup, except the few that
-have to outlive the process — the model choice, auto-run, and how replies are
+have to outlive the process — among them the model choice, auto-run, the desktop control switch, a cloud model's key, and how replies are
 shaped (`personality.json`, see [Memory](memory.md)) — which are stored in
 `~/.enio`.
 
-Each also accepts a `MAPLE_` prefix instead of `ENIO_`; the project was renamed
+Nearly all also accept a `MAPLE_` prefix instead of `ENIO_` (`ENIO_EXTRA_COMMANDS`, `ENIO_ALLOW_ANY_COMMAND` and `ENIO_DISABLE_BROWSER` do not); the project was renamed
 and old variables still work.
 
 ## Core
@@ -20,7 +20,7 @@ and old variables still work.
 |---|---|
 | `ENIO_NAME` | `Enio` — what it calls itself |
 | `ENIO_AUTHOR` | the attributed author |
-| `ENIO_WORKSPACE` | `~/enio-workspace` — the only writable directory |
+| `ENIO_WORKSPACE` | `~/enio-workspace` — where the file tools read and write; a folder you attach to a conversation or a project is reachable too |
 | `ENIO_DATA_DIR` | `~/.enio` — database, token, logs |
 | `ENIO_MACHINE_STATE_DIR` | `~/.enio` — machine-wide state; ignores `ENIO_DATA_DIR` on purpose |
 | `ENIO_DIR` | `~/.enio/runtime` — model runtime and weights |
@@ -29,18 +29,20 @@ and old variables still work.
 
 | Variable | Default |
 |---|---|
-| `ENIO_BACKEND` | `maple` — or `apple` (Apple Intelligence, macOS 26+), `ollama`, `lmstudio`, `llamacpp` |
+| `ENIO_BACKEND` | `maple` on Apple Silicon, `ollama` everywhere else. `maple` means Enio's own MLX server, whichever model you picked, not the Maple model. Also `apple` (Apple Intelligence, macOS 26+), `lmstudio`, `llamacpp`, and `custom` for any other OpenAI-compatible server (set `ENIO_BASE_URL` and `ENIO_MODEL`) |
 | `ENIO_BASE_URL` | the backend's default endpoint. When that port is held by another program, enio's own server moves to the next free one and remembers it in `~/.enio/model.json`; setting this variable pins the address instead |
 | `ENIO_MODEL` | overrides the saved model choice for one run |
 | `ENIO_MODEL_LABEL` | what the model is called in the prompt |
 | `ENIO_TEMP` | `1.0` — classifiers override this to 0 themselves |
-| `ENIO_TOP_P` | backend default |
+| `ENIO_TOP_P` | `0.95` |
 | `ENIO_MAX_TOKENS` | reply cap |
 | `ENIO_MAX_TOKENS_WRITE` | reply cap for turns that can write files — a whole file travels inside one tool call |
 | `ENIO_CONTEXT_BUDGET` | per model — see [Models](models.md) |
 | `ENIO_HISTORY_WINDOW` | `40` messages before folding |
 | `ENIO_PROMPT_CACHE_GB` | 1/12th of RAM, clamped 1–4 |
 | `ENIO_PROMPT_CACHE_SLOTS` | RAM in GB / 8, clamped 2–10 — how many conversations keep a KV cache; the count is what bounds memory |
+| `ENIO_EMBED_MODEL` | `Xenova/bge-small-en-v1.5` — the local embedding model behind recall, the document library and fast routing |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `XAI_API_KEY` | unset — a cloud provider's key for hand-offs. One already exported is not used until you press **Use that key** (see [Models](models.md)) |
 
 ## Agents and tools
 
@@ -58,22 +60,25 @@ and old variables still work.
 | `ENIO_MAX_TOOLS` | `16` — the registry cap in single-agent mode |
 | `ENIO_MAX_ITERS` | tool rounds per turn |
 | `ENIO_MCP_CONFIG` | `~/.enio/mcp.json` |
+| `ENIO_HEARTBEAT` | `*/30 * * * *` — how often watches are checked, as a cron expression; `off` or `0` stops the checks (see [Watches](watches.md)) |
+| `ENIO_BACKGROUND_SETTLE_MS` | `900` — milliseconds a command started in the background is watched before it is reported as started |
+| `ENIO_EXTRA_COMMANDS` | unset — more commands for the shell allowlist, separated by commas |
 | `ENIO_ALLOW_ANY_COMMAND` | unset — lifts the shell allowlist |
 
 ## Desktop control
 
 | Variable | Default |
 |---|---|
-| `ENIO_DESKTOP` | unset — plans, AppleScript and screenshots, macOS only |
-| `ENIO_AUTO_RUN` | unset — off; overrides the Scripts tab switch |
+| `ENIO_DESKTOP` | unset — follows the **Enable desktop control** button on the app's launcher ([Controlling your computer](mac-control.md)); `1` turns on plans, AppleScript and screenshots, any other value turns them off. macOS only |
+| `ENIO_AUTO_RUN` | unset — the Scripts tab switch decides, and it starts off; `1` or `0` here overrides the switch |
 
 ## Email
 
 | Variable | Default |
 |---|---|
-| `ENIO_IMAP_HOST` / `_PORT` / `_USER` / `_PASS` | unset — reading is withheld without them |
-| `ENIO_IMAP_FOLDERS` | folders to search |
-| `ENIO_SMTP_HOST` / `_PORT` / `_USER` / `_PASS` | unset |
+| `ENIO_IMAP_HOST` / `_PORT` / `_USER` / `_PASS` | unset, except the port, which is `993` — reading mail from any provider by hand. A [connected account](accounts.md) that grants mail outranks them when both exist; with neither, reading is withheld |
+| `ENIO_IMAP_FOLDERS` | `INBOX` — the folders that may be read, separated by commas; a search reads the first unless another is named |
+| `ENIO_SMTP_HOST` / `_PORT` / `_USER` / `_PASS` | unset, except the port, which is `587` |
 | `ENIO_EMAIL_FROM` | the sending address |
 | `ENIO_EMAIL_ALLOWED_TO` | recipient allowlist; addresses or `@domain` |
 | `ENIO_EMAIL_SEND` | unset — the Send button is off until set to `1`. Enio never sends by itself either way: it writes the message and [you send it](accounts.md) |
@@ -83,11 +88,21 @@ and old variables still work.
 | Variable | Default |
 |---|---|
 | `ENIO_VISION_MODE` / `_BACKEND` / `_MODEL` / `_URL` | how images become text |
+| `ENIO_VISION_MLX_URL` / `ENIO_VISION_MLX_MODEL` | `http://127.0.0.1:8082` and `mlx-community/Qwen3-VL-4B-Instruct-4bit` — the MLX vision server and the model it serves |
+| `ENIO_VISION_VENV` | `~/.enio/vision-venv` — the Python environment the vision and dictation models are installed in |
+| `ENIO_VISION_TIMEOUT` | `120000` — milliseconds to wait for a vision model's answer |
+| `ENIO_TESSERACT_LANG_PATH` | unset — a folder to read OCR language data from, in place of the copy installed with Enio |
 | `ENIO_VISION_KEEP_ALIVE` | `0` — unload immediately after answering |
-| `ENIO_VOICE` / `_MODEL` / `_MODEL_FAST` | dictation |
+| `ENIO_VOICE_MODEL` / `ENIO_VOICE_MODEL_FAST` | `mlx-community/whisper-small-mlx` for both — the dictation model, and the one used for the passes made while you are still speaking |
+| `ENIO_VOICE` | unset — a macOS system voice for `say`, not dictation. Replies are read by the built-in voice, which `ENIO_TTS_VOICE` picks, so this one changes nothing you hear |
 | `ENIO_TTS` / `_MODEL` / `_VOICE` | speech |
 | `ENIO_AVATAR` | a GLB to use as the app's face, when it is not the default or the one you installed with `enio avatar use` (see [Avatar](avatar.md)) |
+| `ENIO_LOCATION` | unset — where you are, for the weather; guessed from this computer's time zone when unset |
 | `SEARXNG_URL` | unset — falls back to DuckDuckGo |
+| `BRAVE_API_KEY` / `TAVILY_API_KEY` | unset — search through Brave or Tavily, tried in that order after SearXNG (see [Browsing](browsing.md)) |
+| `ENIO_BROWSER_ACT` | unset — set `1` to let the browser click and type on pages (see [Browsing](browsing.md)) |
+| `ENIO_BROWSER_PERSIST` | on — the browser's cookies and logins are kept between runs; `0` starts it fresh every run |
+| `ENIO_DISABLE_BROWSER` | unset — set `1` to withhold the browser tools |
 | `ENIO_BROWSER_TIMEOUT` | page load timeout |
 
 ## Network

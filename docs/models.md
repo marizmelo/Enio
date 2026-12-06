@@ -1,7 +1,7 @@
 ---
 title: Models
 layout: default
-nav_order: 10
+nav_order: 11
 ---
 
 # Models
@@ -47,7 +47,6 @@ The new model simply appears in **On this machine**.
 | Model | Size | Notes |
 |---|---|---|
 | `mlx-community/Qwen3-4B-Instruct-2507-4bit` | 2.3GB | **The default.** Measured here: routed 8/8 at 426ms median. |
-| `deepgrove/maple-preview` | 5.3GB | Optional. 20B total, ~1B active, ternary. Fastest per token. |
 | `mlx-community/Qwen3-0.6B-4bit` | 0.3GB | Not for chatting: the optional draft model for speculative decoding (off by default, see below). |
 | `mlx-community/Qwen3-1.7B-4bit` | 1.0GB | Smallest that still routes and calls tools. For 8GB machines. |
 | `mlx-community/Llama-3.2-3B-Instruct-4bit` | 1.8GB | Small and quick. Shorter context than the Qwen3 models. |
@@ -58,7 +57,7 @@ The new model simply appears in **On this machine**.
 | `mlx-community/Qwen3-30B-A3B-4bit` | 17.2GB | Mixture of experts: 3B active, so quicker than its size suggests. |
 
 Sizes are measured from the repositories, not estimated, so the progress bar
-and the fit warning agree with what actually arrives.
+and the fit warning agree with what actually arrives. Maple is not in this list: `enio addons add maple` installs it (about 5GB), and it then appears under **On this machine**.
 
 {: .note }
 Only Maple and Qwen3-4B have been measured *in Enio*. The rest are listed
@@ -105,7 +104,7 @@ whether a model fits is a fact about the machine rather than about the model.
 |---|---|
 | *(nothing)* | Comfortable. |
 | **tight fit** | Within memory, but close. Expect swapping if much else is open. |
-| **too big for this Mac** | Larger than memory. It will load, by swapping to disk. |
+| **too big for this machine** | Larger than memory. It will load, by swapping to disk. |
 
 The estimate is the weights plus about a quarter again for the prompt cache and
 runtime, plus 3GB for everything else the machine is doing. On Apple Silicon all
@@ -180,7 +179,7 @@ in Enio (routed 8/8 at 426ms median), it is reliable at multi-step tool use,
 and its weights are a 2.3GB download.
 
 Maple (20B total, ~1B active, ternary, ~218 tok/s) is the optional
-alternative the installer offers: fastest per token and lightest to run given
+alternative, added with `enio addons add maple`: fastest per token and lightest to run given
 its capability. Raw decode speed is not the same as finishing a task, though —
 on the measured routing comparison both scored 8/8 correct, and the dense 4B
 was about twice as fast *per decision*, because a short output is dominated by
@@ -198,7 +197,7 @@ speed, with no vision.
 
 Multimodality is a change of *server*, not of model. `Qwen3-VL-4B-Instruct`
 is the multimodal sibling of the default chat model — same family, same size,
-2.9GB against 2.1GB — and `mlx_vlm.server` can serve both roles, speaking the
+2.9GB against 2.3GB — and `mlx_vlm.server` can serve both roles, speaking the
 same OpenAI API with `tools` and streaming. No code change is needed to try
 it:
 
@@ -252,14 +251,15 @@ the local option is withheld rather than greyed, and the arrow goes
 straight to the cloud handoff.
 
 The reply that wrote a handoff gets an **Ask** button. If you have the
-provider's own CLI agent installed — `claude`, `codex` or `gemini` — Enio
+provider's own CLI agent installed — `claude`, `codex`, `gemini` or `copilot` — Enio
 runs the handoff through it as a background job: the button shows the
 elapsed time, and the answer comes back as a file beside the handoff
 (`answer-…-claude.md`), one click from the canvas. The agent runs under
-*your* account and *its* sign-in — Enio holds no API keys — and it is
+*your* account and *its* sign-in — Enio needs no API key for this — and it is
 forced into non-interactive, read-only mode, so it can only answer, never
 act on your machine. The one you pick becomes the default until you pick
-another.
+another. When a run finishes, **Remember** beside its answer distils it into
+facts you approve (see [Memory](memory.md)).
 
 Providers without an installed CLI fall back to the ferry: copy the file,
 open their web app, you paste. Labeled as exactly that in the menu.
@@ -267,8 +267,9 @@ open their web app, you paste. Labeled as exactly that in the menu.
 ### With an API key instead
 
 If you would rather use a provider's API than its CLI, save a key under
-**Connections → Cloud models** (the hand-off button's menu has **Cloud model
-keys…**, which opens it). Four are listed: **Claude API** (Anthropic),
+**Connections → Cloud models**. Connections is the plug in the status bar, the
+same panel as your accounts and MCP servers; the hand-off button's menu has **Cloud model
+keys…**, which opens it too. Four are listed: **Claude API** (Anthropic),
 **OpenAI API**, **Gemini API** (a key from Google AI Studio) and **Grok API**
 (xAI). For each:
 
@@ -296,15 +297,17 @@ as you, like Claude Code, Codex and the Gemini CLI: install `copilot` and it
 appears on the **Ask** button with no key to save.
 
 Saving a key sends nothing, and no agent can send with one: Enio's agents can
-write a hand-off, and only you can send it. The key file is kept from the
+write a hand-off, and none of them can send it. The key file is kept from the
 agent that runs shell commands in two ways: a command that names it is
 refused, and exported keys are left out of what a command runs in. That is a
 guard, not a wall. That agent runs as you, so treat a key saved here as you
 would any key in a file in your home folder.
 
 Whichever way it travels, the payload is the handoff file you can read first,
-and it leaves this machine only on your click — which keeps the decision, and
-the data, yours.
+and it leaves this machine on your click, or on a request from whoever holds
+Enio's own API key (the one `enio token` prints, not a provider's), who can
+also send other text to the provider. Keep Enio's key to yourself (see
+[Remote access](remote-access.md)) and the decision, and the data, stay yours.
 
 ## Apple Intelligence: the model your Mac already has
 

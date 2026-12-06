@@ -434,9 +434,19 @@ export interface AssetView {
   bytes: number;
   /** The file to open first. */
   entry: string | null;
-  /** Made before assets existed, listed where it sits. */
+  /** Not in the store, listed where it sits: made before assets existed,
+   *  or a meeting note, which is written beside them. */
   legacy: boolean;
+  /** A recorded meeting's note. It has no asset folder (the Notes panel
+   *  lists these by scanning where they are written), so it arrives with
+   *  the older files, and without this it was shown as one of them:
+   *  "from before assets were recorded", about a note an hour old. */
+  meeting: boolean;
 }
+
+/** The name meetings.ts gives a note: its start, to the minute, and a
+ *  counter when two began in the same one. */
+const MEETING_NOTE = /^meeting-\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?\.md$/;
 
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?)$/i;
 const DOCUMENT = /\.(md|markdown|txt|pdf|docx?|rtf)$/i;
@@ -608,6 +618,7 @@ export function listAssets(limit = 300): AssetView[] {
       bytes: files.reduce((sum, f) => sum + f.bytes, 0),
       entry: d.entry ? addressable(d.entry) : null,
       legacy: false,
+      meeting: false,
     });
   }
 
@@ -632,11 +643,31 @@ export function listAssets(limit = 300): AssetView[] {
       bytes: files.reduce((sum, f) => sum + f.bytes, 0),
       entry: addressable(item.path),
       legacy: true,
+      meeting: MEETING_NOTE.test(basename(item.path)),
     });
   }
 
   views.sort((a, b) => b.createdAt - a.createdAt);
   return views.slice(0, limit);
+}
+
+/**
+ * The documents in the store, for the library's index.
+ *
+ * By extension, so an app's source is not offered as a document, and never
+ * a pointer asset: its files are in a folder the person attached, which is
+ * theirs to index or not.
+ */
+export function assetDocuments(): Array<{ path: string; absolute: string }> {
+  const out: Array<{ path: string; absolute: string }> = [];
+  for (const origin of storeOrigins()) {
+    if (origin.links) continue;
+    for (const abs of walk(join(assetsRoot(), origin.id))) {
+      if (basename(abs) === POINTER || !DOCUMENT.test(abs)) continue;
+      out.push({ path: addressable(abs), absolute: abs });
+    }
+  }
+  return out;
 }
 
 /** One asset, for the routes that act on it. */

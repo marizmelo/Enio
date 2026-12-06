@@ -23,7 +23,7 @@ The installer checks for both and lists everything missing in one pass, so if
 in doubt, just run it — it tells you exactly what to install and resumes where
 it stopped when you re-run it.
 
-| Platform | Model | Disk | Notes |
+| Platform | Model | Free disk needed | Notes |
 |---|---|---|---|
 | **macOS, Apple Silicon** | local, via MLX | ~15GB | The fast path. 16GB RAM recommended; 8GB swaps. |
 | **macOS, Intel** | Ollama | ~2GB | MLX needs Apple Silicon. |
@@ -62,7 +62,7 @@ bash install.sh --yes        # no prompts, accept every default
 bash install.sh --minimal    # core only, skip the optional parts
 ```
 
-It's idempotent. If the 5GB download dies halfway, re-run and it resumes.
+It's idempotent. If the model download (about 2.3GB, or 1GB for the smaller model) dies halfway, re-run and it resumes.
 Optional components that fail are listed at the end and don't block anything
 else.
 
@@ -70,20 +70,22 @@ else.
 start in about 30 seconds.
 
 The installer sets up Qwen3 4B Instruct to give you something that works
-immediately, and offers Maple as an optional extra. Neither is a commitment:
+immediately, and Maple is an optional extra you add later with `enio addons`. Neither is a commitment:
 see [Models](models.md) for what else runs and how to switch, which takes one
 click.
 
 ## Run it
 
 ```sh
-node dist/index.js start
+enio start
 ```
 
 One command on every platform. It brings the configured backend up, waits for
 it, and opens chat. Ctrl-C stops it.
 
-Run `npm link` once to type `enio` instead of `node dist/index.js`.
+The installer creates the `enio` command for you, with `npm link` or, where
+that is not allowed, a link in `~/.local/bin`. If it could do neither it says
+so, and `node dist/index.js start` from the enio folder does the same thing.
 
 Or the desktop app, which does the same in a window:
 
@@ -91,8 +93,9 @@ Or the desktop app, which does the same in a window:
 cd desktop && npm start
 ```
 
-To let it change things on your computer, launch it with the desktop flag — see
-[Controlling your computer](mac-control.md):
+To let it change things on your computer, pick **Control my computer** on the
+launcher and press **Enable desktop control**, or launch it with the desktop
+flag — see [Controlling your computer](mac-control.md):
 
 ```sh
 cd desktop && ENIO_DESKTOP=1 npm start
@@ -114,9 +117,12 @@ Fixed "recieve" → "receive" in notes.md.
 
 `→ coder` is the router choosing an agent. `⚒` lines are tools running.
 
-Files and shell are locked to `~/enio-workspace`. Paths outside it are refused
-and shell commands go through an allowlist, so put things you want it to work
-on in that folder.
+The file tools are locked to `~/enio-workspace`, and shell commands start
+there. The file tools refuse a path outside it and shell commands go through
+an allowlist, so put things you want it to work on in that folder — or attach
+a folder from anywhere on disk to a
+[conversation](chatting.md#files-and-attachments) or a [project](projects.md):
+the file tools then read and write there too.
 
 ## What Enio found on this computer
 
@@ -146,7 +152,7 @@ states what happens today.
 
 An app can be turned off, one at a time, for the apps Enio has a full
 description of. Reminders is the first: `enio packs off reminders`, and the
-page says it is turned off ([Controlling your Mac](mac-control.md#turning-reminders-off)).
+page says it is turned off ([Controlling your computer](mac-control.md#turning-reminders-off)).
 
 ## Permissions, on a Mac
 

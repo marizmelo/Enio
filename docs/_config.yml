@@ -3,7 +3,7 @@
 # build step to keep green, and every page stays readable as plain markdown
 # on github.com if Pages is never switched on at all.
 title: Enio
-description: A local AI agent with tools, memory and desktop control. Nothing leaves your computer.
+description: A local AI agent with tools, memory and desktop control. Nothing leaves your computer unless you ask.
 
 # just-the-docs gives a sidebar, search and anchored headings without a build
 # pipeline. A remote theme rather than a vendored one, so there is no theme

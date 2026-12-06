@@ -8106,3 +8106,67 @@ model writes the rest of a reply nobody is reading. And a replay against
 the owner's model server slows their chat: do not run one while they are
 using it.
 
+
+
+### What checking the docs against the code turned up (December 2026)
+
+The docs pages contradicted each other in about fifty places. Each was
+settled by reading the code, and seven of them were not the docs' fault:
+the page described what was meant and the code did something else.
+
+**Chose:**
+
+- **The Scripts tab sends the kind and the safe tick.** The window's
+  helper sent only the summary and the script, and the server filled in
+  AppleScript and not-safe. An edit to a script's text takes the vouch
+  back (it was for the text as it stood); an edit to the summary alone
+  keeps it.
+- **A skill's slash works in the terminal.** The terminal's own commands
+  are tried first and win a shared name; what is neither is unknown.
+- **The mail tools are decided at each registry build, and connecting or
+  removing an account builds it before the route answers.** The window
+  asks what Enio can do the moment it has the answer, so a rebuild after
+  the answer would have raced it.
+- **Desktop control can be turned off in the window**, on Settings → This
+  computer, where the page already says whether it is on.
+- **The library indexes the documents in the asset store**, as category
+  `created`, by extension.
+- **A meeting note in the Assets list is called a meeting.**
+
+Two more turned up while the seven were being fixed, neither in the docs:
+
+- **The auto-run switch shows what is stored.** It read the box's value
+  after the request had answered, and by then React had put the box back
+  to what it was, so the setting was saved on and drawn off. Found only by
+  opening the tab in the real window to check the safe tick beside it.
+- **An announcement after the harness has searched is replaced by what
+  the search returned.** One test of the mail agent had passed only
+  because its registry held no mail tools: with the tools following the
+  account, the harness searched, the retry said "Let me search your
+  inbox", and that was the reply. It now ends on the search result, the
+  same floor as a hand-off there. Harness-side only, and not replayed on
+  a model.
+
+**Rejected:**
+
+- *Moving meeting notes into the asset store.* Still the "not built"
+  above: the Notes panel lists them by scanning where they are written,
+  and a meeting has no request to be its origin. The fault was the label,
+  so the label is what changed.
+- *A switch that turns desktop control on from Settings as well.* Giving
+  it stays on the launcher, where the tile says what it allows. The page
+  that reports it is only where it is taken back.
+- *Indexing every file in the store, or only assets whose kind is
+  "document".* Everything would offer an app's source as a library
+  document, the thing the root-files rule was written to avoid. By kind
+  would drop the README beside an app. By extension is also the rule the
+  store itself uses to say what a document is.
+- *A listener on every write to the accounts file.* A token refresh
+  writes it too, and a rebuild reconnects every MCP server.
+- *Documenting the faults.* The first pass wrote them into the docs as
+  behaviour ("the safe tick on the tab is not kept"). A page that
+  describes a fault as a feature is how it stays.
+
+**Not done:** an account connected from the terminal (`enio accounts`)
+while the app runs is another process, and the running agent still needs a
+restart, or any change in Connections, to pick it up.

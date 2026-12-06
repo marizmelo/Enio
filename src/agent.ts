@@ -4060,7 +4060,14 @@ async function runTurnInner(
             // who was shown no list: the search was the harness's, and
             // its result is in the model's view only. One paragraph: a
             // reply that lists them and then says "above" means its own.
+            // Or with the search announced again ("Let me search your
+            // inbox.") as its last words, when the search is already
+            // made and its result is two messages up. That one was never
+            // reached by a test: a test that connected an account and
+            // built the registry got no mail tools, so nothing was read
+            // for it, until the tools followed the accounts.
             handsOff(reply) ||
+            trailingAnnouncement(reply) ||
             ((ownerUnread || mailboxUnread) &&
               !/\n/.test(reply.trim()) &&
               /\b(?:listed|shown|mentioned|outlined|provided|as|messages?|e-?mails?) above\b/i.test(reply)) ||

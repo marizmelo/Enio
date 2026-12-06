@@ -1,7 +1,7 @@
 ---
 title: MCP servers
 layout: default
-nav_order: 15
+nav_order: 17
 ---
 
 # MCP servers
@@ -9,7 +9,10 @@ nav_order: 15
 Third-party tools over the Model Context Protocol. Use these for **capability**
 Enio does not have; use a [skill](skills.md) for know-how.
 
-In the desktop app: **+ menu → Connection → Manage connections…** lists every
+In the desktop app, MCP servers live in **Connections**, the same panel as
+your [accounts](accounts.md) and cloud models. Open it from the plug in the
+status bar, or from the paperclip menu, **Connection → Manage connections…**, in the
+composer. Its **MCP servers** section lists every
 server with its live status — a green dot and tool count when connected, the
 actual error string when it failed — and adding, disabling or removing one
 reconnects immediately, no restart. The same file drives everything, so the
@@ -46,8 +49,12 @@ tools will exhaust the budget on its own, and the failure is silent — the mode
 starts picking at random rather than erroring. Naming the two or three you
 actually use keeps the count sane.
 
-Assign a server to an agent by name so its tools only appear where they belong,
-or reach it for a single turn with `@github what changed this week`. Pipeline
+Nothing assigns a server to an agent; the name you give the server decides it.
+A server named `filesystem`, `git` or `github` goes to the `coder`. Under any
+other name its tools reach no built-in agent on their own: give them to an
+agent of your own (Agents panel → **New agent**, where the tool list shows
+each one with its server's name), or reach the server for a single turn with
+`@github what changed this week`. Automation
 steps inherit automatically: an ability that declares a server need (home
 automation → Home Assistant) gets that server's tools in its step, which makes
 the allowlist doubly load-bearing — an unfiltered server floods every step

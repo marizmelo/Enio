@@ -48,7 +48,7 @@ saying what was asked and what it is.
 
 ## Browsing
 
-The folder icon in the top bar opens **Assets**. The first tab lists
+The folder icon in the status bar opens **Assets**. The first tab lists
 everything Enio has made, newest first, grouped by day. On each row:
 
 - Click it to **open** it. A document opens beside the chat, a picture in
@@ -85,6 +85,9 @@ Things *you* attach to a conversation are not assets. They are under the
 
 ## What is not an asset yet
 
-- **Meeting notes and notes** keep their own panel and their own folder.
+- **Meeting notes and notes** keep their own panel, Notes. A note lives in the
+  managed `.notes/` folder; a meeting note is a file at the top of the
+  workspace, or in the open project's own folder. The list shows it all the
+  same, as a meeting you recorded.
 - **Files a shell command creates** are not recorded, because Enio sees the
   command and not what it wrote.

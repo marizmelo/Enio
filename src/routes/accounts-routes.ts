@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readBody, sendJson } from "../http-util.js";
+import type { RouteContext } from "./index.js";
 import {
   GRANTS,
   READ_GRANTS,
@@ -70,7 +71,20 @@ export async function handle(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
+  ctx?: RouteContext,
 ): Promise<boolean> {
+  // The tools an account brings are chosen when the registry is built, so a
+  // change to the accounts builds it again before the answer goes back:
+  // the window asks what Enio can do the moment it has that answer. Without
+  // this the first account connected gave the mail agent nothing until a
+  // restart. A rebuild that fails must not undo a connection that worked.
+  const retool = async (): Promise<void> => {
+    try {
+      await ctx?.rebuildRegistry?.();
+    } catch {
+      /* the account is connected or removed either way; a restart retools */
+    }
+  };
   if (req.method === "GET" && url.pathname === "/accounts") {
     sendJson(res, 200, {
       client: hasClient(),
@@ -201,6 +215,7 @@ export async function handle(
     }
     if (existing) {
       updateScriptVersion(existing.id, SCRIPT_VERSION);
+      await retool();
       sendJson(res, 200, { account: listAccounts().find((a) => a.id === existing.id) });
       return true;
     }
@@ -214,6 +229,7 @@ export async function handle(
       label: typeof body.label === "string" ? body.label : undefined,
     });
     clearPendingScriptSecret();
+    await retool();
     sendJson(res, 200, { account });
     return true;
   }
@@ -231,8 +247,10 @@ export async function handle(
     }
     // One-shot: the outcome is delivered once and the listener released.
     flows.delete(poll[1]!);
-    if (flow.status === "connected") sendJson(res, 200, { status: "connected", account: flow.account });
-    else sendJson(res, 200, { status: "failed", error: flow.error ?? "Sign-in failed." });
+    if (flow.status === "connected") {
+      await retool();
+      sendJson(res, 200, { status: "connected", account: flow.account });
+    } else sendJson(res, 200, { status: "failed", error: flow.error ?? "Sign-in failed." });
     return true;
   }
 
@@ -315,6 +333,7 @@ export async function handle(
       sendJson(res, 404, { error: { message: "No such account." } });
       return true;
     }
+    await retool();
     sendJson(res, 200, { removed: one[1] });
     return true;
   }

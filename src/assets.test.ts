@@ -298,3 +298,37 @@ function stashOf(): string {
   const names = readdirSync(dir).filter((n) => n.endsWith("-old-notes.md")).sort();
   return `stash/${names[names.length - 1]}`;
 }
+
+describe("what the Assets list says about files outside the store", () => {
+  test("a meeting note is called a meeting, and an older file is not", () => {
+    // A meeting note is written at the top of the workspace, where files
+    // from before the store sit, and was listed as one of them: "from
+    // before assets were recorded", about a note an hour old.
+    writeFileSync(join(ws, "meeting-2026-12-06-0901.md"), "# Meeting — 2026-12-06 09:01\n\nTopic: Budget\n");
+    writeFileSync(join(ws, "meeting-2026-12-06-0901-2.md"), "# Meeting — 2026-12-06 09:01\n");
+    writeFileSync(join(ws, "meeting-minutes-draft.md"), "# Minutes\n");
+    const rows = assets.listAssets().filter((a) => a.legacy);
+    const row = (name: string) => rows.find((a) => a.location.endsWith(name)) ?? assert.fail(`${name} is not listed`);
+    assert.equal(row("meeting-2026-12-06-0901.md").meeting, true);
+    assert.equal(row("meeting-2026-12-06-0901-2.md").meeting, true, "the second one begun in the same minute");
+    // Named like one by a person, not by the recorder: the name is exact.
+    assert.equal(row("meeting-minutes-draft.md").meeting, false);
+  });
+});
+
+describe("the documents the library is offered", () => {
+  test("a document in the store is one; an app's source is not", async () => {
+    turn(conversation("write up the zebra count"), "write up the zebra count");
+    const doc = pathOf(await write("zebra-count.md", "# Zebra count\n\nNine."));
+    assets.leaveAssetTurn();
+    turn(conversation("build a counter app"), "build a counter app");
+    const page = pathOf(await write("index.html", "<title>Counter</title>"));
+    const readme = pathOf(await write("README.md", "# Counter\n"));
+    await write("app.js", "1");
+    const offered = assets.assetDocuments().map((d) => d.path);
+    assert.ok(offered.includes(doc), `the document is missing from ${offered.join(", ")}`);
+    assert.ok(offered.includes(readme), "a README beside an app is a document");
+    assert.ok(!offered.includes(page) && !offered.some((p) => p.endsWith("app.js")), "source is not");
+    assert.ok(assets.assetDocuments().every((d) => existsSync(d.absolute)));
+  });
+});

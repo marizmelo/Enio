@@ -1248,6 +1248,9 @@ export function App() {
           setSettingsOpen(open);
           if (!open) refreshAccounts();
         }}
+        // Desktop control turned off on the This computer page: the tools
+        // went with it, and the tiles follow.
+        onChanged={() => fetchCapabilities().then(setCapabilities)}
       />
       <ConnectionsDialog
         open={connectionsOpen}

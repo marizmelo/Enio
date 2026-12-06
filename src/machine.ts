@@ -8,7 +8,7 @@ import { config } from "./config.js";
 import { smtpConfigured } from "./outbox.js";
 import { packStatus, type PackStatus } from "./packs.js";
 import { detectPlatform, platformLabel, type PlatformId } from "./platform.js";
-import { desktopEnabled } from "./tools/desktop.js";
+import { desktopEnabled, desktopSetByEnv } from "./tools/desktop.js";
 import type { Registry } from "./tools/index.js";
 import { mailConfigured } from "./tools/mail.js";
 
@@ -90,6 +90,8 @@ export interface MachineProfile {
   /** The two switches that decide whether anything here can change the
    *  computer, and whether a saved script may do so unasked. */
   desktopControl: boolean;
+  /** ENIO_DESKTOP is set for this run and wins over the switch. */
+  desktopFromEnv: boolean;
   autoRun: boolean;
   jobs: JobStatus[];
 }
@@ -131,6 +133,7 @@ export interface MachineFacts {
   /** Names of the tools in the running agent's registry. */
   tools: Set<string>;
   desktopControl: boolean;
+  desktopFromEnv: boolean;
   autoRun: boolean;
   browserAct: boolean;
   emailSend: boolean;
@@ -219,6 +222,7 @@ export function gatherFacts(registry: Registry, probe: MachineProbe = defaultMac
     apps,
     tools: new Set(registry.all.map((t) => t.name)),
     desktopControl: desktopEnabled(),
+    desktopFromEnv: desktopSetByEnv(),
     autoRun: autoRunEnabled(),
     browserAct: config.browserAct,
     emailSend: config.emailSend,
@@ -596,6 +600,7 @@ export function machineProfile(f: MachineFacts): MachineProfile {
   return {
     system: { platform: f.platform, label: platformLabel(f.platform), version: f.version },
     desktopControl: f.desktopControl,
+    desktopFromEnv: f.desktopFromEnv,
     autoRun: f.autoRun,
     jobs: jobs.filter((j) => j.homes.length > 0 || j.id === "editor"),
   };

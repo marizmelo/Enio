@@ -28,11 +28,19 @@ async function call(path, init = {}) {
 
 export const listRecipes = () => call("/recipes");
 
-/** Saving runs the script; a failure rejects with the reason on `detail`. */
-export const saveRecipe = (name, { summary, script }) =>
+/**
+ * Saving runs the script; a failure rejects with the reason on `detail`.
+ *
+ * `kind` and `safe` go with it. Sending only the summary and the script made
+ * the server fill in its defaults for the other two, AppleScript and not
+ * safe, so the "safe" tick on the Scripts tab was never stored and a shell
+ * or Python script edited there came back as AppleScript. Left undefined
+ * they are dropped from the body, which is right for a new script.
+ */
+export const saveRecipe = (name, { summary, script, kind, safe }) =>
   call(`/recipes/${encodeURIComponent(name)}`, {
     method: "PUT",
-    body: JSON.stringify({ summary, script }),
+    body: JSON.stringify({ summary, script, kind, safe }),
   });
 
 export const deleteRecipe = (name) =>

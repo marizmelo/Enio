@@ -296,7 +296,7 @@ export const SPECIALISTS: Specialist[] = [
       `run_pipeline runs one of the user's saved automations when they ask for ` +
       `it by name. You cannot CREATE one: if they ask you to build or set up an ` +
       `automation, say it is built in the Automations panel — the workflow ` +
-      `button in the top bar — where they describe it and get a draft to ` +
+      `button in the status bar — where they describe it and get a draft to ` +
       `approve. Otherwise just answer — not everything needs a tool.`,
     // read_image belongs here as much as it belongs to coder and operator:
     // "what does this show?" is ordinary conversation, and it is the generalist

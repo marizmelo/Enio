@@ -59,7 +59,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     }
     if (!desktopEnabled()) {
       sendJson(res, 409, {
-        error: { message: "Desktop control is off. Start enio with ENIO_DESKTOP=1." },
+        error: { message: "Desktop control is off. Turn it on from Control my computer on a new chat in the app, or start enio with ENIO_DESKTOP=1." },
       });
       return true;
     }
@@ -176,7 +176,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
         error: {
           message:
             "Desktop control is switched off, so this plan cannot run. " +
-            "Start enio with ENIO_DESKTOP=1 to approve it.",
+            "Turn it on from Control my computer on a new chat in the app, or start enio with ENIO_DESKTOP=1 to approve it.",
         },
       });
       return true;
@@ -242,7 +242,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
         }
         if (!desktopEnabled() && JSON.stringify(edited.map((st) => st.script)) !== JSON.stringify(planSteps(plan).map((st) => st.script))) {
           sendJson(res, 409, {
-            error: { message: "Desktop control is switched off, so this step can only run as it was written. Start enio with ENIO_DESKTOP=1 to run a changed one." },
+            error: { message: "Desktop control is switched off, so this step can only run as it was written. Turn it on from Control my computer on a new chat in the app, or start enio with ENIO_DESKTOP=1 to run a changed one." },
           });
           return true;
         }

@@ -557,7 +557,7 @@ async function handle(
    */
   // Feature routes, one module each — see src/routes/index.ts.
   for (const handleFeature of FEATURE_ROUTES) {
-    if (await handleFeature(req, res, url)) return;
+    if (await handleFeature(req, res, url, { rebuildRegistry })) return;
   }
   if (req.method === "POST" && url.pathname === "/v1/audio/warm") {
     void warmVoice();
@@ -799,8 +799,8 @@ async function handle(
         sendJson(res, 409, {
           error: {
             message:
-              "Saving a recipe runs it first, and running needs desktop mode. " +
-              "Start enio with ENIO_DESKTOP=1.",
+              "Saving a script runs it first, and running needs desktop control. " +
+              "Turn it on from Control my computer on a new chat in the app, or start enio with ENIO_DESKTOP=1.",
           },
         });
         return;

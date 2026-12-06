@@ -1,7 +1,7 @@
 ---
 title: Browsing
 layout: default
-nav_order: 12
+nav_order: 13
 ---
 
 # Browsing
@@ -114,7 +114,8 @@ Local and internal addresses are refused before any request: loopback, private
 ranges, and the cloud-metadata address. That guard matters more here than for a
 hand-typed fetch, because the URL often comes from a page's own link list.
 
-Needs Playwright:
+Needs Playwright. `enio addons add browser` installs it, or by hand from the
+enio folder:
 
 ```sh
 npm install playwright && npx playwright install chromium

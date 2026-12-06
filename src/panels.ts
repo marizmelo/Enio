@@ -24,7 +24,7 @@ export const PANELS = {
   history: { label: "History", path: "History" },
   files: { label: "Files", path: "Files" },
   avatar: { label: "Avatar", path: "the face button in the status bar" },
-  settings: { label: "Settings", path: "the gear in the toolbar" },
+  settings: { label: "Settings", path: "the gear in the status bar" },
 } as const;
 export type Panel = keyof typeof PANELS;
 

@@ -1,7 +1,7 @@
 ---
 title: Notes
 layout: default
-nav_order: 8
+nav_order: 9
 ---
 
 # Notes
@@ -13,7 +13,7 @@ of Enio that behaves like an app rather than a chat — the interface does
 the asking, so what reaches the model is a small, bounded request it
 answers reliably.
 
-Open Notes from the notebook icon in the top bar. **New note** creates one
+Open Notes from the notebook icon in the status bar. **New note** creates one
 and opens it in the canvas immediately with its placeholder title selected —
 type to name it. **The first line is the note's name**: the list, the
 canvas header, everything follows the `#` heading, so renaming a note is
@@ -37,7 +37,7 @@ notes** and **The Notes app**. Typing "Enio" or "the app" answers it too.
   When you ask Enio to come up with it ("a packing list for a weekend at the
   beach"), what it writes is what you get.
 - **The Notes app** — Enio proposes the steps on your Mac as a plan, for you
-  to approve ([Mac control](mac-control.md)). Nothing runs until you do.
+  to approve ([Controlling your computer](mac-control.md)). Nothing runs until you do.
 
 Say where in the first place and nothing is asked: "write a note **in Enio**
 with…", "make a new note **in the Notes app**…". With desktop control off

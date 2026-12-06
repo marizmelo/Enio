@@ -263,3 +263,24 @@ test("what enio writes at the workspace root is searchable as 'created'", async 
     "attachment copies stay out of the index",
   );
 });
+
+test("a document Enio wrote, in the asset store, is searchable as created", async () => {
+  // The walk took the library folder and files at the top of the workspace,
+  // which is where Enio's documents went before the asset store. Since the
+  // store they go to assets/<dated folder>/, and for a while nothing Enio
+  // wrote could be found here: no error, an empty search.
+  const assets = await import("./assets.js");
+  assets.enterAssetTurn({ request: "write up the sailing trip", source: "chat", conversationId: null, agent: "coder" });
+  const target = assets.plannedAssetFile("sailing-trip.md");
+  mkdirSync(join(target, ".."), { recursive: true });
+  writeFileSync(target, "# Sailing trip\n\nThe sailing was calm past the second buoy.\n");
+  assets.assetFileWritten(target);
+  assets.leaveAssetTurn();
+
+  await library.scanLibrary({ embedder: fakeBatch });
+  const hits = await library.searchLibrary("sailing past the buoy", { embedder: fakeEmbed });
+  const hit = hits.find((h) => /second buoy/.test(h.text));
+  assert.ok(hit, `not found among: ${hits.map((h) => h.path).join(", ")}`);
+  assert.match(hit.path, /^assets\/\d{4}-\d{2}-\d{2}-\d{4}-[a-z0-9-]+\/sailing-trip\.md$/);
+  assert.equal(hit.category, "created");
+});

@@ -1,12 +1,12 @@
 ---
 title: Meetings
 layout: default
-nav_order: 16
+nav_order: 18
 ---
 
 # Meetings
 
-Press the record button (top bar, or the **Record a meeting** tile on a new
+Press the record button (status bar, or the **Record a meeting** tile on a new
 chat) and Enio captures the meeting through your computer's microphone. Press it
 again to stop. Everything after that is automatic: the audio is transcribed
 locally with Whisper, a structured summary is written — decisions, action
@@ -20,8 +20,8 @@ works in any later conversation.
 Every meeting is named by what it was about: if you gave no topic, a short
 title is derived from the notes and written into the file's `Topic:` line,
 so a meeting is never identified by its timestamp alone. The **Notes panel**
-(notebook icon, top bar) has a **Meetings** section listing every meeting
-note by topic and date — click one to open it in the canvas, where the
+(notebook icon, status bar) has a **Meetings** section listing the meeting
+notes in your workspace and in the open project by topic and date — click one to open it in the canvas, where the
 usual actions apply: edit, Save a copy, Show in Finder, Discard to Trash.
 The files stay ordinary markdown in your workspace (or the project's `out/`
 when one is open).
@@ -35,8 +35,9 @@ transcribed.
 - **Microphone only.** Enio hears what your computer's mic hears — you, and
   whoever is audible in the room. The other side of a headphones call is
   not captured.
-- **Where the file lands**: your workspace, or the open project's own
-  folder — the same rule as every generated document.
+- **Where the file lands**: the top of your workspace, or the open project's own
+  folder. Other generated documents go to [Assets](assets.md); a meeting
+  note does not, and the Assets list shows it as a meeting you recorded.
 - **Silence is reported as silence.** A recording with nothing intelligible
   in it produces a file that says so. It is never summarized — small models
   will confidently turn noise into decisions nobody made, so below a

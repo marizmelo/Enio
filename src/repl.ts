@@ -166,7 +166,16 @@ export async function repl(opts: { showThinking: boolean; resume?: string }): Pr
       const handled = await handleCommand(input, { history, showThinking, lastExchange, sessionId });
       if (handled.exit) break;
       if (handled.toggleThinking !== undefined) showThinking = handled.toggleThinking;
-      continue;
+      // A slash word that is no command of the terminal's may be a skill.
+      // Every such line used to end here, so "/commit-message ..." printed
+      // "unknown command" while the banner, tab completion and /help all
+      // offered it. The terminal's own commands are tried first and win a
+      // shared name; only what is neither is called unknown.
+      if (!handled.unknown) continue;
+      if (parseMentions(input, mentionContext(registry)).skills.length === 0) {
+        console.log(dim(`  unknown command ${input.split(/\s+/)[0]} — try /help\n`));
+        continue;
+      }
     }
 
     // Resolve /skill and @mentions before the turn. Anything unrecognised stays
@@ -259,7 +268,7 @@ async function handleCommand(
     lastExchange: { question: string; answer: string } | null;
     sessionId: string;
   },
-): Promise<{ exit?: boolean; toggleThinking?: boolean }> {
+): Promise<{ exit?: boolean; toggleThinking?: boolean; unknown?: boolean }> {
   const [cmd, ...args] = input.split(/\s+/);
   const rest = args.join(" ").trim();
 
@@ -357,7 +366,7 @@ async function handleCommand(
       // As the approve route: a composed plan needs desktop control, and
       // the one that only opens an app nobody asked for does not.
       if (!desktopEnabled() && plan.source !== "open") {
-        console.log(yellow("  Desktop control is switched off, so this plan cannot run. Start enio with ENIO_DESKTOP=1.\n"));
+        console.log(yellow("  Desktop control is switched off, so this plan cannot run. Turn it on from Control my computer on a new chat in the app, or start enio with ENIO_DESKTOP=1.\n"));
         return {};
       }
       const stored = getPlan(plan.id);
@@ -430,7 +439,8 @@ async function handleCommand(
       return { exit: true };
 
     default:
-      console.log(dim(`  unknown command ${cmd} — try /help\n`));
-      return {};
+      // Not said here: the caller knows the skills, and a skill's name is
+      // not an unknown command.
+      return { unknown: true };
   }
 }

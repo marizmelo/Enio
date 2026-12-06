@@ -66,9 +66,11 @@ const run = promisify(execFile);
 // control" button (automation.ts) — the user-shaped consent for the same
 // gate. Both are user acts; neither is reachable by the model.
 export const desktopEnabled = () =>
-  (process.env.ENIO_DESKTOP != null || process.env.MAPLE_DESKTOP != null
-    ? config.desktopEnabled
-    : desktopControlStored()) && detectPlatform().startsWith("macos");
+  (desktopSetByEnv() ? config.desktopEnabled : desktopControlStored()) && detectPlatform().startsWith("macos");
+
+/** Whether the variable is deciding for this run. The window's own switch
+ *  changes nothing while it is, so the window has to be able to say so. */
+export const desktopSetByEnv = () => process.env.ENIO_DESKTOP != null || process.env.MAPLE_DESKTOP != null;
 
 /**
  * Reading from apps needs no flag; changing them does.
