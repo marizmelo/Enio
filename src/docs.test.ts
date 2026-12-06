@@ -54,7 +54,19 @@ const pages = readdirSync(DOCS)
   .filter((f) => f.endsWith(".md"))
   .map((f) => ({ file: f, text: readFileSync(join(DOCS, f), "utf8") }));
 
-const allDocs = pages.map((p) => p.text).join("\n") + readFileSync(join(ROOT, "README.md"), "utf8");
+/**
+ * The figures of how-it-fits.md. A label inside an image is prose nobody
+ * greps: it names agents and switches, and nothing else would notice when
+ * one of them stopped existing.
+ */
+const figures = readdirSync(join(DOCS, "images"))
+  .filter((f) => f.endsWith(".svg"))
+  .map((f) => ({ file: f, text: readFileSync(join(DOCS, "images", f), "utf8") }));
+
+const allDocs =
+  pages.map((p) => p.text).join("\n") +
+  readFileSync(join(ROOT, "README.md"), "utf8") +
+  figures.map((f) => f.text).join("\n");
 
 /** Text outside fenced code blocks — prose claims, not shell transcripts. */
 function prose(text: string): string {
@@ -134,6 +146,28 @@ describe("the docs describe the code that exists", () => {
     for (const n of named) assert.ok(known.has(n), `documented agent does not exist: ${n}`);
     for (const s of SPECIALISTS) {
       assert.ok(agentDoc.includes(s.name), `agent with no documentation: ${s.name}`);
+    }
+  });
+
+  test("the map draws every agent", async () => {
+    // The figure is laid out by hand, one box per agent. An agent added to
+    // the code and not to the drawing leaves a map that says "seven agents"
+    // over a row that is one short, and reads as complete.
+    const map = figures.find((f) => f.file === "fits-request.svg");
+    assert.ok(map, "docs/images/fits-request.svg is the map of one request");
+    const { SPECIALISTS } = await import("./specialists.js");
+    for (const s of SPECIALISTS) {
+      assert.ok(map.text.includes(`>${s.name}<`), `the map has no box for the agent: ${s.name}`);
+    }
+  });
+
+  test("no page holds a placeholder Pages would swallow", () => {
+    // Pages runs every page through Liquid before markdown, so a doubled
+    // brace written as text is evaluated and prints as nothing. It still
+    // reads correctly on github.com, which is why it goes unseen. Written as
+    // entities it reads the same in both places.
+    for (const { file, text } of pages) {
+      assert.ok(!/\{\{|\{%/.test(text), `${file} has a raw {{ or {% that Pages would evaluate`);
     }
   });
 

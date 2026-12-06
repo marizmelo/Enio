@@ -8170,3 +8170,34 @@ Two more turned up while the seven were being fixed, neither in the docs:
 **Not done:** an account connected from the terminal (`enio accounts`)
 while the app runs is another process, and the running agent still needs a
 restart, or any change in Connections, to pick it up.
+
+### The map goes into the docs as a page (December 2026)
+
+"How Enio fits together" was drawn as one HTML page: four figures of a
+request's path and a filterable list of every feature. It was drawn from the
+docs before they were settled against the code, so 51 of its 351 rows were
+brought up to date first.
+
+**Chose:** one markdown page, `docs/how-it-fits.md`, with the figures as four
+SVG files beside the screenshots and the list as one table per area. It reads
+on github.com and on Pages like every other page, the docs test covers it,
+and each area names the page that owns the detail.
+
+**Rejected:**
+
+- *The HTML page itself, dropped into `docs/`.* It would be the one page that
+  does not read on github.com, outside the sidebar and the search, and
+  outside the test.
+- *A link to the page where it was published.* That copy is private to one
+  account, and a public doc would point at it.
+- *The figures inline in the markdown.* github.com strips inline SVG. As
+  image files they render in both places, at the price of carrying their own
+  colours and using system fonts.
+- *Keeping the script that drew them.* The docs have no build step on
+  purpose. The SVG and the tables are the source now and are edited by hand.
+- *Leaving out the list.* It is half of what the map is: the figures say how
+  the parts connect, the list says how to reach each one.
+
+**The cost, accepted:** the list repeats the other pages, and the test sees
+only variables, tools and links in it. A row can go stale with nothing
+failing. The test does hold the figure to the agents that exist.

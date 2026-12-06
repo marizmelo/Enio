@@ -20,6 +20,7 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | | |
 |---|---|
 | [Getting started](getting-started.md) | Install it, run it, grant the permissions |
+| [How Enio fits together](how-it-fits.md) | One request from start to finish in four figures, and every feature with how to reach it |
 | [Chatting](chatting.md) | The conversation loop, `/skill`, `@mention`, commands |
 | [Projects](projects.md) | Standing context: instructions, attached folders, project skills |
 | [Launcher and automations](pipelines.md) | Pick abilities as tiles, chain them into flows on a canvas |
