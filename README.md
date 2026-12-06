@@ -8,7 +8,7 @@ A local AI agent. Runs a model on your own machine and gives it tools, MCP serve
 
 No API keys or account needed. Nothing leaves your computer unless you ask for it: a web search, an account you connect, a hand-off to a cloud model.
 
-**📖 [Documentation](docs/)** — installing, using, and every setting.
+**📖 [Documentation](docs/)** — installing, using, and every setting. [How Enio fits together](docs/how-it-fits.md) is the map of it on one page.
 
 ---
 

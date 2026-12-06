@@ -1,7 +1,7 @@
 ---
 title: Document library
 layout: default
-nav_order: 8
+nav_order: 9
 ---
 
 # The document library

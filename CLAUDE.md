@@ -35,6 +35,12 @@ script and agent it names must exist, every page needs Pages front matter, and
 internal links must resolve. Prose drifts silently otherwise — the README
 accumulated four false claims in a single session before that test existed.
 
+`docs/how-it-fits.md` is the map: four figures and one row for every feature.
+It repeats the other pages on purpose, so a change to how a feature is reached
+is a change there too, and the test cannot see a row that has gone stale. Its
+figures (`docs/images/fits-*.svg`) are SVG text edited by hand; the test reads
+them for agents and variables, nothing else.
+
 **`DECISIONS.md` is the one that is easy to skip and shouldn't be.** It records
 what was *considered and rejected* — which nothing else captures. `git log`
 shows what was done, never what was deliberately declined, so without it you

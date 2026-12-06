@@ -1,7 +1,7 @@
 ---
 title: Launcher and automations
 layout: default
-nav_order: 5
+nav_order: 6
 ---
 
 # Launcher and automations
@@ -166,7 +166,7 @@ should exist, and named it.
 
 ### What it couldn't answer
 
-A step's prompt may carry `{{gaps}}`, which enio replaces at run time with
+A step's prompt may carry <code>&#123;&#123;gaps&#125;&#125;</code>, which enio replaces at run time with
 the three questions asked most that nothing in memory covered (see
 [Memory](memory.md)). The bundled `research-gaps` example is two steps —
 research them on the web, then remember what was found — and the pages
