@@ -90,11 +90,13 @@ export function ModelPicker({ backendReady }) {
           buys a menu that is never stale. */}
       <DropdownMenu onOpenChange={(open) => open && refresh()}>
         <DropdownMenuTrigger
-          className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted [-webkit-app-region:no-drag]"
+          // min-w-0 and a truncating span: in a narrow window the name is
+          // what gives, not the buttons beside it.
+          className="flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted [-webkit-app-region:no-drag]"
           disabled={switching}
-          title={error || undefined}
+          title={error || shortName(current) || undefined}
         >
-          {switching ? "switching…" : shortName(current)}
+          <span className="truncate">{switching ? "switching…" : shortName(current)}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuLabel className="text-xs">

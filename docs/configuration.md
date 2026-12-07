@@ -23,6 +23,7 @@ and old variables still work.
 | `ENIO_WORKSPACE` | `~/enio-workspace` — where the file tools read and write; a folder you attach to a conversation or a project is reachable too |
 | `ENIO_DATA_DIR` | `~/.enio` — database, token, logs |
 | `ENIO_MACHINE_STATE_DIR` | `~/.enio` — machine-wide state; ignores `ENIO_DATA_DIR` on purpose |
+| `ENIO_APPS_DIR` | `<data dir>/apps` — where your [apps](apps.md) live, one folder each |
 | `ENIO_DIR` | `~/.enio/runtime` — model runtime and weights |
 
 ## Model

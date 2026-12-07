@@ -31,6 +31,7 @@ import { noteTurn as noteGap } from "./memory/gaps.js";
 import { dayMismatch, daysAhead } from "./day-check.js";
 import { personalityView } from "./personality.js";
 import { panelRequest } from "./panels.js";
+import { setupQuestion } from "./setup-help.js";
 import { NOTE_HOME_LEAD, NOTE_NOT_SAVED_LEAD, NOTE_SYSTEM, NOTE_WROTE_LEAD, RESTORED_LINE, noteAsk, addsTooMuch, homeAnswer, noteAdds, noteFromRequest, noteFromText, noteHomeQuestion, noteRequest, noteSource, noteTitle, withHome, withoutHome } from "./note-home.js";
 import { createNote } from "./notes.js";
 import { draftFlow, flowReply } from "./flow.js";
@@ -56,6 +57,7 @@ import {
   conversationAccount,
   describeAccount,
   findAccountByName,
+  hasClient,
   listAccounts,
   connectedMailAccount,
   setActiveAccount,
@@ -69,7 +71,13 @@ import { setMemorySources } from "./tools/memory.js";
 import { coverageBlock } from "./memory/coverage.js";
 import { extractPdfText, looksLikePdf } from "./pdf.js";
 import { activeProject, attachmentMissing } from "./project.js";
-import { editorRequest, effectiveEditor, openInEditor, type EditorRequest } from "./apps.js";
+import { editorRequest, effectiveEditor, openInEditor, type EditorRequest } from "./computer-apps.js";
+import { appOpenRequest, claimsRowWritten, enterReply, pickApp, tellsApp, whichAppQuestion } from "./app-pick.js";
+import { KEEPER } from "./apps/keeper.js";
+import { namedIn } from "./apps/cross-index.js";
+import { collectionOf, type InstalledApp } from "./apps/manifest.js";
+import { getRow } from "./apps/records.js";
+import { describeApp, forApp, formsAsCalls, namedNote, openRowNote, recordScope, setRecordScope } from "./tools/records.js";
 import { conversationMounts } from "./conversation-attachments.js";
 import { neutralizeControlTokens } from "./sanitize.js";
 import { namesWithoutEvidence, unsupportedSpecifics, withdrawsForNames } from "./grounding.js";
@@ -411,6 +419,12 @@ export interface TurnOverrides {
    *  only to be told something is not handed the tools that write
    *  (stepWithheld in pipelines.ts). Harness-set; it can only narrow. */
   withhold?: string[];
+  /** The app whose window the message was typed in (apps/): the turn is
+   *  that app's, whatever its words. Set by the client and checked against
+   *  what is installed; it arrives with `specialist` set to the keeper. */
+  app?: string | null;
+  /** The row open in that window, which is what "change her stage" means. */
+  appRow?: { collection: string; id: string } | null;
 }
 
 /**
@@ -1608,6 +1622,52 @@ function conversationBlock(): string {
  * by matching tool results, and dropping them produces incoherent follow-ups.
  */
 
+/**
+ * A turn the harness answered itself, with no model: a question it asks,
+ * or a part of the window it opens. Said, logged and traced like any
+ * other, so the thread and the trace both hold it.
+ */
+function harnessTurn(o: {
+  userInput: string;
+  history: Message[];
+  sessionId: string;
+  handlers: TurnHandlers;
+  reply: string;
+  name: string;
+  args: Record<string, unknown>;
+  specialist?: string;
+  widget?: Widget;
+  panel?: [string, string?];
+}): TurnResult {
+  const specialist = o.specialist ?? "generalist";
+  const startedAt = Date.now();
+  o.handlers.onRoute?.(specialist);
+  if (o.panel) o.handlers.onPanel?.(o.panel[0], o.panel[1]);
+  if (o.widget) o.handlers.onWidget?.(o.widget);
+  o.handlers.onContent?.(o.reply);
+  logMessage(o.sessionId, "user", o.userInput);
+  logMessage(o.sessionId, "assistant", o.reply);
+  o.history.push({ role: "user", content: o.userInput }, { role: "assistant", content: o.reply });
+  try {
+    recordTurn({
+      sessionId: o.sessionId,
+      question: o.userInput,
+      reply: o.reply,
+      specialist,
+      systemPrompt: `(harness: ${o.name})`,
+      memoryBlock: "",
+      startedAt,
+      durationMs: 0,
+      iterations: 0,
+      model: currentModelId(),
+      steps: [{ seq: 0, kind: "harness", name: o.name, args: JSON.stringify(o.args), output: o.reply, error: null, durationMs: 0 }],
+    });
+  } catch {
+    /* Tracing must never break a turn. */
+  }
+  return { reply: o.reply, messages: o.history, toolsUsed: [], specialist, question: o.userInput };
+}
+
 export async function runTurn(
   typed: string,
   history: Message[],
@@ -1974,6 +2034,27 @@ async function runTurnInner(
     return { reply, messages: history, toolsUsed: [], specialist: "generalist", question: userInput };
   }
 
+  // "Open contacts", when Enio has an app called that (app-pick.ts). The
+  // person says "app" for Enio's and for the computer's alike, so a name
+  // both have is asked about, each answer a message that says which; said
+  // to be Enio's, or with nothing on the computer by that name, it is
+  // entered. Before the panel and the computer's own `open <app>` below,
+  // because both would otherwise take the name for theirs.
+  const appOpen = overrides.specialist || overrides.assembled ? null : appOpenRequest(userInput);
+  if (appOpen && appOpen.kind !== "computer") {
+    let computerName: string | null = null;
+    if (appOpen.kind === "either" && registry.byName.has("open_app")) {
+      const { installedApps: onComputer, resolveApp } = await import("./tools/ax.js");
+      const found = resolveApp(appOpen.name, await onComputer(), "installed");
+      if (found.ok) computerName = found.name;
+    }
+    if (computerName) {
+      const asked = whichAppQuestion(appOpen.app, computerName);
+      return harnessTurn({ userInput, history, sessionId, handlers, reply: asked.reply, widget: asked.widget, name: "which_app", args: { app: appOpen.app.id, computer: computerName } });
+    }
+    return harnessTurn({ userInput, history, sessionId, handlers, reply: enterReply(appOpen.app), panel: ["app", appOpen.app.id], name: "open_enio_app", args: { app: appOpen.app.id } });
+  }
+
   // "open <app>" runs before the model is consulted at all. The user's own
   // words select from a closed list -- the installed-apps scan -- which is
   // grammar, not judgement, the same species as @mention parsing. It exists
@@ -1983,8 +2064,22 @@ async function runTurnInner(
   // closes things themselves. Only an unambiguous match short-circuits;
   // "open a new note in Notes" resolves nothing and flows to the model.
   const quickOpen = /^(?:open|launch|start)\s+(?:the\s+)?(.{1,40}?)(?:\s+app)?\s*$/i.exec(
-    userInput.trim(),
+    // "…on this computer" (app-pick.ts): the name is what is opened.
+    appOpen?.kind === "computer" ? `open ${appOpen.name}` : userInput.trim(),
   );
+  // "How do I connect Google Calendar?" (setup-help.ts): the steps, written
+  // by the harness from what the panel says, and a link to the panel on a
+  // line of its own, which the window draws as a button. Ahead of the panel
+  // grammar below, which reads "connect my gmail" anywhere in a message and
+  // opens the place: asked how, the person is told how and nothing opens
+  // over the answer. Held back by an @mention and by nothing else, as that
+  // grammar is: declined here for any other reason, the question would
+  // reach it and open the panel after all.
+  const setup = overrides.specialist ? null : setupQuestion(userInput, { accounts: listAccounts(), client: hasClient() });
+  if (setup) {
+    return harnessTurn({ userInput, history, sessionId, handlers, reply: setup.reply, name: "setup_help", args: { topic: setup.topic, panel: setup.panel, view: setup.view } });
+  }
+
   // "Open accounts", "let's set up a new email account": a part of the app
   // to open, handled here like `open <app>` — no model, one sentence, and
   // the client opens the panel. Only without an explicit @mention, which is
@@ -2469,6 +2564,52 @@ async function runTurnInner(
   setTurnMessage(overrides.assembled ? null : userInput);
   setTurnMailReads([]);
   const specialistName = routed;
+  // A turn for the person's own apps: which one (app-pick.ts). Picked by
+  // the harness from what is installed and what the message says, and
+  // asked about when that does not settle it. The scope is set for every
+  // turn, to nothing when the turn is not the keeper's, so a record tool
+  // never finds the app of the turn before.
+  let turnApp: InstalledApp | null = null;
+  if (specialistName === KEEPER) {
+    const picked = pickApp(userInput, overrides.app ?? null);
+    if (picked.kind === "ask" && !overrides.assembled && !overrides.unattended) {
+      setRecordScope(null);
+      return harnessTurn({ userInput, history, sessionId, handlers, reply: picked.reply, widget: picked.widget, specialist: KEEPER, name: "which_app", args: { request: userInput } });
+    }
+    if (picked.kind === "app") turnApp = picked.app;
+  }
+  const openRow = turnApp && overrides.appRow && collectionOf(turnApp, overrides.appRow.collection) ? getRow(turnApp, overrides.appRow.collection, overrides.appRow.id) : null;
+  // What was said in the last few turns counts as said for a form filled
+  // in now: "add him to my contacts" after two messages about Bruno.
+  const heardBefore = history.slice(-6).map((h) => (typeof h.content === "string" ? h.content : "")).join("\n").slice(-4000);
+  setRecordScope(turnApp ? { app: turnApp, sessionId, request: overrides.assembled ? null : userInput, open: openRow ? { ref: openRow.collection, id: openRow.id } : null, heard: heardBefore } : null);
+  // The rows this message names, looked up across the app and the modules
+  // it uses and said on the message itself: "Ana" becomes the person the
+  // app has, with what it knows of them. A lookup by name is the harness's
+  // (apps/cross-index.ts); a wrong guess at whose name it is costs a line.
+  let appRowsNote = "";
+  // Whether the message tells the app something or asks it something
+  // (tellsApp). Told, the turn is not handed the tools that read: see there.
+  let appTold = false;
+  if (turnApp) {
+    try {
+      const found = namedIn(userInput, turnApp);
+      appTold = !overrides.assembled && tellsApp(userInput, found.map((n) => n.title));
+      const named = found.filter((n) => n.row.id !== openRow?.id);
+      const openNote = openRow ? openRowNote(turnApp, openRow) : "";
+      appRowsNote = [openNote, namedNote(turnApp, named, new Date(), !appTold)].filter(Boolean).join("\n");
+      // The row on screen is said too ("log a call with her"). The rows
+      // looked up by name are not: they are what a value is checked
+      // against, and counting them as said let a summary be copied from
+      // the conversation before.
+      const scoped = recordScope();
+      if (scoped && openNote) setRecordScope({ ...scoped, heard: `${scoped.heard ?? ""}\n${openNote}` });
+    } catch {
+      /* An index that cannot be read costs the lookup, never the turn. */
+    }
+    // Most of the reading is of how the message opens, and needs no index.
+    if (!appTold && !overrides.assembled) appTold = tellsApp(userInput);
+  }
   // "Try again" on a plan: the request comes back as it was first written,
   // and asked the same thing the model is likely to propose the same plan.
   // So it is told what was set aside, on the message it is answering, and
@@ -2482,7 +2623,7 @@ async function runTurnInner(
           .slice(0, 400)} Propose a different way to do it.)`
       : "";
   /** What rides on the newest message as the model sees it. */
-  const alsoSay = [setAsideNote, overrides.again ?? ""].filter(Boolean).join("\n\n");
+  const alsoSay = [setAsideNote, overrides.again ?? "", appRowsNote].filter(Boolean).join("\n\n");
   noteAssetAgent(specialistName || null);
   // How the route was decided rides in the trace: "fast tier at margin
   // 0.07" is a fact about a wrong route that nothing else records.
@@ -2548,6 +2689,15 @@ async function runTurnInner(
     // (packs.ts): how to use it, for this turn only.
     const guide = packGuide(userInput, activeTools.map((t) => t.name));
     if (guide) roleSystem += `\n\n${guide}`;
+    // The app this turn is in (apps/): what it holds and how it is used,
+    // and the same four tools with its collections and views as the lists
+    // to choose from. After the role and the same on every turn in the
+    // app, so the model server still reuses the request up to here.
+    if (turnApp) {
+      roleSystem += `\n\n${describeApp(turnApp)}`;
+      activeTools = forApp(activeTools, turnApp);
+      if (appTold) activeTools = activeTools.filter((t) => t.name !== "show_view" && t.name !== "find_records");
+    }
     if (overrides.assembled) roleSystem += `\n\n${STEP_RULES}`;
     handlers.onRoute?.(specialist.name);
   }
@@ -2613,7 +2763,15 @@ async function runTurnInner(
   const aboutMessage = replyBefore.startsWith(WRITTEN_LEAD) || replyBefore.startsWith(WAITING_LEAD);
   const onWaiting = waiting !== null && (aboutMessage || revisesMessage(userInput));
   const before = draftBefore(history, userInput, onWaiting ? renderDraft(waiting) : null, ownAddresses);
-  history.push({ role: "user", content: userInput });
+  // Earlier forms are shown to the keeper as the calls they were
+  // (formsAsCalls). By identity, not by index: compaction below splices.
+  const thisTurn = { role: "user" as const, content: userInput };
+  const keeperSees = (messages: Message[]): Message[] => {
+    if (specialistName !== KEEPER || !turnApp) return messages;
+    const from = messages.indexOf(thisTurn);
+    return from < 0 ? messages : formsAsCalls(messages, from, turnApp);
+  };
+  history.push(thisTurn);
   logMessage(sessionId, "user", userInput);
 
   // Fold older turns before the model sees any of them. Done in place, so the
@@ -3189,7 +3347,7 @@ async function runTurnInner(
     }
 
     const result = await completeWatched(
-      withDateOnLatest(history, alsoSay),
+      withDateOnLatest(keeperSees(history), alsoSay),
       // On the final permitted iteration, withhold tools so the model is forced
       // to produce an answer instead of another call it has no budget to run.
       isLast ? [] : wireTools,
@@ -3319,7 +3477,7 @@ async function runTurnInner(
         // Watched like the main call: the no-think retry is where the worst
         // observed loops actually streamed from.
         retry = await completeWatched(
-          withDateOnLatest(history, alsoSay),
+          withDateOnLatest(keeperSees(history), alsoSay),
           retryTools,
           { onContent: emitContent },
           { enableThinking: false, maxTokens: outputBudget, adapter: adapterPath },
@@ -3529,6 +3687,16 @@ async function runTurnInner(
   const didNothing =
     specialistName === "operator" && !toolRanThisTurn && asksToAct(userInput) && !/\?\s*$/.test(reply.trim());
   const promisedAction = promisedOnly || didNothing;
+  // The keeper told something to put in an app (tellsApp) and calling
+  // nothing: "Tom Reed moved to Hooli" was answered "Tom Reed moved to
+  // Hooli." A question back is the reply working, as for the operator.
+  // And a reply that says a row was written, whatever the message was and
+  // whatever was read first: no tool of the keeper's writes one.
+  const keeperIdle =
+    specialistName === KEEPER &&
+    Boolean(turnApp) &&
+    !harnessFinal &&
+    ((appTold && !toolRanThisTurn && (!/\?\s*$/.test(reply.trim()) || claimsRowWritten(reply, true))) || claimsRowWritten(reply));
   // The mail agent denying knowledge of the account it is connected to.
   const mailAccount = specialistName === "mail" ? connectedMailAccount("read") : null;
   const deniesMailAccount = Boolean(mailAccount) && deniesMailAccess(reply);
@@ -3588,7 +3756,7 @@ async function runTurnInner(
     askedOwnerThisTurn() !== "agent";
   const stale =
     disclaimed || answeredFromMemory || codeInReply || promisedWrite || composedUnasked ||
-    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniedUnlooked || deniesCalendar || misownedAccount || announcedLookup || unreadAsked || promisedAction;
+    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniedUnlooked || deniesCalendar || misownedAccount || announcedLookup || unreadAsked || promisedAction || keeperIdle;
   if (
     !harnessFinal &&
     reply.trim() &&
@@ -3619,7 +3787,7 @@ async function runTurnInner(
     const rewriteFromSources =
       inventedNames.length > 0 &&
       !disclaimed && !answeredFromMemory && !codeInReply && !composedUnasked &&
-      !deniesMailAccount && !deniedUnlooked && !deniesCalendar && !misownedAccount && !announcedLookup && !quotedUnreadMail && !unreadAsked && !promisedAction;
+      !deniesMailAccount && !deniedUnlooked && !deniesCalendar && !misownedAccount && !announcedLookup && !quotedUnreadMail && !unreadAsked && !promisedAction && !keeperIdle;
     const reason = disclaimed
       ? "That reply said it could not look things up — but it holds the tools to. Correcting."
       : answeredFromMemory
@@ -3658,6 +3826,8 @@ async function runTurnInner(
                         ? promisedOnly
                           ? "That reply said what it would do and proposed nothing. Proposing it."
                           : "That reply proposed nothing for what was asked. Proposing it."
+                      : keeperIdle
+                        ? `That reply put nothing in ${turnApp!.manifest.name}. Filling it in.`
                         : "That reply described actions that never ran — nothing was called. Correcting.";
     // Held text was never shown, so there is nothing to restart: the buffer
     // is dropped and the reason becomes a notice -- still told, because it
@@ -3765,6 +3935,14 @@ async function runTurnInner(
                 "(Wrong owner: that result came from your own account — you are Enio — not the user's. " +
                 'Say "my own calendar" or "my own account", give the result, and add that nothing of the ' +
                 "user's is connected. Call nothing.)"
+            : keeperIdle
+              ? // The call, and the two it can be. That nothing is saved by
+                // it is said again here because "do not change anything
+                // without asking" is the reflex that stops the call.
+                `(You called nothing for that, so nothing is filled in. I told you something to put in ${turnApp!.manifest.name}. ` +
+                "Call add_record now if it is something new, or change_record if it changes a row that is already there. " +
+                "Put in only what I said and leave every other field out. " +
+                "Neither saves anything: I am shown the form and save it myself. Do not ask me to confirm first.)"
             : promisedAction
               ? // The call, and which one. "Check first" is what it said it
                 // would do instead of proposing, so that door is closed in
@@ -4032,6 +4210,12 @@ async function runTurnInner(
             // the retry is still asserting instead. "Did a tool run" would
             // always floor here -- there is no tool that could.
             assertsFreshFact(reply) && !admitsCannotCheck(reply)
+        : keeperIdle
+          ? // Sent back to fill a form in. One that was filled in ended
+            // the turn (harnessFinal); what is left standing here is good
+            // only if it is a question back.
+            !steps.slice(stepsBeforeCorrection).some((st) => ranTool(st) && !st.error && (st.name === "add_record" || st.name === "change_record")) &&
+            !/\?\s*$/.test(reply.trim())
         : promisedAction
           ? // Sent back to propose. A plan that was proposed ended the turn
             // (harnessFinal), so here none was. What is left standing is
@@ -4156,6 +4340,10 @@ async function runTurnInner(
               lookReadNothing
               ? seededMail
               : `I looked in the mailbox and did not answer from it. This is what the search returned:\n\n${seededMail}`
+          : keeperIdle
+            ? // Its own floor, for the reason the operator has one.
+              `I did not fill anything in for that, so nothing in ${turnApp!.manifest.name} changed and nothing is waiting to be saved. ` +
+              `Ask again, or open ${turnApp!.manifest.name} and put it in there.`
           : promisedAction
             ? // Its own floor. The one below it said "I answered that
               // without looking anything up" to someone who had asked for

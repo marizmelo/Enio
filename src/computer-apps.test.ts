@@ -18,9 +18,9 @@ process.env.ENIO_MCP_CONFIG = join(scratch, "mcp.json");
 process.env.ENIO_BUILTIN_SKILLS = join(scratch, "skills");
 mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 
-import type { InstalledEditor, Probe } from "./apps.js";
+import type { InstalledEditor, Probe } from "./computer-apps.js";
 
-const apps = await import("./apps.js");
+const apps = await import("./computer-apps.js");
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 const probe = (found: Record<string, { app?: boolean; cli?: boolean }>): Probe => ({

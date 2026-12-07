@@ -172,8 +172,8 @@ describe("the traits table", () => {
     assert.deepEqual(
       [...toolsWhere((t) => t.reads === "files")].sort(),
       [
-        "edit_file", "find_file", "library_search", "list_dir", "read_drive", "read_email",
-        "read_file", "read_image", "search_code", "search_drive", "search_email",
+        "edit_file", "find_file", "find_records", "library_search", "list_dir", "read_drive", "read_email",
+        "read_file", "read_image", "search_code", "search_drive", "search_email", "show_view",
       ],
     );
     assert.deepEqual([...toolsWhere((t) => t.reads === "live")].sort(), ["current_time", "weather"]);

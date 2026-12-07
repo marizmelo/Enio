@@ -107,6 +107,56 @@ export type Widget =
    */
   | { type: "found_files"; paths: string[] }
   /**
+   * Rows of one of the person's own apps (apps/): a view, or what a search
+   * found. The first rows only; the card opens the app for the rest.
+   */
+  | {
+      type: "records";
+      app: string;
+      appName: string;
+      /** The view these are, when they are one: where the card opens. */
+      view: string | null;
+      title: string;
+      collection: string;
+      columns: Array<{ id: string; label: string }>;
+      rows: Array<{ id: string; title: string; cells: Record<string, string> }>;
+      total: number;
+    }
+  /**
+   * A row filled in for the person to save (tools/records.ts). Stored as a
+   * proposal in the app's own file, so the card acts on that by id: Save
+   * writes the row from what the form holds, once.
+   */
+  | {
+      type: "form";
+      id: string;
+      /** The app whose turn filled this in: where the form is saved through. */
+      app: string;
+      /** The app the row lives in, which is what the card says and opens. */
+      appName: string;
+      home?: string;
+      collection: string;
+      singular: string;
+      /** The row being changed; null for a new one. */
+      recordId: string | null;
+      title: string | null;
+      status: "pending" | "saved" | "discarded";
+      fields: Array<{
+        id: string;
+        label: string;
+        type: string;
+        required: boolean;
+        options?: Array<{ value: string; label: string }>;
+        collection?: string;
+        many?: boolean;
+      }>;
+      values: Record<string, unknown>;
+      /** A referenced row's id → what it is called. */
+      titles: Record<string, string>;
+      /** The fields this proposal sets: what the card marks. */
+      changed: string[];
+    }
+  /**
    * A draft plan for a request that takes more than one agent (flow.ts).
    * Unlike `plan` above it is not stored server-side: the client holds the
    * graph, sends it back to run, and the outcome returns to the thread as

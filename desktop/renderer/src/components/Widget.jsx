@@ -6,6 +6,8 @@ import { FoundFilesWidget } from "@/components/widgets/FoundFilesWidget";
 import { FlowWidget } from "@/components/widgets/FlowWidget";
 import { MailWidget } from "@/components/widgets/MailWidget";
 import { ChoiceWidget } from "@/components/widgets/ChoiceWidget";
+import { RecordsWidget } from "@/components/widgets/RecordsWidget";
+import { FormWidget } from "@/components/widgets/FormWidget";
 
 /**
  * Dispatches a widget payload to its renderer.
@@ -25,6 +27,8 @@ const RENDERERS = {
   flow: FlowWidget,
   mail: MailWidget,
   choice: ChoiceWidget,
+  records: RecordsWidget,
+  form: FormWidget,
 };
 
 export function Widget({ widget, onOpenFile, sessionId = null }) {

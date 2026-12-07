@@ -95,7 +95,11 @@ describe("the docs describe the code that exists", () => {
     const registry = await buildRegistry();
     const { builtinRecipes } = await import("./tools/desktop.js");
     const { BUILTIN_TOOL_NAMES } = await import("./tool-traits.js");
+    const { DESIGN_TYPES } = await import("./apps/design.js");
     const known = new Set<string>([
+      // The kinds of field an app can have are listed in the reference, and
+      // one of them (web_address) has the shape of a tool's name.
+      ...DESIGN_TYPES,
       ...registry.all.map((t) => t.name),
       // Recipe names share the shape of tool names and are checked separately.
       ...builtinRecipes().map((r) => r.name),

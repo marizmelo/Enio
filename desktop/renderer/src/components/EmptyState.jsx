@@ -22,8 +22,10 @@ import {
   Sparkles,
   Workflow,
   CalendarDays,
+  LayoutGrid,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AppIcon } from "@/components/AppIcon";
 // The same file the app icon and the menu bar icon are built from, so the
 // three cannot disagree about what the mark looks like.
 import logo from "../../../assets/enio-logo.svg";
@@ -74,7 +76,7 @@ const ICONS = {
  * because a person can act on "set ENIO_DESKTOP=1" where the model can only
  * fail.
  */
-export function EmptyState({ abilities = [], onPrefill, onOpenPipelines, onRecordMeeting, onOpenNotes, onEnableDesktop, disabled }) {
+export function EmptyState({ abilities = [], apps = [], onPrefill, onOpenPipelines, onRecordMeeting, onOpenNotes, onOpenApp, onOpenApps, onEnableDesktop, disabled }) {
   const [enabling, setEnabling] = useState(false);
   const [lockedId, setLockedId] = useState(null);
   const locked = lockedId ? abilities.find((a) => a.id === lockedId) : null;
@@ -184,6 +186,35 @@ export function EmptyState({ abilities = [], onPrefill, onOpenPipelines, onRecor
             >
               <NotebookPen className="size-5" />
               <span className="leading-tight">Notes</span>
+            </button>
+          )}
+          {/* The person's own apps, each a way in. A tile ENTERS the app
+              rather than prefilling a mention: an app is a place with rows
+              to look at, and inside it every message is the app's anyway. */}
+          {onOpenApp &&
+            apps.map((app) => (
+              <button
+                key={`app-${app.id}`}
+                disabled={disabled}
+                title={app.description || app.name}
+                onClick={() => onOpenApp(app.id)}
+                data-testid={`app-tile-${app.id}`}
+                className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed px-2 py-3 text-xs transition-colors hover:bg-muted"
+              >
+                <AppIcon name={app.icon} className="size-5" />
+                <span className="leading-tight">{app.name}</span>
+              </button>
+            ))}
+          {onOpenApps && (
+            <button
+              disabled={disabled}
+              title="Your apps, and the ones you can add"
+              onClick={onOpenApps}
+              data-testid="apps-tile"
+              className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed px-2 py-3 text-xs transition-colors hover:bg-muted"
+            >
+              <LayoutGrid className="size-5" />
+              <span className="leading-tight">{apps.length > 0 ? "All apps" : "Apps"}</span>
             </button>
           )}
 

@@ -87,6 +87,34 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* A panel arriving over another (the open row over an app's list, when the
+   app's box is too narrow for both). Short, and from the side it will be
+   dismissed to, so the arrow that takes it away reads as the way back. */
+@theme {
+  --animate-slide-in: slide-in 180ms ease-out;
+  --animate-fade-in: fade-in 180ms ease-out;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes slide-in {
+    from {
+      transform: translateX(1.5rem);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -94,7 +122,10 @@
   body {
     @apply bg-background text-foreground;
     /* The Electron window is the whole viewport; nothing outside #root scrolls. */
-    @apply h-screen overflow-hidden antialiased;
+    /* dvh, not vh: on a phone vh is the height with the browser's bars
+       hidden, so the composer sat under them. They are the same number in
+       the desktop window. */
+    @apply h-dvh overflow-hidden antialiased;
   }
 }
 

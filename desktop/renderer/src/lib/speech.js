@@ -353,7 +353,9 @@ export function spokenText(raw) {
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\*([^*\n]+)\*/g, "$1")
     .replace(/__([^_]+)__/g, "$1")
-    .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1")
+    // A link to the web or to a part of the app (enio://panel/…, which a
+    // reply about setting something up ends on) is said as its words.
+    .replace(/\[([^\]]+)\]\((?:https?|enio):\/\/[^)]+\)/g, "$1")
     .replace(/^[-*+]\s+/gm, "")
     .replace(/^>\s?/gm, "")
     .replace(/\|/g, " ")

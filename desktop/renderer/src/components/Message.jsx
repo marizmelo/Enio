@@ -10,7 +10,8 @@ import { saveExemplar } from "@/lib/conversations";
 import { FileText, Info, Plug } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { escapeHtml, renderMarkdownish } from "@/lib/markdown";
-import { openInEditor } from "@/lib/apps";
+import { panelDestination } from "@/lib/panels";
+import { openInEditor } from "@/lib/computer-apps";
 import { RememberPopover } from "@/components/RememberPopover";
 
 /**
@@ -388,13 +389,16 @@ function noticeWithLinks(text, onOpenPanel) {
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) parts.push(text.slice(last, m.index));
     const [, label, kind, rest] = m;
+    // Not a place the list holds (lib/panels.js): its words, nothing to press.
+    const to = /^panel$/i.test(kind) ? panelDestination(`enio://panel/${rest}`) : null;
+    if (/^panel$/i.test(kind) && !to) {
+      parts.push(label);
+      last = re.lastIndex;
+      continue;
+    }
     const open = () => {
-      if (kind === "editor") {
-        openInEditor(decodeURIComponent(rest)).catch(() => {});
-        return;
-      }
-      const [panel, view] = rest.split("/");
-      onOpenPanel?.(panel.toLowerCase(), view ? view.toLowerCase() : null);
+      if (to) onOpenPanel?.(to.panel, to.view);
+      else openInEditor(decodeURIComponent(rest)).catch(() => {});
     };
     parts.push(
       <button key={m.index} type="button" className="underline underline-offset-2 hover:text-foreground" onClick={open}>
@@ -423,9 +427,10 @@ function onBodyClick(event, onOpenArtifact, onOpenPanel) {
     const href = link.getAttribute("href") ?? "";
     // enio://panel/<name>[/add]: the part of the app the reply offered to
     // open, reopenable from the message after the dialog was closed.
-    const panel = /^enio:\/\/panel\/([a-z]+)(?:\/([a-z]+))?$/i.exec(href);
-    if (panel) {
-      onOpenPanel?.(panel[1].toLowerCase(), panel[2]?.toLowerCase() ?? null);
+    // Checked against the list again here, not only where it was drawn.
+    if (/^enio:\/\/panel\//i.test(href)) {
+      const to = panelDestination(href);
+      if (to) onOpenPanel?.(to.panel, to.view);
       return;
     }
     // enio://editor/<path>: a file the reply offers to open in the editor.

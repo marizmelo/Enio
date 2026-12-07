@@ -35,6 +35,7 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | [Memory](memory.md) | Facts, preferences, examples, and the knowledge graph |
 | [Document library](library.md) | Drop-folders whose files become searchable in chat |
 | [Notes](notes.md) | A managed notebook: selection verbs, comment threads with the AI |
+| [Apps](apps.md) | Small databases with views that Enio keeps: Contacts and Follow-ups, and ones you make and change in the window, filled in from chat and saved by you |
 | [Agents and routing](agents.md) | Why there are seven agents and how one gets picked |
 | [Browsing](browsing.md) | Reading the web as a session |
 | [Skills](skills.md) | Teaching it know-how, in markdown, with no code |
@@ -46,6 +47,7 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | [Configuration](configuration.md) | Every environment variable |
 | [Remote access](remote-access.md) | Reaching it from a phone or another network |
 | [Troubleshooting](troubleshooting.md) | When something does not work |
+| [Reference for developers](reference.md) | Every agent, tool, automation step, notification and HTTP path, written from the code |
 
 ---
 

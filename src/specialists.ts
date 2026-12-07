@@ -3,6 +3,7 @@ import { activeProject } from "./project.js";
 import { ROUTING_EXAMPLES, fastRoute, resolveExamples } from "./routing-fast.js";
 import { config } from "./config.js";
 import { listCustomAgents } from "./custom-agents.js";
+import { appExamples, keeperSpecialist } from "./apps/keeper.js";
 import type { Registry } from "./tools/index.js";
 import type { Message, ToolDef } from "./types.js";
 
@@ -336,8 +337,12 @@ const CUSTOM_PROMPT_SUFFIX =
   `dates or numbers.`;
 
 export function allSpecialists(): Specialist[] {
+  // The agent for the person's own apps (apps/keeper.ts): one entry however
+  // many apps there are, and none at all until one is added.
+  const keeper = keeperSpecialist();
   return [
     ...SPECIALISTS,
+    ...(keeper ? [keeper] : []),
     ...listCustomAgents().map((a) => ({
       name: a.name,
       description: a.description,
@@ -439,9 +444,15 @@ async function routeInner(
   // below. A custom agent supplies its own at creation, because without one
   // it effectively does not exist to the router; agents saved without an
   // example simply are not exampled, which the panel warns about.
-  const customExamples = listCustomAgents()
-    .filter((a) => a.example)
-    .map((a) => `"${a.example}" -> {"specialist": "${a.name}"}`)
+  const customExamples = [
+    ...listCustomAgents()
+      .filter((a) => a.example)
+      .map((a) => ({ text: a.example!, specialist: a.name })),
+    // Each installed app brings one, all for the same agent.
+    ...appExamples(),
+  ]
+    .filter((e) => list.some((s) => s.name === e.specialist))
+    .map((e) => `"${e.text}" -> {"specialist": "${e.specialist}"}`)
     .join("\n");
 
   // A prior, not an override: an open project of type "code" makes the

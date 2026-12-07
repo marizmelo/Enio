@@ -210,6 +210,13 @@ gmail" or "open accounts" opens Connections directly, and "open settings"
 opens Settings — a harness act, not a tool the agent holds, so it is one
 sentence and the panel.
 
+Asking *how* is answered rather than opened: "how do I connect Google
+Calendar?" or "explain how I add my Gmail" gets the steps, and under them a
+button that opens Connections where an account is added (Settings, when the
+question is about Enio's own account). The button opens the panel and does
+nothing else — connecting is still yours to do there. In the terminal, where
+there is no panel to open, the same reply ends by naming the place.
+
 Two kinds of account can be connected, and they must never be confused:
 
 - **Enio's own account** is the agent's identity: the address it sends

@@ -7,7 +7,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { getApps, openInEditor, setEditor } from "@/lib/apps";
+import { getApps, openInEditor, setEditor } from "@/lib/computer-apps";
 import {
   Dialog,
   DialogContent,

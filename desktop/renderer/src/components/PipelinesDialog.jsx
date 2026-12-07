@@ -291,9 +291,13 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   const [editTime, setEditTime] = useState("09:00");
   const [editDays, setEditDays] = useState([1]);
   const [editDom, setEditDom] = useState(1);
-  // Two-click delete when a schedule exists — window.confirm is native, but
-  // an in-place arm-then-fire keeps the warning on the row it is about.
+  // The automation the delete dialog is asking about: { id, name, sched }.
+  // Every delete asks. It used to be one click for an automation with no
+  // schedule, and for a scheduled one a second click on a bin whose only
+  // warning was its tooltip; the owner asked for a confirmation, the same
+  // one deleting an app has. Deleting takes the runs and the schedule too.
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const counter = useRef(0);
 
   const byId = useMemo(() => new Map(abilities.map((a) => [a.id, a])), [abilities]);
@@ -918,7 +922,48 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
 
   const selected = selectedNode ? nodes.find((n) => n.id === selectedNode) : null;
 
+  const deleteConfirmed = async () => {
+    const target = confirmDelete;
+    if (!target || deleting) return;
+    setDeleting(true);
+    await deletePipeline(target.id).catch(() => {});
+    setDeleting(false);
+    setConfirmDelete(null);
+    refresh();
+  };
+
   return (
+    <>
+    <Dialog open={Boolean(confirmDelete)} onOpenChange={(next) => !next && !deleting && setConfirmDelete(null)}>
+      <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md" data-testid="delete-automation-confirm">
+        <DialogHeader>
+          <DialogTitle>Delete {confirmDelete?.name}?</DialogTitle>
+          <DialogDescription data-testid="delete-automation-what">
+            {confirmDelete
+              ? `${confirmDelete.name} is deleted for good${
+                  confirmDelete.sched && confirmDelete.ran
+                    ? `, along with its schedule (${describeSchedule(confirmDelete.sched)}) and its runs`
+                    : confirmDelete.sched
+                      ? `, along with its schedule (${describeSchedule(confirmDelete.sched)})`
+                      : confirmDelete.ran
+                        ? ", along with its runs"
+                        : ""
+                }. This cannot be undone.`
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+        {/* Keep first, so the keyboard lands on it: a Return still on its
+            way from the press that asked must not delete. */}
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(null)} data-testid="delete-automation-keep">
+            Keep
+          </Button>
+          <Button size="sm" variant="destructive" disabled={deleting} onClick={deleteConfirmed} data-testid="delete-automation-yes">
+            {deleting ? "Deleting…" : "Delete"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
     <Dialog open={open} onOpenChange={(next) => (next ? !running && onOpenChange(true) : close())}>
       <DialogContent className="flex h-[80vh] w-[80vw] max-w-none flex-col gap-3 sm:max-w-none">
         <DialogHeader className="shrink-0">
@@ -1060,29 +1105,11 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                           {sched ? describeSchedule(sched.schedule) : "Schedule"}
                         </button>
                         <button
-                          className={`shrink-0 ${
-                            confirmDelete === p.id
-                              ? "text-destructive"
-                              : "text-muted-foreground hover:text-destructive"
-                          }`}
-                          title={
-                            sched && confirmDelete !== p.id
-                              ? `This automation runs on a schedule (${describeSchedule(sched.schedule)}) — click again to delete both`
-                              : confirmDelete === p.id
-                                ? "Click again to delete the automation and its schedule"
-                                : "Delete automation"
-                          }
-                          onClick={async () => {
-                            // Deleting a scheduled automation silently kills a
-                            // standing job, so it takes a second, armed click.
-                            if (sched && confirmDelete !== p.id) {
-                              setConfirmDelete(p.id);
-                              return;
-                            }
-                            setConfirmDelete(null);
-                            await deletePipeline(p.id).catch(() => {});
-                            refresh();
-                          }}
+                          className="shrink-0 text-muted-foreground hover:text-destructive"
+                          title={`Delete ${p.name}`}
+                          aria-label={`Delete ${p.name}`}
+                          data-testid={`delete-automation-${p.id}`}
+                          onClick={() => setConfirmDelete({ id: p.id, name: p.name, sched: sched?.schedule ?? null, ran: Boolean(p.lastRunAt) })}
                         >
                           <Trash2 className="size-3.5" />
                         </button>
@@ -1701,5 +1728,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         )}
       </DialogContent>
     </Dialog>
+    </>
   );
 }

@@ -64,6 +64,72 @@ describe("repairJson", () => {
     assert.equal(repairJson("not json at all"), "{}");
     assert.equal(repairJson(""), "{}");
   });
+
+  // One trailing comma sends the whole reply through the mending. What a
+  // string says is the person's app or the file a tool writes, so it has to
+  // come out as it went in: a choice was stored with an option called "null".
+  test("a mend leaves what the strings say alone", () => {
+    assert.deepEqual(JSON.parse(repairJson('{"options": ["None", "True", "False", "Tags [a, b,]", "None of the above"], "label": "True or False",}')), {
+      options: ["None", "True", "False", "Tags [a, b,]", "None of the above"],
+      label: "True or False",
+    });
+    // Between the strings it is still mended, in the same reply.
+    assert.deepEqual(JSON.parse(repairJson('{"a": "None", "b": None, "c": ["True", True, ], "d": False,}')), {
+      a: "None",
+      b: null,
+      c: ["True", true],
+      d: false,
+    });
+    // A tool call's arguments: the Python in the file is not JSON's to mend.
+    assert.deepEqual(JSON.parse(repairJson('{"path": "a.py", "content": "if x is None:\\n    return [True,]",}')), {
+      path: "a.py",
+      content: "if x is None:\n    return [True,]",
+    });
+  });
+
+  test("a quote or a backslash inside a string does not end it for the mending", () => {
+    assert.deepEqual(JSON.parse(repairJson('{"a": "she said \\"None\\", then ,]", "b": True,}')), {
+      a: 'she said "None", then ,]',
+      b: true,
+    });
+    // The string ends on a backslash of its own; None after it is bare.
+    assert.deepEqual(JSON.parse(repairJson('{"dir": "C:\\\\", "b": None, "c": "False,}",}')), {
+      dir: "C:\\",
+      b: null,
+      c: "False,}",
+    });
+    // A string that never closes cannot be mended into anything, and is not searched for ever.
+    assert.equal(repairJson('{"a": None, "b": "cut off, None,]'), "{}");
+    assert.equal(repairJson('{"a": "ends on a backslash\\'), "{}");
+  });
+
+  test("single-quoted strings keep what they say too", () => {
+    assert.deepEqual(JSON.parse(repairJson("{'options': ['None', 'Mild', 'a, b,]'], 'done': False, 'next': None,}")), {
+      options: ["None", "Mild", "a, b,]"],
+      done: false,
+      next: null,
+    });
+  });
+
+  test("an object after a sentence with a stray quote in it is still mended", () => {
+    // Read from the start of the reply the quote turns the object's strings
+    // inside out; the object is cut out first and mended from its own brace.
+    assert.deepEqual(JSON.parse(repairJson('It is 5" wide: {"size": "None", "fits": None,}')), { size: "None", fits: null });
+    assert.deepEqual(JSON.parse(repairJson('Here you go:\n{"a": 1, "b": True,}\nAnything else?')), { a: 1, b: true });
+  });
+
+  test("a fence is taken off whatever is inside it, and a long run of white space costs nothing", () => {
+    assert.deepEqual(JSON.parse(repairJson('```json\n{"a": "None", "b": None,}\n\n   ```')), { a: "None", b: null });
+    assert.deepEqual(JSON.parse(repairJson('```\n{"a": 1,}```')), { a: 1 });
+    assert.deepEqual(JSON.parse(repairJson('{"a": 1,}\n```')), { a: 1 });
+    // The closing fence was looked for from every character of a run of
+    // white space: 41 seconds for these 200,000 line breaks, with nothing
+    // else answering meanwhile.
+    const started = performance.now();
+    assert.deepEqual(JSON.parse(repairJson(`{"a": 1,${"\n".repeat(200_000)}"b": None,}`)), { a: 1, b: null });
+    const took = performance.now() - started;
+    assert.ok(took < 2000, `200,000 line breaks took ${Math.round(took)} ms`);
+  });
 });
 
 /* ------------------------------------------------------------------ */

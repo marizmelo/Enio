@@ -51,7 +51,7 @@ export function parseSseEvent(block) {
       const moodMatch = /^mood\s+(neutral|happy|sorry|unsure)$/.exec(comment);
       if (moodMatch) mood = moodMatch[1];
       // A part of the app to open, asked for in chat and decided by the harness.
-      const panelMatch = /^panel\s+([a-z]+)(?:\s+([a-z]+))?$/.exec(comment);
+      const panelMatch = /^panel\s+([a-z]+)(?:\s+([a-z][a-z0-9_]*))?$/.exec(comment);
       if (panelMatch) panel = { panel: panelMatch[1], view: panelMatch[2] ?? null };
       const thinkMatch = /^think\s+(\d+)$/.exec(comment);
       if (thinkMatch) think = Number(thinkMatch[1]);
@@ -131,7 +131,7 @@ async function authHeaders() {
  * they arrive, so the caller decides how to render rather than being handed a
  * finished string.
  */
-export async function* streamTurn(messages, signal, conversationId = null, canvasPath = null) {
+export async function* streamTurn(messages, signal, conversationId = null, canvasPath = null, inApp = null) {
   const res = await fetch(`${AGENT_BASE}/v1/chat/completions`, {
     method: "POST",
     headers: await authHeaders(),
@@ -144,6 +144,9 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       ...(conversationId ? { conversation_id: conversationId } : {}),
       // What "@canvas" resolves to server-side: the pinned file's path.
       ...(canvasPath ? { canvas_path: canvasPath } : {}),
+      // The app the person is inside, and the row open in it: the turn is
+      // that app's, and "change her role" means the row on screen.
+      ...(inApp?.id ? { app: inApp.id, ...(inApp.row ? { app_row: inApp.row } : {}) } : {}),
     }),
     signal,
   });

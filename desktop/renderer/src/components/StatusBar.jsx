@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Bot, Brain, Briefcase, CircleHelp, Disc, FolderOpen, History, MessageSquarePlus, NotebookPen, Plug, ScanFace, Settings, TerminalSquare, Workflow, X } from "lucide-react";
+import { BookOpen, Bot, Brain, Briefcase, CircleHelp, Disc, FolderOpen, History, LayoutGrid, MessageSquarePlus, NotebookPen, Plug, ScanFace, Settings, TerminalSquare, Workflow, X } from "lucide-react";
 import { ModelPicker } from "@/components/ModelPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TipButton } from "@/components/TipButton";
@@ -29,6 +29,10 @@ const DOT = {
 export function StatusBar({
   phase,
   message,
+  // False until Enio has come up once: the strip is still drawn, because it
+  // is what the window is dragged by and where the dot is, with nothing in
+  // it to press.
+  loaded = true,
   context,
   project,
   onNewChat,
@@ -39,6 +43,7 @@ export function StatusBar({
   onPipelines,
   onMemory,
   onNotes,
+  onApps,
   meeting,
   onToggleMeeting,
   onCloseProject,
@@ -58,13 +63,27 @@ export function StatusBar({
     // Dragging is restored here too, since with the title bar hidden this
     // strip is the only thing left to move the window by.
     <header
-      className="flex shrink-0 items-center gap-3 border-b py-2.5 pr-4 pl-[86px] text-xs text-muted-foreground [-webkit-app-region:drag]"
+      // The desktop window is never under 700 wide, so max-sm is only ever a
+      // phone's browser: no traffic lights to keep clear of there.
+      className="flex shrink-0 items-center gap-3 border-b py-2.5 pr-4 pl-[86px] text-xs text-muted-foreground [-webkit-app-region:drag] max-sm:pl-3 max-sm:pr-3"
     >
       <span className="shrink-0 text-sm font-semibold text-foreground">Enio</span>
 
       {/* no-drag, or the click starts a window drag instead: the whole bar is
           a drag region because the title bar is hidden. */}
-      <div className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
+      {/* The row scrolls sideways when the window is too narrow for it. It
+          used to hold its width and push the last buttons, and the status
+          on the right, off the edge where nothing could reach them. */}
+      {/* -m-1 p-1: a box that scrolls one way clips both, and the ring
+          around a button reached by keyboard was cut off top and bottom.
+          The padding holds the ring; the margin gives the space back. */}
+      <div
+        className={cn(
+          "-m-1 flex min-w-0 items-center gap-0.5 overflow-x-auto p-1 [scrollbar-width:none] [-webkit-app-region:no-drag] [&>*]:shrink-0",
+          !loaded && "hidden",
+        )}
+        data-testid="toolbar"
+      >
         <TipButton tip="New chat" className="size-7" onClick={onNewChat}>
           <MessageSquarePlus className="size-3.5" />
         </TipButton>
@@ -149,6 +168,12 @@ export function StatusBar({
         <TipButton tip="Notes" className="size-7" onClick={onNotes}>
           <NotebookPen className="size-4" />
         </TipButton>
+        {/* The person's own apps: the ones added, and the ones to add. */}
+        {onApps && (
+          <TipButton tip="Apps" className="size-7" onClick={onApps}>
+            <LayoutGrid className="size-4" />
+          </TipButton>
+        )}
         {/* Start and stop are user acts here, never tool calls -- the one
             design decision that makes a fabricated "I stopped and here is
             the summary" impossible. Hidden entirely when transcription is
@@ -215,9 +240,21 @@ export function StatusBar({
 
       {/* Status sits right, and shrinks first: the title is one word and always
           fits, while the message can be a full sentence about a failure. */}
-      <div className="ml-auto flex min-w-0 items-center gap-2">
-        <ModelPicker backendReady={phase === "ready"} />
-        <ContextMeter context={context} />
+      {/* This side gives first, and what gives inside it is the model's
+          name, which truncates. It used to shrink while the name did not,
+          so at the window's minimum width the name pushed the meter and
+          the dot off the edge. Only when the name is down to a few letters
+          does the row of buttons start to scroll. */}
+      <div className="ml-auto flex min-w-20 shrink-[100] items-center gap-2">
+        {/* On a phone the row of buttons needs the width more than the
+            model's name does; the dot still says whether Enio is up. */}
+        <div className={cn("contents max-sm:hidden", !loaded && "hidden")}>
+          <ModelPicker backendReady={phase === "ready"} />
+          {/* Under 768 the meter was already off the window's edge. */}
+          <div className="contents max-md:hidden">
+            <ContextMeter context={context} />
+          </div>
+        </div>
         {/* Rendered only when there is something to say: an empty span still
             costs two flex gaps, which reads as a hole between the model name
             and the tool count now that the ready state sends no prose. */}

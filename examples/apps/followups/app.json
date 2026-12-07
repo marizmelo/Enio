@@ -1,0 +1,82 @@
+{
+  "id": "followups",
+  "name": "Follow-ups",
+  "description": "Who you spoke to, what was said, and what comes next.",
+  "icon": "messages-square",
+  "uses": [
+    { "module": "contacts", "access": "readwrite", "reason": "Each conversation is logged against a person in your Contacts." }
+  ],
+  "collections": [
+    {
+      "id": "interactions",
+      "label": "Conversations",
+      "singular": "conversation",
+      "plural": "conversations",
+      "titleField": "summary",
+      "fields": [
+        { "id": "person", "label": "Person", "type": "reference", "collection": "contacts.people", "required": true },
+        { "id": "date", "label": "Date", "type": "date", "defaultValue": "now", "required": true },
+        {
+          "id": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            { "value": "call", "label": "Call" },
+            { "value": "meeting", "label": "Meeting" },
+            { "value": "email", "label": "Email" },
+            { "value": "message", "label": "Message" }
+          ]
+        },
+        { "id": "summary", "label": "Summary", "type": "longText", "required": true },
+        { "id": "next_step", "label": "Next step", "type": "text" },
+        { "id": "follow_up_on", "label": "Follow up on", "type": "date" },
+        { "id": "done", "label": "Followed up", "type": "boolean" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "recent",
+      "label": "Recent conversations",
+      "description": "What was said lately, newest first.",
+      "collection": "interactions",
+      "columns": ["date", "person", "kind", "summary", "next_step"],
+      "orderBy": { "field": "date", "direction": "desc" },
+      "limit": 50
+    },
+    {
+      "id": "due",
+      "label": "Follow-ups due",
+      "description": "Follow-ups whose day has come or passed and are not done.",
+      "collection": "interactions",
+      "columns": ["follow_up_on", "person", "next_step", "summary"],
+      "keep": "!record.done && record.follow_up_on && days(record.follow_up_on, today) >= 0",
+      "orderBy": { "field": "follow_up_on", "direction": "asc" }
+    },
+    {
+      "id": "quiet",
+      "label": "Not spoken to in a month",
+      "description": "People with no conversation in the last 30 days, or none at all.",
+      "collection": "contacts.people",
+      "columns": ["name", "company", "last_spoke"],
+      "computed": [
+        { "id": "last_spoke", "label": "Last spoke", "expr": "latest(filter(records.interactions, 'person', record.id), 'date')" }
+      ],
+      "keep": "!computed.last_spoke || days(computed.last_spoke, today) > 30",
+      "orderBy": { "field": "last_spoke", "direction": "asc" }
+    },
+    {
+      "id": "people",
+      "label": "People",
+      "description": "Everyone, with the day you last spoke.",
+      "collection": "contacts.people",
+      "columns": ["name", "company", "email", "last_spoke"],
+      "computed": [
+        { "id": "last_spoke", "label": "Last spoke", "expr": "latest(filter(records.interactions, 'person', record.id), 'date')" }
+      ],
+      "orderBy": { "field": "name", "direction": "asc" }
+    }
+  ],
+  "words": ["follow-up", "follow-ups", "followed up", "crm", "talked", "spoke", "spoken", "met with", "called", "conversation", "conversations"],
+  "example": "I talked to Ana today about the quote"
+}

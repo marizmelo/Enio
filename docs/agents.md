@@ -26,6 +26,10 @@ with desktop control on, it goes to the `operator`, which proposes the same
 change in the Calendar or Reminders app for you to approve. Reading the
 calendar is always the planner's.
 
+An eighth agent, the keeper, joins the list when you add an
+[app](apps.md), and leaves when the last one is removed: see
+[Apps](#apps) below.
+
 The app shows this live: click **Agents** in the status bar and each
 agent appears with its tools as they stand right now — a crossed-out tool is
 withheld until its setup exists — plus the skills it can act on and the
@@ -106,6 +110,28 @@ genuine follow-ups like "try again" stay where they were.
 
 Turn routing off entirely with `ENIO_ROUTING=0`, and one agent gets every tool
 up to the sixteen-tool cap.
+
+## Apps
+
+Add an [app](apps.md) and one more agent appears: the keeper, which holds
+`show_view`, `find_records`, `add_record`, `change_record` and
+`read_skill`. It is one agent however many apps you add. Which app a
+message is for is looked up, never left to the model: the app you are
+inside, one you name, one whose own words are in the message, or you are
+asked. For that turn the four tools are described in that app's own
+collections and fields, so the agent is the app.
+
+An app therefore adds no tool and no entry for the router to tell apart,
+which is what would otherwise happen at the tenth app: ten near-identical
+descriptions, and a small model choosing among them at random.
+
+Neither writing tool writes. `add_record` and `change_record` end the turn
+on a form filled in for you to save, the same division as a message and
+the outbox. On a turn that tells the app something ("I talked to Tom
+today…") the two reading tools are withheld, because offered them the model
+searched for what it had just been told. With routing off
+(`ENIO_ROUTING=0`) the keeper and its tools are not there at all; apps are
+still used from their own window.
 
 ## Your own agents
 
