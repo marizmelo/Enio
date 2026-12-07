@@ -9,6 +9,8 @@
  * and it runs before any tag exists.
  */
 
+import { panelDestination } from "./panels.js";
+
 export function escapeHtml(str) {
   return str
     .replace(/&/g, "&amp;")
@@ -117,15 +119,29 @@ export function renderMarkdownish(raw) {
     parkHtml(`<code class="rounded bg-muted px-1 py-0.5 text-[13px]">${code}</code>`),
   );
 
+  // A link to a part of the app is pressable only when it leads to a place
+  // the list holds (lib/panels.js). Shaped like one and leading anywhere
+  // else, it is its own words: this renders text a model or a page wrote.
+  const PANEL_HREF = String.raw`enio:\/\/panel\/[a-z0-9_/]+`;
+
+  // One on a line of its own is the reply's way into the panel it has just
+  // described, and is drawn as a button. The harness writes these
+  // (setup-help.ts in the agent); inside a sentence the same link stays a
+  // link, below.
+  out = out.replace(new RegExp(String.raw`^[ \t]*\[([^\]\n]+)\]\((${PANEL_HREF})\)[ \t]*$`, "gim"), (_m, text, href) => {
+    if (!panelDestination(href)) return text;
+    return parkHtml(
+      `<a href="${href}" role="button" data-link data-panel data-way-in class="mt-1 inline-flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-[13px] font-medium text-foreground shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50">${text}` +
+        `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a>`,
+    );
+  });
+
   const park = (href, text) => {
-    // http(s) becomes a link to the real browser. enio://panel/<name>[/add]
-    // becomes a link that opens that part of the app — a closed list the
-    // renderer checks again on click, and the worst a page could do by
-    // writing one is open a settings panel when the person clicks it.
-    // Everything here has already been escaped, so a quote cannot close the
-    // attribute -- but "javascript:" would still be a working link, and this
-    // renders text a web page wrote.
-    if (/^enio:\/\/panel\/[a-z]+(?:\/[a-z]+)?$/i.test(href)) {
+    // http(s) becomes a link to the real browser. Everything here has
+    // already been escaped, so a quote cannot close the attribute -- but
+    // "javascript:" would still be a working link, and this renders text a
+    // web page wrote.
+    if (panelDestination(href)) {
       return parkHtml(
         `<a href="${href}" data-link data-panel class="underline decoration-dotted underline-offset-2 hover:decoration-solid">${text}</a>`,
       );
@@ -136,7 +152,9 @@ export function renderMarkdownish(raw) {
     );
   };
 
-  out = out.replace(/\[([^\]\n]+)\]\(((?:https?:\/\/[^\s)]+)|(?:enio:\/\/panel\/[a-z/]+))\)/gi, (m, text, href) => {
+  out = out.replace(new RegExp(String.raw`\[([^\]\n]+)\]\(((?:https?:\/\/[^\s)]+)|(?:${PANEL_HREF}))\)`, "gi"), (m, text, href) => {
+    // A panel link to nowhere the list holds: its words, and no markup.
+    if (/^enio:/i.test(href) && !panelDestination(href)) return text;
     return park(href, text) ?? m;
   });
 

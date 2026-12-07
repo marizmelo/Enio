@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { AccountsPanel } from "@/components/AccountsPanel";
 import { MachinePanel } from "@/components/MachinePanel";
-import { getApps, invalidateApps, setEditor } from "@/lib/apps";
+import { getApps, invalidateApps, setEditor } from "@/lib/computer-apps";
 
 /**
  * Enio's own setup, as distinct from what the user connects for themselves.

@@ -26,7 +26,7 @@ import { renderMarkdownish } from "@/lib/markdown";
 import { NoteComments } from "@/components/NoteComments";
 import { createThread, transformSelection } from "@/lib/notes";
 import { readSkillSource, saveSkillSource } from "@/lib/skills";
-import { getApps, openInEditor, setEditor } from "@/lib/apps";
+import { getApps, openInEditor, setEditor } from "@/lib/computer-apps";
 
 /**
  * The canvas: a generated file, pinned beside the conversation.
@@ -53,7 +53,7 @@ const VIDEO = /\.(mp4|mov|webm)$/i;
 const AUDIO = /\.(mp3|m4a|wav)$/i;
 const MARKDOWN = /\.(md|markdown)$/i;
 
-export function CanvasPanel({ path, rev, full, onToggleFull, onClose, onDiscarded, className, hotkeys = true }) {
+export function CanvasPanel({ path, rev, full, onToggleFull, onClose, onDiscarded, className, hotkeys = true, saveHandle = null }) {
   const [kind, setKind] = useState("loading"); // loading|text|media|blocked
   // The user's code editor, for the primary verb on text: the canvas
   // previews and takes small edits, the editor is where code is worked on.
@@ -350,6 +350,13 @@ export function CanvasPanel({ path, rev, full, onToggleFull, onClose, onDiscarde
     return () => window.removeEventListener("keydown", onKey);
   }, [hotkeys]);
 
+  useEffect(
+    () => () => {
+      if (saveHandle) saveHandle.current = null;
+    },
+    [saveHandle],
+  );
+
   const save = async () => {
     if (isSkill) {
       try {
@@ -380,6 +387,9 @@ export function CanvasPanel({ path, rev, full, onToggleFull, onClose, onDiscarde
   // Refreshed every render: the shortcut saves only what the Save button
   // would — an editable, dirty buffer — and is inert otherwise.
   saveRef.current = kind === "text" && !readOnly && dirty ? save : null;
+  // The same save, for whoever is about to put this panel away (the window,
+  // on entering an app). Null whenever there is nothing unsaved.
+  if (saveHandle) saveHandle.current = saveRef.current;
 
   /** The disk is always the copy's source: a dirty buffer is saved first, so
    *  what lands elsewhere is what the canvas shows. */

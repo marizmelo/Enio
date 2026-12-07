@@ -1,6 +1,7 @@
 import { embed } from "./memory/embed.js";
 import { nearestLabel, embedMissing } from "./nearest.js";
 import { listCustomAgents } from "./custom-agents.js";
+import { appExamples } from "./apps/keeper.js";
 import { config } from "./config.js";
 import { anyAccountWith } from "./accounts.js";
 import { desktopEnabled } from "./tools/desktop.js";
@@ -278,6 +279,7 @@ export function routingExemplars(specialists: Array<{ name: string; description:
     if (!names.has(a.name)) continue;
     if (a.example) out.push({ text: a.example, specialist: a.name });
   }
+  for (const e of appExamples()) if (names.has(e.specialist)) out.push(e);
   return out;
 }
 

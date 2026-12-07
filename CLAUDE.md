@@ -5,9 +5,10 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 524 tests, no model server needed — the model is stubbed
+npm test          # 2050 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
+npm run reference # writes docs/reference.md from the code; run it after adding anything
 ```
 
 Always run the tests. They stub the model, so they're fast and need nothing
@@ -27,6 +28,7 @@ window.
 |---|---|---|
 | `README.md` | Users | The pitch and a quickstart. Keep it short — depth belongs in `docs/`. |
 | `docs/` | Users | How to use any feature. GitHub Pages serves this folder. |
+| `docs/reference.md` | Developers | What exists: every part, in tables. Generated; never edited by hand. |
 | `CLAUDE.md` | You, now | Before changing code — it lists what must not be casually undone |
 | `DECISIONS.md` | You, later | Before proposing an architectural change |
 
@@ -34,6 +36,23 @@ window.
 script and agent it names must exist, every page needs Pages front matter, and
 internal links must resolve. Prose drifts silently otherwise — the README
 accumulated four false claims in a single session before that test existed.
+
+**`docs/reference.md` is written by the code, and adding something to
+Enio means writing it again.** It is the one place that lists what Enio is
+made of: every agent, tool, step of an automation, notification, kind of
+field, pack, panel and group of HTTP paths. `src/reference.ts` builds it
+from the tables those already live in, `npm run reference` writes the
+file, and `src/reference.test.ts` fails when the file is not what the code
+says, naming the command. Never edit the page by hand: change the table,
+or the sentence in `reference.ts`, and run the command. Three things on it
+are lists with a sentence per row because the code has no table for them
+(`CAPABILITY_KEYS`, `ROUTE_AREAS`, `ADDING`), and the test holds each to
+the sources both ways, so a new key in `GET /capabilities` or a new first
+path segment fails until it has its sentence. What no test can catch is a
+KIND of capability nothing lists yet: that needs a closed table in the
+code, a section in `reference.ts` that reads it, and the page written
+again, in the same change. Notifications were that case: a function with
+two callers and nothing saying so, until `src/notices.ts`.
 
 `docs/how-it-fits.md` is the map: four figures and one row for every feature.
 It repeats the other pages on purpose, so a change to how a feature is reached
@@ -251,7 +270,9 @@ exported keys (`tools/shell.ts`), which is a guard against the one-line read,
 not a wall: that tool runs as the person. Do not claim more than that. A hand-off run
 through a key (`startApiRun` in `handoffs.ts`) is the same job as one run
 through the person's own CLI agent: the reviewed file is what leaves, and a
-person pressed the button. `cloud.test.ts` holds a test that no tool's name
+person pressed the button. The one other send is a draft of an app, held
+to the same and to more ("Enio's model is never backed by a cloud model",
+below). `cloud.test.ts` holds a test that no tool's name
 looks like a way to the cloud; do not add one, and do not make a send
 automatic, a fallback, or a step of an automation. Data leaving the machine
 is the decision that has to stay loud. Which model answers is the person's
@@ -465,6 +486,28 @@ content. A new place that creates files goes through `placeNewFile`, never
 `join(config.workspace, name)`: that line is how the workspace root became a
 pile of `screen-1786307090790.png` with nothing saying what any of it was.
 
+**Asked how to set something up, the harness answers, and the way in is a
+link from a closed list.** "How do I connect Google Calendar?" was answered
+by the model in prose about a window it has never been shown, with nothing
+to press. What is in a panel is a fact the harness holds, so a closed
+grammar (`setup-help.ts`) reads the question and a row of `SETUP_TOPICS`
+writes the steps; the reply ends on a link to the panel on a line of its
+own, which the window draws as a button and the terminal says as the place
+in words (`inWords`). A new panel is a new row. Four things not to undo. A
+question does not open the panel: asked to do it ("connect my gmail") the
+panel grammar opens the place as before, asked how the answer is what is
+read, and a dialog over it hides it. The button opens a panel and nothing
+else, and no row's text may say more was done. A link is pressable only
+when its panel and view are on the list, which the agent holds
+(`PANELS` and `PANEL_VIEWS` in `panels.ts`) and the window holds again
+(`lib/panels.js`), because the reply streams before it is whole and the
+window is where a link is drawn; `panels.test.ts` holds the two lists to
+each other and to the doors in `App.jsx`. And the grammar reads only a
+question whose object is the thing connected, with nothing after it but
+"to Enio": "how do I add an event to my calendar" and "…my gmail to
+Outlook" are other questions, and a miss costs nothing. Do not make this a
+tool, a widget of its own, or a guide the model answers from (DECISIONS.md).
+
 **What Enio knows about this computer is looked up, and the model cannot
 change it.** `machine.ts` answers, job by job, where a thing could be done
 here (Enio itself, an app, a connected account) and what Enio can do in each
@@ -507,6 +550,390 @@ the same before anything about it is improved. Only the packs in the
 checkout are loaded: a pack somebody else wrote is a script that runs as
 the person and "reads" on it is a claim, so that door stays shut until the
 saved-script rule is built for it (DECISIONS.md).
+
+**Enio's own are apps; Notes, Mail and Chrome are computer apps.** An app
+is a folder of the person's (`<dataDir>/apps/<id>/`: `app.json`,
+`SKILL.md`, `data.db`), with collections, views and a guide; the schema is
+`src/apps/schema/`, copied from betalaunch so the two can meet later. What
+used to be `src/apps.ts` and `/apps` (the editor picker) is
+`src/computer-apps.ts` and `/computer/apps`, and the window says "the
+Contacts app on this computer". `open_app` and `mac_recipe` keep their
+names: model-facing. `GET /apps` still answers `editors` beside the new
+list, because a window packaged before the rename maps over it unguarded.
+A pack (above) is for a computer app; do not merge the two because both
+are folders.
+
+**An app adds no tool and no router entry; the harness picks the app.**
+Every app is reached through one specialist, `keeper`
+(`src/apps/keeper.ts`), with four generic tools (`show_view`,
+`find_records`, `add_record`, `change_record`) whose descriptions are
+built for the turn from the one app in scope (`forApp`). Which app is a
+lookup in `app-pick.ts`: the app the person is inside, one the message
+names, one whose own `words` are in it, the one that covers the others by
+`uses`, and otherwise a question with the apps as buttons that re-send the
+request with the app said in words. A router entry per app is ten
+near-identical descriptions; a tool per action is the ceiling gone at the
+third app. `keeper` and the four tools are absent with no app added and
+with routing off, and adding or removing an app rebuilds the registry
+before the route answers. Apps reach each other's rows only through a
+declared `uses`, and `access: read` is enforced where the row is written.
+The model never writes a query: a view's `keep` and `computed` are
+formulas the harness evaluates (`schema/compute.ts`, no `eval`), and a
+reference is given by title and resolved by the harness.
+
+**The model fills a form; a person saves the row.** `add_record` and
+`change_record` write a proposal and end the turn on a form card
+(`ToolOutput.final`); the row is written by `POST
+/apps/:id/proposals/:pid/save`, one-shot, and the outcome goes into the
+conversation assembled from the row. This is the outbox again. No tool
+writes a row; writing without a person arrives with automations and gets
+its own exact checks then (DECISIONS.md).
+
+**A form holds only what the person said, and which row is theirs to
+say.** Told "I talked to Tom today about the renewal", the keeper also
+filled in a next step and a follow-up day four days out, and the prompt
+already said not to. So each value is held to the words by its field's
+type (`src/apps/said.ts`): a date is one of the days the request names,
+worked out by the harness; a number, address, link or phone number is
+written in it; a line of text is mostly its words or its field is named; a
+required `longText` that is mostly not theirs is replaced by their own
+sentence. A reference has to be named by the request (`warranted` in
+`tools/records.ts`): shown both Anas, the model passed one of them for
+"Ana", so two is a question with a button each, and nobody is said so with
+an offer to add them. A new row whose title is one already there is a
+change to that row. The rows the harness looks up for a turn do not count
+as said, and the related rows of a named person are shown only for a
+question: shown while logging, their old summary was copied into the new
+one.
+
+**Told something, the keeper cannot read.** On a turn that tells the app
+something (`tellsApp` in `app-pick.ts`, a closed grammar) `show_view` and
+`find_records` are withheld: offered them, the model searched for what it
+had just been told and answered with what it found. A told turn that calls
+nothing is sent back once (`keeperIdle`) and then ends on a floor reply
+that says nothing was filled in. Replay `scripts/app-bench.mjs` and read
+the forms, not the count, before changing the keeper's prompt, `tellsApp`
+or `said.ts`: a case was counted as passed while its form held a
+follow-up nobody asked for. Its first nineteen cases are first messages,
+and all nineteen passed while the second message in the real window
+failed; the cases "after a saved card" are the ones in a thread
+(`app-bench.mjs 3 - after` replays only those), and a reply taken back
+first is printed and counted as a miss there.
+
+**An earlier form is shown to the keeper as the call it was.** A thread
+reaches a turn as text, so a form filled in two messages ago is a reply
+reading "I filled in a new person for Contacts…" with "You saved Bruno
+Dias to Contacts." under it, and the model answered the next thing told
+in those words with nothing called: three threaded requests of four.
+`formsAsCalls` (`tools/records.ts`) turns those lines back into the
+`add_record` or `change_record` they were, with a result saying what
+became of the form, at the model boundary and for the keeper only. Do not
+hide the lines instead: with the earlier request left unanswered the model
+did it again, a second Bruno Dias. It reads the harness's own wording
+back, so a change to what `addRecord`, `changeRecord` or `recordOutcome`
+say is a change to it; `app-pick.test.ts` runs the real tools through it.
+And a reply from the keeper that says a row was written is never true
+(`claimsRowWritten`): it is sent back like a told turn that called
+nothing. Any other harness reply that ends a turn (the outbox's, a
+plan's) sits in a thread the same way; when one of those agents starts
+answering in the harness's words, this is the fix to reach for.
+
+**An app's view goes by the width of its own box; only the tabs go by the
+window.** The app's view is a panel a person drags, so a wide window can
+hold a narrow app. What is inside it (views as a column or a strip, the
+open row beside the list or as a sheet over it, a table or a list of rows)
+is container queries on `AppSurface` and `RecordTable`, never `sm:` or
+`md:`. The one thing that asks the window is `useNarrow`: under 900 wide
+the app and the conversation cannot sit side by side, and they become tabs
+with the open row as a third (`AppTabs`). Two panels that do not fit lie
+one over the other; three are tabs, because a stack has to be unwound to
+get back to the conversation and the open row is what the next message is
+about. Both panels stay mounted and the one not in front is hidden: do not
+unmount it, and do not key the panel group on the width, or the open row,
+the search and the thread's place are lost every time the window crosses
+the line. Nor on being in an app: keyed so, entering an app was a new chat
+column, and a form card waiting there lost what had been typed into it. The
+canvas is the one panel an app does put away, so what is typed in it is
+saved before the app opens (`saveHandle`). The row's sheet is drawn inside the app's box and not with
+`ui/sheet`, which is modal and would hold the keyboard the conversation
+needs. `inert` on what lies under it is the one thing done in JavaScript
+(`useBoxBelow`), at the same width the classes use: change one, change the
+other. The row takes the keyboard when it has the box to itself (a sheet,
+or the tab in front) and gives it back to the row that opened it; never
+from the conversation, and a box that is not drawn measures zero, which is
+not narrow. Check a change at 375, 700, 1000 and 1280 wide, with a row open
+(DECISIONS.md has how).
+
+**An app's folder is the truth; the cross-app index is derived.**
+`index.db` holds row titles for finding a name in a message, is written on
+each save, and is rebuilt from the app files whenever its stamp is out of
+step (a folder copied in, edited by hand or removed). Never read a row's
+content from it, and never put app rows in `memory.db`: they are the
+person's data, like notes, and travel with the folder. Deleting an app is for good, and it is the one place rows are deleted: a
+person's press on a dialog that says what goes (its records, counted; the
+automation it owns; changes not applied), with the keyboard on Keep. It was
+a move to `.removed/` with a Put back, and the owner deleted an app that
+kept nothing, read "removed just now, its records kept", and found its
+automation still under Automations. The route still moves the folder out
+first (one rename, so a refusal leaves everything as it was), then deletes
+it, then deletes the automation: in another order an automation could be
+gone from an app that stayed. `.removed/` and Put back serve only what was
+kept before this, each with its own delete. No tool, turn, automation or
+schedule deletes an app.
+
+**A person edits a design; the harness writes the app from it.** An app
+made in the window (Apps → New app) is a design (`src/apps/design.ts`):
+what it keeps, each thing's fields with a kind from a closed list of
+thirteen, which views are ticked, and how the person would ask for it.
+The page is one of two ways at a time, picked by a switch: described (the
+box alone until a draft holds something, then a summary and the form) or
+by hand (the form alone). Both stay mounted and one is hidden, because
+the described half is what hears a draft still being written.
+The harness writes everything a model reads or the loader checks:
+`normalizeDesign` gives the ids, and `compileDesign` writes what a row is
+called by, each view whole from one of six templates (its columns, its
+order, the formula that keeps a row), the words, the guide and the front
+matter of `SKILL.md`. No formula, id or line of the guide comes from a
+model or is typed by a person, and the guide shows no call (the Reminders
+guide, below). `normalizeDesign` never refuses, because the editor saves
+mid-word and a save cannot be a refusal: it makes what arrived whole and
+says in notes what it changed. `checkManifest` (`check.ts`) is what
+refuses, and it gives every reason at once, where the loader stops at its
+first. Three things not to undo. In a draft an id
+follows its label on every save: fixed at the first one it would be `fol`
+for "Follow up on", for as long as the keeper is shown it. The text rules
+guard formats the harness reads back: a form's account is `- <label>:
+<value>` with options joined by ", " and a change written `<old> → <new>`,
+so a field's name holds no colon and an option no ", " and no " → " (a
+change to an option called "Won → Lost" read back as a change to "Lost").
+And a view is on from the start only where the fields leave no doubt:
+"due" never is, because one date and one tick gave a plant with "Last
+watered" and "Needs repotting" a view the keeper would have answered from.
+
+**Nothing is an app until Add, and no tool makes one.** A draft is one
+file, `<appsDir>/.drafts/<id>/draft.json`, written whole or not at all; a
+save names its revision, and an old one is answered with the newest. Add
+(`addDraft` in `drafts.ts`) compiles and checks again against the apps as
+they are now, writes the app inside the draft's own folder, moves it in
+with one rename, and reads it back as the loader would; refused, it is
+renamed back and the draft is as it was. No half of an app is ever where
+the loader looks. Something already at the app's place is never stepped
+round and never written over: it is somebody's, broken or not, and it is
+looked for with `lstat`, because a dangling link is nothing to
+`existsSync` and then fails the rename in the system's own words. Whatever
+names a draft or a removed app is held to its pattern before a path is
+built on it. Put back is the same one rename, checked the same way, with
+every open data file closed first, and it never adds a shared app unasked.
+Each of these is a person's press on an authed route. No tool, turn,
+automation or schedule makes, saves, adds or puts back an app, and "build
+me a todo app" in a conversation is the coder's as often as it is this:
+asking which is a slice of its own (DECISIONS.md).
+
+**A model returns an outline, and the harness mends it per field, never
+per reply.** "Describe it" (`src/apps/author.ts`) asks for what the app
+keeps and nothing else: a name, the things, and each thing's fields with a
+kind from the closed list. A cloud model may also add views from the six
+templates; Enio's model is never asked for any. The icon is asked of
+neither: a draft with none gets one looked up from the names of its things
+(`iconFor` in `icons.ts`, a closed table), and one a person picked is
+kept. Both are also asked for one sentence a person might say to the app,
+which becomes its routing example unless the person typed their own: it
+is mended like a field (quotation marks out, then made one line), and
+with none that can be kept the harness writes "Add a new <thing>". So a
+drafted app can be added as it comes, and its line in the router's prompt
+may be a model's; the editor shows it for that reason. The rest is compiled
+as it is for a design made by hand, so the worst a bad answer can do is
+name a field badly, which is seen in the editor before anything exists.
+One bad part is mended or dropped and said in a note, and the rest is
+kept. Every string a model wrote is made one line, defanged and cut before
+it is kept, and defanged again after a character is taken out of it: with
+its double quote removed, `<|im_"start|>` is a control token. A kind
+nobody knows is text, and so is a word that could mean two ("time"); a
+placeholder of the prompt's own shape is kept as nothing; over a cap the
+first are kept and the rest named. What a model may say a thing is called
+by is narrower than what a person may pick: one of its fields that is a
+name, and otherwise the thing is entries. A row told again under a title
+already there is a change to that row, so a gym log a model called by its
+Date kept one workout a day. Wrong toward entries costs a name the person
+picks; wrong the other way costs rows. Enio's answer may be mended
+(`repairJson`) and kept as far as it closed; a cloud answer that does not
+parse, or was cut off, is a failed draft. The second way of asking is a
+new question from the start, never the first reply with a correction, and
+no prompt holds a filled-in app. Neither author has been run on a real
+model: `scripts/build-bench.mjs` is written and unrun, `TYPE_SYNONYMS` is
+a guess at what the model writes, and there is no number for either. Run
+the bench and read the drafts it prints, not its count, before changing
+`OUTLINE_SYSTEM`, `THINGS_SYSTEM`, `FIELDS_SYSTEM` or the synonyms.
+
+**Enio's model is never backed by a cloud model; a cloud draft is a send
+the person picked and read.** The "Written by" menu opens on Enio every
+time and the choice is kept nowhere, which is stricter than the hand-off
+button: a provider remembered is a send an earlier day set up. Enio
+failing ends on its own sentence, with the draft as it was and nothing
+sent; the route takes `by` as it was sent and never picks a writer. What a
+provider is sent is the text of one function, `cloudText`: fixed
+instructions, the description (600 characters at most), and the names of
+what the shared apps keep, things and fields. No row, no path, nothing
+that says who the person is. The window shows that text before the press,
+and the start names it by its mark (`markOf`): a start whose mark is not
+the text's sends nothing, and the string that was checked is the string
+that is sent. `cloudText` reads the shared apps from their folders on each
+call, so "one function, called in both places" was two texts when
+Contacts' file changed between the preview and the press. The mark ties
+the press to the text and is not a second key: whoever holds the bearer
+token can ask for it and start a billed draft, as they can a hand-off, and
+`docs/remote-access.md` says so and must keep saying so. An answer for a
+draft that moved while it was written is held, and nothing takes its
+place: a second start over one is refused until it is used or discarded,
+and it goes over things made by hand only when the press says `replace`.
+It goes with its draft, with nothing said, when the draft is added or
+discarded (`dropRun`), and it does not outlive a restart, which is known
+and left. `app-author.test.ts` holds that a send to a cloud model is
+written in two places only, the hand-off and the author, and that nothing
+a tool, a turn, an automation or a schedule can reach leads to either. Do
+not add a third, a fallback, a remembered choice, or a CLI agent to the
+menu.
+
+**A change to an app with rows is shown before it is made, and its rows
+are never rewritten.** Change opens a working copy of the app in the same
+editor. The review (`previewChange` in `change.ts`) sets the app as it is
+beside the copy as compiled, counts the rows each difference touches, and
+writes every sentence; Approve names the revision and the digest of what
+was shown, and a press after anything moved does nothing and answers with
+the review again. A difference no row of the review accounts for refuses
+the whole change. The comparison of the two compiled manifests is the
+guard; the controls the editor switches off and the notes a save leaves
+are courtesy. What stays as it is once an app has rows: its name, what its
+things are called and called by, the order and the kind of the fields it
+has, its things, and for now its icon, description, words and example.
+Removing a field takes it out of the definition and out of nothing else.
+The values stay in the rows under the field's id and are handed out
+nowhere: `getRow`, `listRows` and `updateRow` hand the stored row whole,
+and `currentValues` cuts the copy that leaves, for a table, a search, the
+keeper's reading or a form. A reader that left the old values out would
+have the first edit of a row write it back without them. Put back returns
+the field with the id, the kind and the values it had. An id that ever
+held a value is never given to something new (`everHeld`: the app, every
+kept version, the keys the rows hold), so a new Pages after Pages was
+removed is `pages_2` and does not show the old numbers as its own. Values
+a person's form posts are taken by field id only; the label is a way in
+for the model's calls. Do not fix every id at the first save instead, do
+not bar only the ids rows hold today, and do not build the review from the
+edits that were asked for: an edit says what was meant, the comparison
+says what would happen.
+
+**Every Approve keeps the app as it was, and Undo is an ordinary change.**
+The app's three files (`app.json`, `SKILL.md`, `design.json`) go to
+`<app>/.versions/<n>/` before anything is touched, `app.json` is written
+last, and the result is read back as loaded; when it does not come back as
+the new version the three are written back. A press cut off between its
+files is put right by `mendInterrupted`, which runs before any route reads
+a working copy. Kept versions are never pruned and never written over:
+they are where Put back reads a field's definition, what says which ids
+were ever in use, and where the labels a field used to have come from.
+Undo last change is a working copy of the newest kept version, the same
+review, and an Approve that writes a new version, so Undo twice is redo
+and there is no second engine. Whether an app can be changed at all is
+`cannotChange` (`versions.ts`): its `design.json` must compile to the
+`app.json` beside it, which makes that check a promise never to change
+what the compiler writes for an app already made. `app-versions.test.ts`
+holds a fixture of literal bytes for it; do not update the fixture, give
+made apps a way across first. The `made` stamp only chooses the sentence
+(an earlier Enio, or a hand edit) and never opens the gate. An app that
+came with Enio cannot be changed yet: there is no way from a manifest back
+to a design. A failure says what it means for the app in fixed words; what
+the system said, and its path, go to the log.
+
+**A change described in words is a list of edits on the working copy, and
+only a person's press reaches it.** "Describe the change"
+(`src/apps/revise-app.ts`) is the rule for an automation again: the model
+returns edits (add a field or a thing, rename a field, make it needed or
+not, remove it, add or rename an option) that name their parts by handles
+from a list made for the call, and `applyOps` applies all of them or none.
+What comes of it is saved to the working copy and nowhere else, and goes
+through the same review and the same Approve as a change made by hand.
+What cannot be had by describing it (another kind for a field, another
+name for a thing, the views, an option taken out) is answered by a closed
+grammar before any model is asked (`cannotAsk`), which reads only what it
+is sure of: a miss costs nothing, because the request goes to the model as
+before. Enio's model only; no cloud model is offered here. No tool, turn,
+automation or schedule reaches `change.ts` or `revise-app.ts`, and tests
+that walk the sources hold that. It has not been run on a real model:
+`scripts/change-bench.mjs` is written and unrun, and there is no number
+for it. Run it and read every reply before changing `REVISE_SYSTEM` or the
+grammar, and add the sentence to `app-revise.test.ts` before widening the
+grammar. It reads the author's prompt too: the list of kinds is taken out
+of the text of `FIELDS_SYSTEM`, so rewording that is a change here.
+
+**An app that does something owns an automation, and that is all it
+is.** "An app that says good morning in a random language every morning"
+keeps nothing, and the builder refused it, because an app was a set of
+records. What it needs was already there, so nothing new runs anything: a
+draft may hold `does` (an instruction and a schedule, `drafts.ts`), and on
+Add the route makes one ordinary automation of one step and writes
+`automation.json` in the app's folder saying which one is its
+(`src/apps/automation.ts`). It is listed under Automations like any other
+and edited there. Six things not to undo. What it does is beside the
+design and never in it: in `app.json` it would move what the compiler
+writes for apps already made. An app with no things is an app (the two
+issues that say otherwise are dropped only when the draft does something)
+and is never one a turn is in: the keeper, the picker and the record tools
+read `appsWithData`, so a greeting app is not a button on "which app is
+this for". The schedule is on from Add and Run now has nothing to do with it. Under
+Automations a schedule waits for one run that worked; here the person
+picked when it runs and pressed Add app on it, which is its own vouching,
+as typing `enio automation add` is. It is turned off and on by its own
+button on the app's page, with no run needed first, and Run now runs it at
+once and changes nothing else: do not make a run turn the schedule on or
+stand in front of it again (both were built, and the owner's answer was
+that Run now is what it is in any automation editor). A plain instruction
+has no tool that is its work, so a refusal is a finished run and can be
+what fires every morning; the page shows what each run said. The automation is saved under a name
+nobody has (`freeName`): the same name is the same automation, and an app
+called Digest must not replace the person's Digest. When it runs on its
+schedule the harness tells the person what it said, in a notification
+under the app's name written from the last step's reply (`runNotice` in
+`apps/owner.ts`, sent from `runTask`): the result used to land only in the
+log of runs, and "gives me Good morning every morning" gave it to a page
+nobody had open. No model decides to notify and no tool does it; an
+automation no app owns tells nobody, as before; Run now tells nobody,
+because the page shows it. `owner.ts` is its own file because the
+scheduler reads it and may reach only the loader from there. Deleting the app
+deletes the automation, its schedule and its runs, after the folder is gone
+(`deleteOwned`): the first version left it under Automations, and the
+owner's word for that was that it should not outlive the app. And the schedule
+a model's draft carries is read off the description by grammar
+(`scheduleFrom`), in the only shapes the window's pickers write
+(`DOES_CRON`); the model is asked for a name and the instruction, once, and
+only after it has twice found nothing to keep and `happens` says the
+description is of something that happens. What it writes is made an
+instruction for one time by the harness (`oneTime`): the when is taken out
+by the words the schedule is read from, and "gives me" becomes "Give me". A draft's `does` is saved by a
+write of its own that moves no revision, so the window sends a waiting one
+before Add. Not built: the automation reading its app's rows, changing what
+an app does from Change, a cloud model drafting it. The owner ran it once
+in the real window ("Things that have bitten before" says what that found);
+`DOES_SYSTEM` has no bench, and what a step answers to a mended
+instruction has not been seen.
+
+**A form the change made impossible is put away in the harness's own
+words, and an old form is read by the labels its fields used to have.** A
+waiting form that holds something the app no longer has is put away after
+the change is known to have landed, and only those forms. Its conversation
+is told in one line (`putAwayLine` in `tools/records.ts`), never "You
+discarded…": the person discarded nothing. `formsAsCalls` closes the form
+that line names (read by nearness, it closed whichever form was last), so
+the line and its reader are built from the same pieces: change one, change
+the other. A form filled in before a field was renamed is still shown to
+the keeper as the call it was. Its lines are read by the label a field has
+now, then by one it used to have, taken from the kept versions; letting
+old forms fall back to text was declined for the reason in "An earlier
+form is shown to the keeper as the call it was", above. The keeper is told
+a label beside an id only for a field or option that has gone by another
+label, so an app never changed reads byte for byte as it did when the
+keeper was measured. The keeper on an app after a rename or a put-away
+line has not been replayed on the model; `scripts/app-bench.mjs` on such
+an app is the measurement, and nobody has made it.
 
 **The model proposes scripts; it does not run them.** No specialist has
 `run_applescript`. The operator calls `propose_plan`, which stores the script
@@ -558,10 +985,16 @@ src/
   skills.ts       SKILL.md loading, progressive disclosure
   mentions.ts     /skill and @mention parsing
   notes.ts        the managed note store: transforms, comment anchors
+  panels.ts       the parts of the window a reply may open or link to: the closed list
+  reference.ts    docs/reference.md, written from the tables: what Enio is made of
+  notices.ts      what may notify the person: the closed list of who raises one
+  setup-help.ts   "how do I connect…": the harness's steps and the way into the panel
   note-home.ts    which notes a "write a note" means; what a note may say
   reminders.ts    a reminder read off the request and compiled to a script
   day-check.ts    a day's name against a date: the list to copy from, the check
   machine.ts      what is on this computer, job by job, and what Enio can do with each
+  computer-apps.ts  the apps on this computer that open a file (the editor picker)
+  app-pick.ts     which of Enio's apps a turn is in; told or asked
   account-call.ts one call to a connected account, by script or by sign-in
   google-api.ts   the sign-in route: the script's operations, from Google's own services
   packs.ts        app packs: loads packs/, compiles an action's script, the per-app switch
@@ -571,11 +1004,23 @@ src/
   suggest.ts      mines traces for what's worth automating
   vision.ts       images → text
   inspect.ts      the trace/graph UI server
+  apps/           Enio's own apps: schema, manifest loader, rows, the derived index, keeper, said
+  apps/design.ts  what a person edits for an app, and the app.json and SKILL.md compiled from it
+  apps/check.ts   an app checked before it is a folder: every reason at once, each with its place
+  apps/icons.ts   the icons an app may name; the window draws from the same list
+  apps/drafts.ts  drafts and working copies under .drafts; Add, Removed, Put back
+  apps/author.ts  a model drafts an app: the outline, its mending, the text a provider is sent
+  apps/versions.ts  what an app has been: kept versions, ids ever held, whether it can be changed
+  apps/change.ts  the review of a change counted from the rows, Approve, Undo last change
+  apps/revise-app.ts  a change described in words: handles, edits, what cannot be asked
+  apps/automation.ts  the automation an app owns: made on Add, its schedule, deleted with the app
+  apps/owner.ts   which app an automation belongs to, and what a scheduled run of it tells the person
   memory/         db, embeddings, extraction, store, traces, learning
   tools/          one file per tool group
 ui/               React inspector (esbuild, no dev server)
 desktop/          Electron client
 examples/skills/  shipped example skills
+examples/apps/    the apps that come with Enio; none is added until a person adds it
 packs/            one folder per app Enio has actions for (README.md is the format)
 ```
 
@@ -614,7 +1059,19 @@ into the repo. `ENIO_BUILTIN_PACKS` is the same door for app packs: the
 shipped ones are read from `packs/` and are part of what a suite measures,
 which is right, but a test that makes a pack up points this at its own
 folder (`packs.test.ts`). The per-app switch is in the machine state dir,
-which is already on the list.
+which is already on the list. `ENIO_APPS_DIR` and `ENIO_BUILTIN_APPS` are
+the same two doors for Enio's own apps: the first is where a person's apps
+live (under the data dir unless set, so a redirected data dir covers it),
+the second is `examples/apps/`, redirected by a suite that makes an app up.
+Drafts (`.drafts`) and removed apps (`.removed`) are kept under the first,
+so the suites for making and changing an app delete both variables: their
+drafts land under the redirected data dir, and the apps that ship are the
+real ones, because bringing Contacts along is part of what they measure. A
+suite that can reach a model author or a described change
+(`app-author.test.ts`, `app-revise.test.ts`, `apps-routes.test.ts`) also
+points `ENIO_BASE_URL` at an address nothing listens at and deletes the
+providers' key variables, so that nothing a test switches on can send
+with a key of the developer's.
 
 **Adding a tool:** define it in `src/tools/`, give it a row in
 `src/tool-traits.ts`, add it to `buildRegistry`, assign it to exactly one
@@ -623,9 +1080,24 @@ tool entirely when unconfigured. The row is not optional — the build fails
 without it — and it is where the tool says whether it reads the web and
 whether it acts, which is the boundary no agent may straddle. If either
 answer is yes, `web.test.ts` keeps its own copy of that list on purpose and
-must be changed too.
+must be changed too. Then `npm run reference`: the tool is a row of the
+page, and so is anything else added under one of the headings below.
 
-**Adding an app:** a folder in `packs/`, not a tool. Follow
+**Adding an app of Enio's own:** two ways, and neither is a tool, an agent
+or code. One that ships is a folder in `examples/apps/` that validates
+(`src/apps/manifest.ts` refuses, never truncates), with `words`, a routing
+`example` and a `SKILL.md`. A person's own is made in the window (Apps →
+New app), by hand or from a description, and the harness writes those
+files from the design. Only an app made that way can be changed in the
+window afterwards: a folder written by hand has no `design.json`, and one
+whose `app.json` was edited no longer matches it. If an app needs
+something the schema or the design cannot say, that is a change to them,
+argued in DECISIONS.md, not a special case in the keeper or the compiler.
+A new kind of field or view has to leave what `design.ts` writes for apps
+already made as it is; the fixture in `app-versions.test.ts` says whether
+it did.
+
+**Adding a computer app:** a folder in `packs/`, not a tool. Follow
 `packs/README.md`: the manifest, one script per action, `checked` only for
 what was seen to work. Take the app's rows out of `RECIPES` and out of
 `machine.ts` in the same change, and diff what the model is shown before
@@ -635,6 +1107,18 @@ once on a real machine; a change is run once with the owner's yes.
 **Adding a capability:** ask whether it's *know-how* or *capability*. Know-how is
 a skill — markdown, no code, one shared tool slot. Capability is a tool or an
 MCP server. People reach for MCP when they needed a skill.
+
+**Whatever was added, the reference is written again in the same change.**
+A tool, an agent, a step of an automation, a pack action, a panel, a kind
+of field or view, an HTTP path, a key in `GET /capabilities`: run
+`npm run reference` and commit `docs/reference.md` with the code. The test
+says so for all of those. For the two it cannot see, do it unasked:
+something that notifies the person gets a row in `src/notices.ts` (a test
+does catch a caller with no row), and a kind of capability that fits no
+section gets a table and a section of its own ("The four documents",
+above). A feature a user can reach also gets its row in
+`docs/how-it-fits.md`, which is written by hand and which no test reads
+for staleness.
 
 ## Things that have bitten before
 
@@ -1060,6 +1544,19 @@ MCP server. People reach for MCP when they needed a skill.
   what the search returned (`trailingAnnouncement` in the `unreadAsked`
   floor). When a test builds the registry, check it holds the tools the
   case is about.
+- The preflight answer listed GET and POST while the window had grown
+  thirty-odd DELETE, PATCH and PUT calls. A browser asks before any
+  request that carries the token and refuses a method the answer leaves
+  out, before a byte is sent: "Failed to fetch" in the page, nothing in
+  any log. It was found by serving the window to a plain browser to look
+  at it on a phone's width. The list is `ALLOWED_METHODS` (`cors.ts`) and
+  `cors.test.ts` reads the window's sources for the methods it sends. It
+  is not a boundary and widening it grants nothing: the token is. The
+  test was then blind in the way it was written to catch: it read
+  `method: "PUT"` as written, and `lib/apps.js` passes its method to a
+  helper, `json("PUT", …)`, so of everything that file sends only its
+  DELETE was seen. Nothing was refused, because the list already held
+  them. It reads the helper now and fails if the helper stops naming them.
 - A walk written for where files used to go finds nothing where they go
   now, and says nothing. The library took `library/` and the files at the
   top of the workspace, which is where Enio's documents went before the
@@ -1082,3 +1579,253 @@ MCP server. People reach for MCP when they needed a skill.
   field" while the box sat open. `scripts/ax_bridge.py` sets the switch on
   every call and waits for the tree to appear; native apps report the
   attribute unsupported and are unaffected.
+- Two apps called Books made a question that never ends. The second
+  draft's id was stepped to `books_2`, so nothing collided and Add went
+  through; then "Which app is this for: Books or Books?" came back for as
+  long as it was pressed, because each button names both. An id stepped
+  until it is free says nothing about the name beside it. Equal names are
+  refused at Add and at Put back (`nameIssues`, `sameAppName`), compared
+  with case, spaces, hyphens and underscores taken out. The loader has no
+  such rule, so a folder copied in by hand can still do it. A name that
+  only contains another's ("Work contacts") is allowed: telling those
+  apart is the picker's work.
+- A name with no plain letter in it gave the app the id `app`, which any
+  message saying "app" named, and its fields `field` and `field_2`, which
+  was all the keeper was shown of them. A slug of nothing is still a word
+  somebody says. The id is `app_<hash>` now, and a label that makes no id
+  is shown beside it (`hinted` in `tools/records.ts`), for those labels
+  only: printed beside every id it rewords Follow-ups in the prompt
+  `app-bench.mjs` measured.
+- Three requests about a draft answered 200 and should not have. A body
+  that could not be read made a blank draft. A save with more notes than fit
+  left a draft too large to read back. And a design with 12,000 date
+  fields held every request for about twelve seconds before it was
+  refused (the code timed, no model in it). A request is refused by count
+  before it is made whole (`tooMany`), a body that cannot be read is a
+  refusal (`sentBody`), and notes are capped where they are kept
+  (`keptNotes`).
+- A key that walked out of the kept folder
+  (`recipes-x/../../../../elsewhere`) moved a folder from outside in as
+  the app, and the test for the pattern that stops it passed without the
+  pattern. So did one about a shared app under another id. Take the line
+  out and watch the new test fail before trusting it; both of these were
+  found that way.
+- Put back, after a folder had been moved by hand, showed the other
+  folder's rows, and every save then failed with "attempt to write a
+  readonly database": the data file was still open from before. The route
+  closes every open data file first (`closeAppData`).
+- A view spoke for two fields. With a home team and an away team both
+  pointing at teams, "Teams with no match in 30 days" listed a team that
+  had played away the day before. The label says "as <field>" whenever
+  more than one field points at the thing; a view for each would need the
+  field in the view's id. Of the same kind: "needed" on a Yes / no made
+  "no" impossible to save, so it is never kept. And the rule that a second
+  row of one title is a change to the first read only `text` titles, so a
+  subscriber called by an Email was filled in as a second one; it is
+  every one-line title now. That is also why a thing with no name is
+  entries and is never called by a long text: a second "Starbucks" has to
+  be a new expense.
+- One edit during a save ended saving for the session. The save's promise
+  had finished before the line that held it was assigned, so the mark of a
+  save in flight was never cleared. Put the mark down first and clear it
+  only if it is still the one (`AppEditor.jsx`). Two more of the
+  keyboard's, in the same file: in a confirm Keep holds it and never
+  Discard, and a button taken away or switched off under a press gives it
+  to the status line, not to the next button. The Return that asked is as
+  often still on its way, and a Return meant for Cancel must not land on
+  Draft and send the text again.
+- `repairJson` rewrote what was inside strings. One trailing comma
+  anywhere sent the whole reply through the mend, and a choice whose
+  options were "None", "Mild" and "Severe" was stored with an option
+  called "null"; "True or False" became "true or false". No note and no
+  issue, because the result parsed, and a file written by a tool call lost
+  the Python in it the same way. `mendOutsideStrings` (`model.ts`) copies
+  every quoted span through as it came, once, for every caller. The
+  closing fence is cut with `endsWith`: `/\s*```$/` starts again at every
+  character of a run of white space, and held the whole process for 21
+  seconds on 100,000 characters of it (the regex timed on text written by
+  hand, not a model's).
+- A piece of a cloud key was shown in an error. A streamed error was cut
+  to length and then scrubbed, and a key that lay across the cut was no
+  longer the whole key, so nothing matched it and what was left of it was
+  shown as the run's error. The same text as an HTTP body had been
+  scrubbed correctly, which is why it went unseen; a hand-off had the same
+  hole. Take the key out, then cut (`callApi` in `cloud.ts`), never the
+  other way, and cut only where the key is held.
+- The test that no tool sends to a cloud model passed with a tool sending
+  four ways: a dynamic import in backticks, a tool importing the sender, a
+  tool taking it off `await import`, and `cloud.ts` exporting it under
+  another name. It read import lines. It reads the bare word now, wherever
+  it stands, and walks everything a tool, a turn, an automation or a
+  schedule can reach, and it first asserts that it found more than a
+  hundred sources: `npm test` runs the copy in `dist/`, and a walk that
+  came back empty would pass everything. A file that only names a sender
+  in a comment is on its list too, which is the price of a list nobody has
+  to reason about. The walks for a change to an app
+  (`app-revise.test.ts`, `apps-routes.test.ts`) are held the same way.
+- The page stays open while a model writes, and three things were lost to
+  that. A burst of typing was not yet saved when the answer came, so the
+  answer went over it, and the one line that said so was wiped by the next
+  key: what is typed while a model writes is saved at once, and an answer
+  for a draft that moved is held. The description lived only in the
+  editor's state, so leaving, a failed draft and reopening all came back
+  to an empty box: it is kept by a write of its own that names no revision
+  and moves none, because as a save of the design it would make the answer
+  late. And words typed in the box after the press were written over by
+  the text the model had been sent (`describedNow`). The agent's half is
+  held by `app-author.test.ts` and `app-describe.test.ts`; the window's
+  half is in no test and was driven against stand-in models only.
+- A reply that parsed was taken for an answer. The prompt's own shape
+  given back was a finished draft named "<a short name for the app>".
+  Asked about one thing, a reply that gave the whole app again was read
+  for its first thing, and invoices came out with the client's Name and
+  Email. And `time` was read as a date and time, after which the form
+  refused "25:30" and "45 minutes". Each was a draft with no issue on it.
+  A placeholder is kept as nothing (`GIVEN_BACK`), a thing is found in the
+  reply by its name (`fieldsReply`), and a word that could mean two kinds
+  is text with a note.
+- A failure was said where it was not known. "What's the weather",
+  answered with no things exactly as the prompt asks, ended on the
+  sentence that blames Enio's model and points at a bigger one. An HTTP
+  500 from a running server said to check that it is running. And with one
+  `try` round the asking and the saving, a draft folder that could not be
+  written was "did not answer" of a model that had, and a provider's paid
+  answer was thrown away under a file path. Each of the five sentences is
+  chosen where its cause is known (four in `fromEnio`; no answer at all is
+  said by its caller), the asking and the saving are two tries, and an
+  answer that cannot be saved is held under fixed words. The window shows
+  the sentence it is given and assumes nothing about which it is. The
+  sentence for "nothing to keep" then told the owner to say what to keep
+  track of, for "an app that gives me Good morning in a random language
+  every morning": right about the description and no help with it. A
+  second sentence was added that sent the person to Automations, and the
+  owner's answer was that this is still an app: "the app owns an
+  automation, that is it, we already have everything we need". So a
+  description of something that happens (`HAPPENS` in `author.ts`, a closed
+  grammar read only after the model has twice found nothing to keep) is
+  drafted as an app that keeps nothing and does one thing ("An app that
+  does something owns an automation", above).
+- The first app that only does something ran as a step that read
+  'randomly gives me "Good morning" in different languages (random) every
+  morning', answered "I don't have the capability to run a routine that
+  triggers randomly every morning", and the page then said "Daily at 8:00
+  AM." above that reply. Two faults. The model had been told to leave the
+  when out of the instruction and gave the description back with its first
+  words cut, so the when is taken out by the harness (`oneTime`), by the
+  same words the schedule is read from. And the window turned the schedule
+  on after the first run that finished, where a refusal is a finished run.
+  The first fix made turning it on a press allowed only after a run, and
+  the owner declined that as well: Run now runs it now and says nothing
+  about the schedule. The schedule is on from Add and has its own
+  button. A sentence that says when is an
+  instruction to schedule something, to a model reading it as a step. What
+  a person types in the editor's box is run as typed; the line over the box
+  says to leave the when out.
+- The top bar's buttons and the message box could be pressed while Enio
+  was still starting, and each opened a panel that asked an agent that was
+  not there yet. They are not drawn until Enio has come up once (`loaded`
+  in `App.jsx`); the strip itself stays, because it is what the window is
+  dragged by. Once, not `backendReady`: an agent that misses two probes is
+  reported gone for a moment, and the bars must not blink out mid-session.
+- An automation with no schedule was deleted by one click on its bin, and
+  a scheduled one by a second click whose only warning was a tooltip. Every
+  delete of an automation asks in a dialog now, saying what goes with it
+  (its schedule, its runs), with the keyboard on Keep: the dialog deleting
+  an app has. A delete that takes runs and a standing job with it is not a
+  one-click act because it has no schedule today.
+- One press was up to eight answers of 1,500 tokens with no deadline, on
+  the server the person chats on. The client puts no timeout on a request,
+  so a model server that took one and said nothing held the press, and
+  every turn waiting behind it, until somebody cancelled. Each question
+  has a ceiling of its own, and a press has one deadline of 90 seconds
+  however many questions it asks, for a draft and for a described change
+  alike, ending on its own sentence.
+- The bench's judge called bad drafts sound and a good one unsound:
+  expenses with the prompt's "<first option>" as a category, books called
+  by their stars, a mileage log with no destination (it found "to" inside
+  "Customer"). A judge that needs the model server to run is one nobody
+  runs. It is a module of its own (`scripts/build-bench-judge.mjs`), held
+  by `build-bench.test.ts` to drafts and forms written by hand, and the
+  bench stops before it asks the model server anything unless
+  `ENIO_BENCH_SERVER_OK=1` says nobody is chatting with it (the minute in
+  the system message, above). `kindKey` is written in the author and in
+  the judge: change them together.
+- A field called Constructor was counted as garbage. The counts of what
+  rows hold were a plain object read with `out[key] ?? 0`, and for the key
+  `constructor` that is Object's own function. The count became a string,
+  every `n > 0` was false, an option two rows held was removed with no
+  refusal, and a removed field's values were never offered for Put back.
+  `design.ts`, `drafts.ts` and `versions.ts` had each guarded that name
+  with a test; `records.ts` was the one missed. A table keyed by a
+  person's words is read with `Object.hasOwn`, in every file that has one.
+  That left every plain `data[field.id]` read: a row with nothing under
+  that field showed the person "function Object() { [native code] }", and
+  the model the same in a form's account. So the id itself is never such
+  a name: one derived from a label steps past anything a plain object
+  answers to (`answeredByAll` in `design.ts`, so Constructor is
+  `constructor_2`), and the loader refuses a hand-written app that has one.
+  An id already pinned is kept, because its rows are under it.
+- A row's own Undo still worked after the app was changed, and put back
+  what the app no longer had: a choice the app no longer lists, a deleted
+  row under a thing that had left (answered 200), and once a value that
+  made Put back of its field refuse for good. The Undo handle names the
+  app's version now, and a press at another version is refused;
+  `undoLast` itself still puts the stored row back whole, and must. A
+  handle that outlives a change to what it acts on says what it was issued
+  against. Not by the clock: a row's `at` is the caller's, and the suites
+  write fixed dates.
+- A form left waiting in a conversation that was then deleted was still
+  counted. It blocked removing an option, and blocked Undo with "Save or
+  discard the form first", to a person with no card anywhere to do
+  either. Deleting a conversation puts its forms away, and the ones
+  orphaned before that are put away ahead of every press that counts
+  forms, with nothing said because there is no thread to say it in. State
+  that blocks a person has to be reachable by that person.
+- The compiler moved under apps already made. Inside this one piece of
+  work it changed four ways (a needed Yes / no lost `required`, a view
+  over two pointing fields gained "as <field>", the fallback id gained a
+  hash, a thing with no name stopped being called by a long text), and an
+  app made before with one of the first two shapes read as "edited by
+  hand, so it cannot be changed here" (the other two were not tried).
+  That was untrue: Change and Undo refused, and a working copy already
+  started had only Discard. The gate was not loosened: let through, the
+  compiler's differences would be written into the app unshown. There is
+  a fixture of literal bytes and the `made` stamp instead ("Every Approve
+  keeps the app as it was", above). An app made before the stamp, in one
+  of those shapes, still cannot be changed.
+- After a field was renamed the keeper was told only its id. Notes renamed
+  Review is still `notes`, and a new Notes is `notes_2`; the keeper's
+  account of the app was the same before and after, so a value passed
+  under the id it was shown landed under the renamed field. The label goes
+  beside the id for a field or option that has gone by another label
+  (`fieldHint`), and nowhere else. Whether the keeper reads it is not
+  known: `app-bench.mjs` has not been replayed on a renamed app.
+- The grammar that refuses a described change refused ordinary ones.
+  Written to catch what cannot be done, it took "change books to have a
+  rating" for renaming the thing, "put a rating after pages" for a
+  reorder and "add a number for the views" for the views, and each got a
+  sentence about something else with no model asked. A refusal that fires
+  before the model is a wrong answer with nothing behind it. Each of those
+  sentences is in the list `app-revise.test.ts` holds of what must not be
+  caught. In the same file: a reply that held two changes with no list
+  round them had its first taken as all of it, so a reply is one answer or
+  it is asked for again. And asking in words for a removed field back
+  added an empty field of that name, which then stood in the way of Put
+  back, so that request has its own sentence.
+- Approve said the wrong thing when the disk refused it. A write that
+  failed answered with the system's own line and a full path, and the
+  window showed it. A press that had written nothing said the app "could
+  not be put back", and left the app filed as its own earlier version, so
+  Undo reviewed nothing. And a press cut off between its files was read by
+  an editor left open as "edited by hand… Discard these changes." Fixed
+  words now, with the rest in the log; the three files are written back
+  only when they differ (`sameThree`); and every route under a working
+  copy mends first. Checked by nothing: two Enio processes on one data
+  folder, and a power cut, since nothing is synced before a rename.
+- Leaving the review of an Undo by Escape left its working copy on the
+  app, which took Undo off the row, and Continue then opened it to be
+  typed into under the undo's heading. Any way out of that review but
+  Approve is "Don't undo", and an undo copy that is edited stops being
+  one. Undo twice was also not redo when the change had added a thing and
+  a field that belongs to it: such a field comes back as a new field, as
+  the thing does.

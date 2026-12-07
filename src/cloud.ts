@@ -464,6 +464,10 @@ const API_TIMEOUT_MS = 15 * 60_000;
  *  small one was spent before any text arrived. */
 const MAX_ANSWER_TOKENS = 64000;
 
+/** The most that is shown of a stream that failed: the provider's name, a
+ *  few words, and about 200 characters of what it said. */
+const STREAM_ERROR_MAX = 240;
+
 type Answer = { ok: true; output: string } | { ok: false; error: string };
 
 async function callApi(api: ApiTarget, key: string, model: string, text: string, signal?: AbortSignal): Promise<Answer> {
@@ -490,7 +494,10 @@ async function callApi(api: ApiTarget, key: string, model: string, text: string,
     if (!res.ok) return { ok: false, error: providerError(api, res.status, await res.text().catch(() => ""), key) };
     const read = await readStream(res);
     const judged = api.style === "messages" ? fromMessages(api, read) : api.style === "chat" ? fromChat(api, read) : fromResponses(api, read);
-    return judged.ok ? judged : { ok: false, error: scrub(judged.error, key) };
+    // The key is taken out first and the sentence cut after. Cut first, a
+    // key that lay across the cut was no longer the whole key, so nothing
+    // matched it and the piece that was left was shown.
+    return judged.ok ? judged : { ok: false, error: scrub(judged.error, key).slice(0, STREAM_ERROR_MAX) };
   } catch (err) {
     if (signal?.aborted) return { ok: false, error: "cancelled" };
     if (limit.aborted) return { ok: false, error: `${api.label} took longer than 15 minutes and was stopped.` };
@@ -548,7 +555,9 @@ function judge(api: ApiTarget, output: string, state: "done" | "length" | "decli
   if (state === "unfinished") return { ok: true, output: `${text}\n\n${UNFINISHED}` };
   return { ok: true, output: text };
 }
-const said = (value: unknown): string => String((value as { message?: unknown } | undefined)?.message ?? value ?? "an error").slice(0, 200);
+/** What an error event said, whole. It is not cut here: the key has to be
+ *  taken out of it first, and only callApi holds the key. */
+const said = (value: unknown): string => String((value as { message?: unknown } | undefined)?.message ?? value ?? "an error");
 
 /** Anthropic Messages: text deltas, then `message_delta` with why it stopped. */
 function fromMessages(api: ApiTarget, events: Array<Record<string, unknown>>): Answer {

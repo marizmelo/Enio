@@ -49,6 +49,13 @@ import { PermissionNotice } from "@/components/PermissionNotice";
 import { currentModel } from "@/lib/recipes";
 import { MemoryDialog } from "@/components/MemoryDialog";
 import { NotesDialog } from "@/components/NotesDialog";
+import { AppsDialog } from "@/components/AppsDialog";
+import { AppSurface } from "@/components/AppSurface";
+import { AppTabs, paneProps } from "@/components/AppTabs";
+import { useNarrow } from "@/lib/narrow";
+import { cn } from "@/lib/utils";
+import { AppIcon } from "@/components/AppIcon";
+import { pendingForms } from "@/lib/apps";
 import { SkillsDialog } from "@/components/SkillsDialog";
 import { onSpeaking, primeSpeech, speak, stopSpeaking, takeFirstClause, takeSentences, warmVoice } from "@/lib/speech";
 import { transcribe as transcribeAudio } from "@/lib/dictation";
@@ -59,14 +66,7 @@ import { AvatarPane } from "@/components/AvatarPane";
 import { createAvatarDirector } from "@/lib/avatar-director";
 import { avatarCapability, invalidateAvatarModel } from "@/lib/avatar-assets";
 
-/** "2h ago", for the divider under restored history. */
-function ago(ts) {
-  const m = Math.round((Date.now() - ts) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
-  if (m < 60 * 24) return `${Math.round(m / 60)}h ago`;
-  return `${Math.round(m / 1440)}d ago`;
-}
+import { ago } from "@/lib/when";
 
 export function App() {
   const [status, setStatus] = useState({
@@ -217,6 +217,40 @@ export function App() {
   // conversation does not reopen it. rev bumps when the agent rewrites the
   // pinned path, so the panel knows to reload.
   const [canvas, setCanvas] = useState(null); // {path, openedBy, rev}
+  // One of the person's own apps, entered: its window takes the left of
+  // the screen and the conversation becomes its column. Entering is a
+  // person's act, like opening a project, and like the canvas it is this
+  // session's state: a relaunch lands outside.
+  const [appOpen, setAppOpen] = useState(null); // {id, view?, row?, nonce}
+  const [appsOpen, setAppsOpen] = useState(false);
+  // The row open in the app's window, sent with each message from inside it.
+  const appRowRef = useRef(null);
+  const onAppRow = useCallback((row) => {
+    appRowRef.current = row;
+  }, []);
+  // In a window too narrow for the app and the conversation side by side
+  // (lib/narrow.js) they are tabs, with the open row as a third. Which is
+  // in front is kept whatever the width, so widening and narrowing again
+  // lands where the person was; the other two stay mounted behind it.
+  const narrow = useNarrow();
+  const [appPane, setAppPane] = useState("list"); // "list" | "row" | "chat"
+  const [appRowTab, setAppRowTab] = useState(null); // the open row's name
+  // The app saying a row opened or closed. A row closing behind the
+  // conversation does not pull the person out of it.
+  const onAppPane = useCallback((pane) => setAppPane((now) => (pane === "list" && now === "chat" ? now : pane)), []);
+  // The canvas's own save, while it holds typing that is not on disk.
+  const canvasSave = useRef(null);
+  const enterApp = useCallback(async (id, view = null, row = null) => {
+    if (!id) return;
+    // The canvas is put away while an app has the window, and a panel put
+    // away forgets what was typed into it. So what was typed is saved
+    // first, as it is before a copy is made of the file. A save that is
+    // refused keeps the person where they are, looking at why.
+    if (canvasSave.current && (await canvasSave.current()) === false) return;
+    appRowRef.current = null;
+    setAppPane("list");
+    setAppOpen({ id, view, row, nonce: Date.now() });
+  }, []);
   const [attachError, setAttachError] = useState("");
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [pipelinesOpen, setPipelinesOpen] = useState(false);
@@ -394,6 +428,16 @@ export function App() {
   }, [streaming]);
 
   const backendReady = status.phase === "ready";
+  // Whether Enio has come up at all since this window opened. Until it has,
+  // the buttons of the top bar and the message box are not drawn: each one
+  // opened a panel that asked an agent that was not there yet, and what came
+  // back was an empty list or an error over the starting screen. Not
+  // `backendReady` itself: an agent that misses two probes mid-session is
+  // reported gone for a moment, and the bars must not blink out from under
+  // a hand for that.
+  const [cameUp, setCameUp] = useState(false);
+  if (backendReady && !cameUp) setCameUp(true);
+  const loaded = backendReady || cameUp;
   // Open a part of the app by its closed name: the harness asks for it over
   // the stream ("open accounts" in chat), and a reply's enio://panel link asks
   // for it again later. Unknown names do nothing — a newer agent must not
@@ -413,9 +457,23 @@ export function App() {
       history: () => setHistoryOpen(true),
       files: () => setFilesOpen(true),
       avatar: () => setAvatarMode((m) => (m === "off" ? "pip" : m)),
+      // "open contacts" in chat, or the link in that reply: the view is the
+      // app's id. With none, the list of apps.
+      app: () => (view ? enterApp(view) : setAppsOpen(true)),
+      apps: () => setAppsOpen(true),
     }[panel];
     open?.();
-  }, []);
+  }, [enterApp]);
+  // A card in the thread asking for its app: "Open Contacts" under a saved
+  // form, or a row of a table that was shown.
+  useEffect(() => {
+    const onApp = (e) => {
+      const d = e.detail;
+      if (d?.app) enterApp(d.app, d.view ?? null, d.row?.id ? d.row : null);
+    };
+    window.addEventListener("enio:open-app", onApp);
+    return () => window.removeEventListener("enio:open-app", onApp);
+  }, [enterApp]);
   useEffect(() => {
     if (backendReady) refreshAccounts();
   }, [backendReady, refreshAccounts]);
@@ -659,6 +717,20 @@ export function App() {
     } catch {
       /* As above. */
     }
+    // And for a form an agent filled in that nobody has saved: the row is
+    // written only from its card.
+    try {
+      const forms = await pendingForms(convId);
+      if (forms.length > 0) {
+        msgs.push({
+          role: "assistant",
+          content: forms.length === 1 ? "This is filled in and not saved yet." : "These are filled in and not saved yet.",
+          widgets: forms,
+        });
+      }
+    } catch {
+      /* As above. */
+    }
     return msgs;
   }, []);
 
@@ -880,6 +952,7 @@ export function App() {
           controller.signal,
           convId,
           canvas?.path ?? null,
+          appOpen ? { id: appOpen.id, row: appRowRef.current } : null,
         )) {
           if (event.type === "tool") {
             tools.push(event.name);
@@ -1025,7 +1098,7 @@ export function App() {
         direct({ type: "turn-end", error: failed });
       }
     },
-    [backendReady, canvas, capabilities, conversationId, direct, messages, sessionFiles, speakReplies, streaming],
+    [appOpen, backendReady, canvas, capabilities, conversationId, direct, messages, sessionFiles, speakReplies, streaming],
   );
 
   // Only when the handoff skill is actually installed: a button that sends
@@ -1158,11 +1231,22 @@ export function App() {
     return !!result?.ok;
   }, []);
 
+  const inApp = Boolean(appOpen);
+  const inAppInfo = inApp ? (capabilities.apps ?? []).find((a) => a.id === appOpen.id) : null;
+  // A full-width canvas gives way to an app: one thing fills the window.
+  const canvasFull = Boolean(canvas?.full) && !inApp;
+  const appTabs = inApp && narrow;
+  // A row's tab with no row behind it is the list.
+  const pane = appPane === "row" && appRowTab === null ? "list" : appPane;
+
   return (
     <TooltipProvider delayDuration={300}>
-    <div className="flex h-screen flex-col bg-background">
+    {/* The insets are zero in the desktop window. On a phone they keep the
+        composer off the home bar and the edges out from under a notch. */}
+    <div className="flex h-dvh flex-col bg-background pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <StatusBar
         {...status}
+        loaded={loaded}
         context={context}
         onNewChat={newChat}
         project={project}
@@ -1180,6 +1264,7 @@ export function App() {
         onPipelines={() => setPipelinesOpen(true)}
         onMemory={() => setMemoryOpen(true)}
         onNotes={() => setNotesOpen(true)}
+        onApps={() => setAppsOpen(true)}
         meeting={meeting}
         onToggleMeeting={capabilities.voice?.transcription ? toggleMeeting : undefined}
         onSkills={() => setSkillsOpen(true)}
@@ -1204,6 +1289,19 @@ export function App() {
         }}
         onOpenSkills={() => setSkillsOpen(true)}
         onOpenPipelines={() => setPipelinesOpen(true)}
+      />
+
+      <AppsDialog
+        open={appsOpen}
+        onOpenChange={setAppsOpen}
+        onOpenApp={(id) => enterApp(id)}
+        onChanged={async () => {
+          // Adding the first app adds an agent and its tools; removing the
+          // one that is open leaves nothing to show.
+          const caps = await fetchCapabilities();
+          setCapabilities(caps);
+          setAppOpen((open) => (open && !(caps.apps ?? []).some((a) => a.id === open.id) ? null : open));
+        }}
       />
 
       <CommandsDialog
@@ -1340,21 +1438,82 @@ export function App() {
       {/* Keyed on the mode: remounting the group is what lets a lone canvas
           panel normalize to the full width, and keeps the saved split layout
           from absorbing a one-panel arrangement. */}
+      {/* Inside an app the arrangement is its own: the app on the left,
+          the conversation its column on the right. The canvas and the
+          avatar's panel wait outside; both come back on leaving. */}
+      {/* Too narrow for both: tabs. The two panels below stay where they
+          are and the one not in front is hidden, not unmounted, so the open
+          row, the search and the thread's place all survive a switch, and
+          dragging the window across the line loses nothing. */}
+      {appTabs && <AppTabs app={inAppInfo} row={appRowTab} pane={pane} onPane={setAppPane} onLeave={() => setAppOpen(null)} />}
+      {/* Not keyed on being in an app: a new key is a new chat column, and
+          entering or leaving an app then showed the thread from its top,
+          took Undo off a card just saved and dropped what was typed into a
+          waiting one. The panels carry ids, and the split is remembered per
+          set of them, so the app's split and the canvas's stay apart. */}
       <ResizablePanelGroup
-        key={canvas?.full ? "canvas-full" : "canvas-split"}
+        key={canvasFull ? "canvas-full" : "canvas-split"}
         direction="horizontal"
-        autoSaveId={canvas?.full ? undefined : "canvas-split"}
+        autoSaveId={canvasFull ? undefined : "canvas-split"}
         className="min-h-0 flex-1"
       >
-      {!canvas?.full && (
-      <ResizablePanel id="chat" order={1} defaultSize={58} minSize={35} className="flex min-w-0 flex-col">
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      {inApp && (
+        <>
+          <ResizablePanel id="app" order={0} defaultSize={64} minSize={40} className={cn(appTabs && pane === "chat" && "hidden")}>
+            <AppSurface
+              key={`${appOpen.id}:${appOpen.nonce}`}
+              appId={appOpen.id}
+              initialView={appOpen.view}
+              initialRow={appOpen.row}
+              onClose={() => setAppOpen(null)}
+              onRowOpen={onAppRow}
+              stacked={appTabs}
+              showing={pane === "row" ? "row" : "list"}
+              onPane={onAppPane}
+              onRowTab={setAppRowTab}
+            />
+          </ResizablePanel>
+          <ResizableHandle withHandle className={cn(appTabs && "hidden")} />
+        </>
+      )}
+      {!canvasFull && (
+      <ResizablePanel
+        id="chat"
+        order={1}
+        defaultSize={inApp ? 36 : 58}
+        // 30 and not less: at the narrowest window that still splits, less
+        // is a column the composer's own buttons do not fit in.
+        minSize={inApp ? 30 : 35}
+        className={cn("flex min-w-0 flex-col", appTabs && pane !== "chat" && "hidden")}
+      >
+      <div className="relative flex min-h-0 flex-1 flex-col" {...paneProps("chat", appTabs)}>
       <main ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto">
         {!backendReady ? (
           // Booting used to render the launcher greyed and silent -- which
           // reads as broken, not busy. The main process narrates each phase;
           // this is where that narration belongs.
           <BootScreen status={status} />
+        ) : messages.length === 0 && inApp ? (
+          // Inside an app the launcher would offer everything else. What
+          // belongs here is the one thing this column is for.
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center" data-testid="app-chat-empty">
+            <AppIcon name={inAppInfo?.icon} className="size-6 text-muted-foreground" />
+            <p className="text-sm font-medium">Ask {inAppInfo?.name ?? "this app"}</p>
+            <p className="max-w-xs text-xs text-muted-foreground">
+              Messages here go to {inAppInfo?.name ?? "the app"}: add to it, change what is there, or ask what it holds.
+            </p>
+            {inAppInfo?.example && (
+              <button
+                className="mt-1 rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
+                onClick={() => {
+                  setInput(inAppInfo.example);
+                  composerRef.current?.focus?.();
+                }}
+              >
+                “{inAppInfo.example}”
+              </button>
+            )}
+          </div>
         ) : messages.length === 0 ? (
           // Tiles prefill and hand over the caret; the user finishes the
           // sentence, so the turn is theirs. The old wiring sent immediately.
@@ -1367,6 +1526,9 @@ export function App() {
             onOpenPipelines={() => setPipelinesOpen(true)}
             onRecordMeeting={capabilities.voice?.transcription ? toggleMeeting : undefined}
             onOpenNotes={() => setNotesOpen(true)}
+            apps={capabilities.apps ?? []}
+            onOpenApp={(id) => enterApp(id)}
+            onOpenApps={() => setAppsOpen(true)}
             onEnableDesktop={async () => {
               await enableDesktopControl();
               // The registry just changed shape; the tiles follow it.
@@ -1406,7 +1568,7 @@ export function App() {
                 {m.restored && !messages[i + 1]?.restored && (
                   <div className="flex items-center gap-3 py-1 text-[11px] text-muted-foreground">
                     <div className="h-px flex-1 bg-border" />
-                    earlier conversation{m.restoredAt ? ` · ${ago(m.restoredAt)}` : ""}
+                    earlier conversation{m.restoredAt ? ` · ${ago(m.restoredAt, { justNow: "just now" })}` : ""}
                     <div className="h-px flex-1 bg-border" />
                   </div>
                 )}
@@ -1448,6 +1610,9 @@ export function App() {
       )}
       </div>
 
+      {/* Nothing under the starting screen until Enio is up (`loaded`). */}
+      {loaded && (
+      <>
       {/* Above the composer rather than in the thread: it is a property of the
           app, not of anything that was said, and it must not scroll away. */}
       <div className="shrink-0 px-4 pb-2">
@@ -1532,10 +1697,12 @@ export function App() {
         onToggleVoice={() => (voiceLoopRef.current ? teardownVoiceRef.current() : enterVoiceMode())}
         onVoiceInterrupt={() => voiceLoopRef.current?.interrupt()}
       />
+      </>
+      )}
       </ResizablePanel>
       )}
 
-      {canvas && (
+      {canvas && !inApp && (
         <>
           {!canvas.full && <ResizableHandle withHandle />}
           <ResizablePanel
@@ -1556,12 +1723,13 @@ export function App() {
               // The Skills dialog mounts an editor of its own on top; one
               // ⌘S must not save two different files.
               hotkeys={!skillsOpen}
+              saveHandle={canvasSave}
             />
           </ResizablePanel>
         </>
       )}
 
-      {avatarMode === "panel" && avatarCap && !canvas?.full && (
+      {avatarMode === "panel" && avatarCap && !canvasFull && !inApp && (
         <>
           <ResizableHandle withHandle />
           <ResizablePanel id="avatar" order={3} defaultSize={24} minSize={16} maxSize={40}>

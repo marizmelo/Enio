@@ -8201,3 +8201,1586 @@ and each area names the page that owns the detail.
 **The cost, accepted:** the list repeats the other pages, and the test sees
 only variables, tools and links in it. A row can go stale with nothing
 failing. The test does hold the figure to the agents that exist.
+
+### Apps: one agent for all of them, and a form a person saves (December 2026)
+
+The idea was that an agent is really an app: data, views, actions and a
+guide, like Airtable or Glide, with the computer behind it. Notes, the
+outbox, assets and the Reminders pack were each already "rows, a card the
+harness draws, a few actions, a guide", written by hand each time with no
+shared table or form. And betalaunch (the owner's other project) had
+already worked out the app model: closed field types, collections,
+references, formulas with no `eval`, and standard modules as the way one
+app uses another.
+
+Taken literally the idea breaks three invariants. A router entry per app
+is near-identical descriptions the router picks among at random; a tool
+per action is the six-tool limit gone at the second app; and a model that
+writes queries or draws views is generating, its weakest side.
+
+**Chose:**
+
+- **One specialist, `keeper`, for every app, and the harness picks the
+  app** (`app-pick.ts`): the app the person is inside, one the message
+  names, one whose own words are in it, the one that covers the others
+  through `uses`, otherwise a question with the apps as buttons. For the
+  turn the tools are described in that one app's collections and fields.
+- **Four generic tools and no more**: `show_view`, `find_records`,
+  `add_record`, `change_record`. An app adds none.
+- **betalaunch's schema, copied** into `src/apps/schema/` (adapted from
+  zod 4 to zod 3), with views as a closed set bound to a collection in
+  place of its free-form pages. An Enio app stays a subset of a betalaunch
+  app.
+- **An app is one folder, rows included**: `app.json`, `SKILL.md`,
+  `data.db`. Rows are JSON per record with a change log for Undo; no table
+  is made at run time. A cross-app index of titles is derived and rebuilt
+  by stamp.
+- **Apps meet only through modules.** Contacts is a module and an app;
+  Follow-ups declares `uses: contacts (readwrite)` and addresses
+  `contacts.people`. `access` is enforced at the write, which betalaunch
+  declares and never checks. A module in use is not removed.
+- **The model fills, a person saves.** Both writing tools end the turn on
+  a form card; an authed route writes the row, once.
+- **Enio's own are "apps" and the Mac's are "computer apps"**, in the
+  window and in the code. The editor picker moved to `computer-apps.ts`
+  and `/computer/apps`.
+- **Nothing is added by default.** Contacts and Follow-ups ship in
+  `examples/apps/` and a person adds them. With none added the router,
+  the registry and every prompt are what they were.
+
+**Measured** (`scripts/app-bench.mjs`, Qwen3 4B, an idle server; routing
+on 16 requests of which 6 belong to other agents, then turns with the
+keeper forced, judged on the form and the calls and with every reply
+read):
+
+| Run | Routes | Turns | What the replies showed |
+|---|---|---|---|
+| 1 | 16/16 | 10/16 | Statements were searched, not logged; "Tom Reed moved to Hooli" was echoed back with no call |
+| 2 | 16/16 | 15/18 | Forms held a next step and a follow-up day nobody said; a kind not on the list ("coffee") bounced and derailed the retry |
+| 3 | 16/16 | 17/19 | For "Ana" the model picked one of two; a summary was copied from the rows looked up for the turn; "moved to Hooli" became a second Tom Reed |
+| 4 | 16/16 | 19/19 | The "which Ana?" question named Follow-ups as where the people are; a "Followed up: no" nobody said |
+| 5, three passes | 48/48 | 57/57 | The three passes are the same replies nearly word for word: this is 19 requests, not 57 |
+
+Every one of those 19 is a first message. The window is where the next
+fault showed, on the second: after "add Ana Clair from Acme" was saved, "I
+talked to Ana today about the quote" was answered in the harness's own
+words with nothing called, taken back, and asked for again. So four cases
+in a thread were added, each after a saved card, with the thread as text
+the way the window leaves it:
+
+| Thread shown to the model as | In a thread (4 requests × 2) | What happened |
+|---|---|---|
+| The text it is | 2/8 | Three told requests of four answered with no call; one ended on the floor reply; one said "the record is now in the app" and nothing caught it |
+| The text, without the harness's own lines | 6/8, and the 6 are wrong | The earlier request stood unanswered and was done again: a second Bruno Dias beside the Mara Voss asked for |
+| The calls they were, with a result | 8/8 | First call right each time, nothing redone |
+
+With that built, the whole bench (23 requests × 2) is 45/46, the miss
+being "A conversation was logged for Tom Reed today. Would you like to
+add a summary?" with nothing called, which passed as a question back.
+With that caught too, the threaded cases fill the right form 12 times of
+12 and need the send-back first in 3 of them, all the same request, which
+in the run before needed it in none: the minute on the newest message is
+the only thing that differs between two runs, and this one sits on that
+edge.
+
+Each row's faults were fixed in the harness before the next, never in the
+prompt, and each fix is the same move as somewhere else in this file:
+
+- **Told or asked.** A closed grammar (`tellsApp`) reads whether the
+  message tells the app something, and on such a turn the two reading
+  tools are withheld. Offered them, the model's first move on "I talked to
+  Tom today" was to search for Tom and report what it found.
+- **Told and nothing called** is sent back once and then ends on a floor
+  reply (`keeperIdle`), the operator's "asked to act and proposed nothing"
+  again.
+- **Only what was said** (`apps/said.ts`): the note check (`noteAdds`),
+  for fields, by type. A day is one the request names, and the harness
+  works the days out. A required `longText` that is mostly not the
+  person's is replaced by their sentence, which is why Follow-ups'
+  `summary` is `longText`: as a short `text` title it was dropped
+  instead, and the card came back with nothing in its one required field.
+- **Which row is the person's to say.** A reference the model passes is
+  held to the request's own words; two candidates is a question whatever
+  the model chose. The button re-sends with "(I mean Ana Souza)", and
+  because the model then passed "Ana" again, a title written out in full
+  in the request settles it.
+- **A choice not on the list is dropped, not bounced**, when the field is
+  optional. The bounce cost a retry that went somewhere else entirely.
+- **A new row named like one that is there is a change to it.**
+- **The rows looked up for a turn are not "said"**, and a named person's
+  related rows are shown for a question only.
+- **An earlier form is shown to the keeper as the call it was**
+  (`formsAsCalls`). A thread reaches a turn as text, so a filled form is a
+  reply reading "I filled in a new person…" with "You saved…" under it:
+  two examples of the work being done by saying so. They are turned back
+  into `add_record` or `change_record` with a result that says what became
+  of the form, read off the harness's own text so a restored thread and a
+  live one are the same. Hiding the lines, the note writer's fix, is the
+  second row of the table. The outbox and plans leave the same kind of
+  line in a thread and may have the same fault; not looked at.
+- **A reply that says a row was written is sent back**, whatever the
+  message was (`claimsRowWritten`): no tool of the keeper's writes one.
+  In the passive ("was logged") only on a turn that told it something,
+  because in an answer that is true of an old row.
+- **Every sentence names the app the row lives in** (`homeName`). A person
+  filled in from a Follow-ups turn was "saved to Follow-ups" on the card,
+  its button and the outcome. Seen in the window, not in a test.
+
+`scripts/route-bench.mjs`, the same install with and without the two apps
+added (`ENIO_APPS_DIR` pointed at a copy):
+
+| | Held-out (46) | Boundary (81) |
+|---|---|---|
+| Fast tier, without and with | 36 | 63 |
+| Model tier, without | 45 | 72 |
+| Model tier, with | 44 | 74 |
+| Combined at the threshold that ships, without | 44 | 73 |
+| Combined, with | 44 | 75 |
+
+The fast tier did not move by one request. On the model tier six answers
+changed on the boundary set, four for the better and none of those about
+apps: one more entry in the prompt reshuffles the close ones, which is
+the size of difference this bench cannot tell from nothing. What did move
+for a reason is **contact lookups**. The set has three ("what's Priya's
+phone number", "what's Marta's number", "look up Ricardo's phone number"),
+all the planner's without apps; with Contacts added two went to the
+keeper and one to the librarian. With no account connected the keeper is
+the right answer. With an account that holds contacts there are two homes
+for the question and the router is choosing between them, which is the
+choice this design says the harness makes: the default per job, slice 2.
+Until then a person with both gets Enio's Contacts, and a name that is
+not there is said to be not there.
+
+Three requests were watched and are not counted, because either answer
+can be defended: "remember that Ana moved to Acme" went to the keeper
+(with Contacts added it is a change to a person; without, the librarian's),
+"what's Ana's email address?" to the planner (`find_contact`), and "remind
+me to call Tom at 5pm" to the operator.
+
+**Rejected:**
+
+- *A router entry per app, and a tool per action.* Above.
+- *SQL from the model, or a `where` it writes.* A view's rule is a formula
+  in the manifest; a search is a string the harness matches.
+- *App rows in `memory.db`.* They are the person's data, like notes, and
+  should copy with the folder. Memory is derived from transcripts and can
+  be rebuilt; rows cannot.
+- *An index that is the truth, or FTS in it.* It holds titles, for finding
+  a name in a message. Rows are filtered in JavaScript: an app is hundreds
+  of rows, and a query compiler is a thing to get wrong.
+- *Apps reading each other's tables outside a declared `uses`.*
+- *Free-form pages, and sharing betalaunch's runtime.* Its pages need a
+  large cloud model to author.
+- *Enio judging which app is "better", or keeping a default it inferred
+  from an answer.* A default per job, set by a button that says "Always
+  use this", is the next slice and is the person's setting.
+- *A tool that writes a row.*
+- *Fixing the faults above in the keeper's prompt.* It already said "fill
+  in only what was said".
+- *Rebuilding the seven agents as apps, and the builder first.* (Since
+  built, ahead of slices 2 and 3: see "An app is made in the window: a
+  design, and the harness writes the rest". What this line declined
+  still held: there were two working apps, measured, before there was a
+  way to make one.)
+- *The record tools in single-agent mode.* With routing off the registry
+  is what the model sees, and four more definitions push the web tools off
+  the end of the list. Apps are still used from their window.
+
+**Different from the plan as approved**, and why: the index is
+`apps/cross-index.ts` with titles only; the shipped folder is
+`examples/apps/followups` (an id cannot hold a hyphen); the `record`
+widget was folded into `records` and `form`; location, audio and members
+field types were left out of the copy; `find_records` takes `query`
+because `text` is a name the traits test reserves for arguments that
+carry a document; `@contacts` is read by `namesApp`, not `mentions.ts`,
+which resolves agents and skills.
+
+**Not built, and when:** the default home per job and "Always use this"
+(slice 2, with Contacts reaching the mail agent); automation steps that
+read and write an app, and with them writing without a person (slice 3);
+the builder; Board, Chart and Calendar views; bringing people in from the
+Mac or an account.
+
+(Since built, and before the two slices listed ahead of it: the builder.
+See "An app is made in the window: a design, and the harness writes the
+rest" and the two entries after it. Slices 2 and 3 are still not built.)
+
+**Open:**
+
+- Contact lookups with both Enio's Contacts and an account's contacts:
+  above. This is the one measured cost of adding an app.
+
+- Whether "remember that Ana moved to Acme" should be the keeper's. It is
+  news about a person in an app, and it is also the librarian's oldest
+  example.
+- `tellsApp` is English, like every grammar here.
+- A summary replaced by the person's own sentence reads as typed ("I
+  talked to Tom today about the renewal"). It is true and it is not a
+  summary; whether to ask the model again with its additions named was
+  not tried.
+- One threaded request still needs the send-back some of the time. It
+  ends right; the person waits two seconds longer and reads "Filling it
+  in".
+- A saved card stays in the thread as a whole disabled form. It should
+  fold to a line.
+- Nothing here has been used for a week by a person. The bench is 23
+  requests somebody wrote in an afternoon, and the first 19 hid a fault
+  the fourth message in the real window found.
+
+### An app in a narrow window: a sheet for two panels, tabs for three (December 2026)
+
+An app's view was three fixed columns (views 11rem, the list, the open row
+20rem) beside the conversation. At the window's default size the list
+between them was 208 pixels wide; at the window's minimum the conversation
+column wrapped its notice one word to a line; in a phone's browser the
+page was laid out 980 wide because it had no viewport tag at all.
+
+**Chosen.** Room is given up in steps, each by the width of the box it is
+about and not the window's, because the app's box is a panel a person
+drags:
+
+| Box | What changes |
+|---|---|
+| app box under 48rem | the views are a strip across the top, not a column |
+| app box under 42rem | the open row is a sheet over the list, with a scrim; the list is inert under it |
+| a table's own box under 28rem | rows are listed under their names, each value with its column's label |
+| window under 900px | the app and the conversation are tabs, with the open row as a third |
+
+Two panels that do not fit lie one over the other. Three do not: a row
+over a list over a conversation is a stack to unwind before the person can
+get back to what they were saying, and the point of an open row is that
+the next message is about it. So three is tabs, all three mounted, the one
+not in front hidden.
+
+**Rejected:**
+
+- *The window's own sheet component for the row.* It is modal and belongs
+  to the whole window: it would cover the conversation and hold the
+  keyboard. The row is laid over the list inside the app's box.
+- *Media queries for what is inside the app.* A 1,400-pixel window with
+  the divider dragged left has a 450-pixel app in it. Only the tabs go by
+  the window, because only they are about the window.
+- *Scrolling a table sideways when it is narrow.* It hides the column the
+  person came for and shows no sign there is one.
+- *A second, separate layout for phones.* One tree, the same components,
+  so a fix to the form is a fix everywhere it is drawn.
+- *Unmounting the panel that is not in front.* The open row, the search
+  and the thread's place would be lost on every switch, and on every drag
+  of the window across 900.
+- *Remounting the panel group when the window crosses the line.* Same
+  loss. The group keeps its key and the hidden panel keeps its size.
+
+**Also done, because "narrow" turned out to include a browser:** a
+viewport tag, `dvh` for the root, safe-area padding, 16px inputs and
+40px targets under a coarse pointer, icon buttons named for a screen
+reader, rows that open from the keyboard, and the preflight answer listing
+the methods the window sends (it said GET and POST; a browser refused
+every DELETE, PATCH and PUT before sending it. `cors.test.ts` holds the
+list to the window's sources).
+
+**What a review of the first version found, all of it at a join:**
+the panel group was keyed on being in an app, so entering one remounted
+the conversation (the thread from its top, Undo gone from a card just
+saved, typing gone from a waiting one), and the canvas, put away for the
+app, forgot what was unsaved in it. The sheet took the keyboard from the
+message box whenever the app's box was hidden, because a hidden box
+measures zero and zero read as narrow. Focus fell to the page when a
+control in the row went away under the finger, never moved to the row in
+tabs, and was not given back on closing. A double-click on a row opened
+it and closed it, the second press landing on the scrim. Each is fixed
+and was checked in the window; none could have been seen by the suite.
+
+**Not built:** a bottom tab bar on phones (the composer is at the bottom
+of the one tab that needs the keyboard); swipe between tabs; the other
+dialogs, which were not looked at below 700 wide; folding the top bar's
+buttons into a menu (the row scrolls sideways instead).
+
+**Open:** whether the window is ever served to a phone at all. The agent
+listens on loopback and the window's address for it is a constant, so
+today a phone reaches this only through something a person sets up. The
+layout was checked in a browser against a scratch agent, at 375, 700,
+768, 1000 and 1280 wide; the packaged window was not rebuilt.
+
+### An app is made in the window: a design, and the harness writes the rest (December 2026)
+
+The owner asked for a way to make an app by describing it: written by
+Enio's own model or by a bigger cloud model, picked in a selector that
+defaults to Enio, and covering data, views, automations and the shared
+apps it depends on (contacts, tasks, calendar). Until then a new app was
+a folder written by hand, and the apps entry above lists "the builder
+first" as rejected and the builder as not built, behind two slices.
+
+It was built in four parts, the first with no model in it. This entry
+is that first part: a person makes an app in the window. The next two
+are a model drafting one, and changing one that has rows.
+
+**The order was reversed, and it was the owner's call.** What the apps
+entry declined was the builder before there was a working app, and that
+held: Contacts and Follow-ups were built and measured first, and they
+are still the only apps the keeper has been measured on. What changed is
+what came after. The default home per job (slice 2) and automation steps
+that read and write an app (slice 3) were listed ahead of the builder.
+Neither is built, and the builder came first because it was asked for.
+No other reason is on record and none is claimed here. What it costs is
+said below: a made app can be a second home for something Enio already
+does, with nothing yet that chooses between the two, and an app has no
+automations.
+
+**Chose:**
+
+- **What a person edits is a design, and the harness compiles it**
+  (`src/apps/design.ts`). A design is the person's part and nothing
+  else: a name, an icon, what the app is for, the things it keeps (what
+  one is called, what several are called, which field one is called by,
+  and its fields, each of one of thirteen kinds), the views that are
+  ticked, words, and one example sentence. The harness writes
+  `app.json` and `SKILL.md` from it (`normalizeDesign` gives the ids,
+  `compileDesign` the rest): titles, every view's columns, order and
+  formula, the floor of the words, the guide and its front matter.
+  Nothing the model reads on a later turn, and nothing the
+  loader checks, is typed. `design.json` is kept in the app's folder
+  beside the two, because a manifest cannot be turned back into a
+  design, and it is what a later change starts from.
+- **A view is one of six templates**: all, recent, not yet, due, the
+  last of one thing per another, and quiet for a number of days. The
+  harness offers the ones the fields allow and writes each whole. Nobody
+  types a formula. The test of the list is Follow-ups: built from a
+  design it has the fields, kinds, options, `uses` and formulas of the
+  one that ships (three names apart) and shows the same rows in the same
+  order in all four views.
+- **A thing is called by one of its fields, or it is entries.** Books
+  are called by their title. Expenses are called by nothing: each is its
+  own row. It is asked because of a rule that was already there: a new
+  row whose title is one already there is a change to that row
+  (`tools/records.ts`), and a second "Starbucks" has to be a second
+  expense. An entries thing is titled by a needed long text or by
+  nothing; a row is never called by a long text, a tick, a choice or
+  something it belongs to; and the first date of an entries thing starts
+  as now.
+- **Making a design whole never refuses, and the check returns every
+  issue.** The editor has no Save button: it saves half a second after
+  the last key, so a save arrives mid-word and cannot be a refusal.
+  `normalizeDesign` makes whatever arrives whole and says in notes what
+  it dropped. `checkManifest` (`src/apps/check.ts`) is what stops Add,
+  and it lists everything at once, where the loader answers with its
+  first issue and would send a person round once per mistake.
+- **In a draft an id follows its label.** Fixed at the first save, the
+  id of "Follow up on" would be `fol`, and the keeper would be shown it
+  for as long as the app lived. A reference follows the item it arrived
+  with and not the id, so a rename never hands a reference to a
+  neighbour. Once an app has rows the rule is the opposite one (two
+  entries down).
+- **The example is the person's own sentence, and Add waits for it.**
+  It becomes the app's line in the router's prompt, and the examples are
+  the router. (Changed the same month for a drafted app, which now comes
+  with one: see "New app is two ways, and a draft comes ready to add".
+  Add still waits for one on an app made by hand.)
+- **Words: the nouns, then the person's own.** A word another app
+  already has is kept and flagged ("you will be asked which app you
+  mean"). A noun Enio already has a home for (todos, tasks, a calendar,
+  events, appointments, reminders, notes, email, contacts: a closed
+  table) is flagged before Add: "A message that does not name this app
+  may go there". A flag stops nothing.
+- **The guide is a template of limits**: what the app keeps, what one
+  row needs, that entries are each their own row, and "Fill in only what
+  the user said. Nothing is saved until the user saves the form." It
+  fits 700 characters by dropping sentences from the end, never by
+  cutting one, and it shows no call. That is the Reminders guide again:
+  shown a call, the model gave it back as the call.
+- **The text rules are the formats the harness reads back.** One line
+  each, because each string is a line of the keeper's prompt. No double
+  quote in the name, the nouns or the example, which are written inside
+  quotes. No colon in a field's name, and no ", " or " → " in an
+  option's: a form's account in a thread is `- <label>: <value>`, a
+  change is `<old> → <new>`, and `formsAsCalls` reads both back. Control
+  tokens are refused in every string and in the guide.
+- **A draft is a folder under `.drafts`, and Add is one rename.** A save
+  names the revision it was made from, and an old one is answered with
+  the newest, so two windows cannot write over each other. Add checks
+  again against the apps as they are at that moment, writes the app
+  inside the draft's own folder, moves it into place with one rename,
+  and asks the loader for it: refused, it is renamed back and the draft
+  is as it was. No half of an app is ever where the loader looks. The
+  index and the registry are brought up to date before the route
+  answers, so there is no restart.
+- **A person field is text until the person ticks "A person from your
+  Contacts".** Ticked, the app uses Contacts, and Add brings Contacts
+  with it and says so on the button ("Add app and Contacts").
+- **Two apps never have one name.** Equal names only, with case, spaces,
+  hyphens and underscores taken out. "Work contacts" beside Contacts is
+  allowed: telling those two apart is the picker's work.
+- **Unfinished, Removed, Put back.** A draft that was left is listed as
+  Unfinished with Resume and Discard; one nothing was put in is
+  discarded on leaving. A removed app is listed with Put back, which is
+  one rename checked as loaded, like Add, and never adds a shared app
+  unasked.
+- **A person's press, behind the token.** No tool makes, saves, adds or
+  puts back an app. There is no chat entry and no CLI.
+
+**Nothing to measure in this part.** It asks no model. What a made app
+does in a conversation is the keeper's work, and the keeper was measured
+on the two apps that ship (`scripts/app-bench.mjs`), never on an app
+made here. The bench that would do that is the next entry's, and it has
+not been run.
+
+**Rejected:**
+
+- *Edit operations as what a hand edit is* (`setApp`, `addCollection`,
+  `addField` and the rest: the first draft's "one currency", after
+  betalaunch's tool list). An editor that saves mid-word has no
+  operations to record, only a state, and the state is what has to be
+  made whole and checked. Operations came back where they fit: a change
+  a model lists (two entries down).
+- *A formula from a model, or a formula box for a person.* A view's rule
+  is chosen from the closed list and written by the harness. A box by
+  hand is possible later, with a check that every field a formula names
+  exists; today that check fails open.
+- *"Due" as a view an app starts with.* The first rule gave it to any
+  thing with one date and one tick. A plant with "Last watered" and
+  "Needs repotting" then opened on plants "whose last watered has come
+  or passed and are not needs repotting", and the keeper would have
+  answered from it. One date and one tick say which two a due view would
+  use, never that the date is a day something falls due. It is a tick in
+  the editor. A fresh design starts with "all", with "recent" only for
+  entries that have exactly one date, and with the last-per view only
+  where one field points and there is one date.
+- *A "__" join in view ids, so that two views can never meet on one id.*
+  Tried during review: every compiled view id changes shape, 11 tests
+  failed and about 54 pinned ids moved, and it still cannot tell a thing
+  called "contacts people" from `contacts.people`. Two views that would
+  meet are named in a note and a flag, and the second is not offered.
+- *A view per pointing field.* It needs the field in the view's id. When
+  two fields of one thing point at another, the view's name says "as
+  <field>". Before it did, "Teams with no match in 30 days" listed a
+  team that had played away the day before.
+- *Ids that never change once set, in a draft.* The contract's rule.
+  `fol`, above.
+- *Refusing a name that holds another app's name.* It would forbid "Work
+  contacts", even against a shipped app nobody added.
+- *Leaving out a word another app owns* (the first draft: "minus any
+  word another installed app already owns"). The word is the app's own
+  noun, and two apps with one word is a question the picker already
+  asks. It is kept, and the flag says the question will come.
+- *An example the harness writes* ("add a <singular> to <name>"). The
+  example is how the router learns to send a message like it to this
+  app, so it is asked of the person, in the words they would use.
+- *The first text field as a thing's title.* It makes every log a list
+  of named things, and a named thing told twice is one row.
+- *A person field that is a row of Contacts by itself.* It makes the app
+  use another app's rows, with write access. That is the person's to
+  say.
+- *Stepping round a folder in the way, or writing over it.* An id an app
+  has is stepped (`books_2`). A folder at that place that is not an app
+  Enio could read is somebody's, broken or not, and a `books_2` beside
+  it would be unexplained: the editor says so before Add and names what
+  to move. It is looked at with `lstat`, because a dangling link is
+  something in the way that `existsSync` does not see.
+- *A label beside every id that is not the slug of its label*, in what
+  the keeper is told. Narrowed to labels with no Latin letter or digit.
+  The wider rule rewords the shipped Follow-ups (`done`, labelled
+  "Followed up") in the very prompt `app-bench` measured.
+- *Naming the collection in the lead sentence of a change's account.*
+  Model-facing harness text the bench measured. `callOf` prefers the
+  collection that holds a row of that title instead.
+- *A marker on a draft left behind by its own Add* (the process stopped
+  between the move and the draft's removal). More state than the case
+  deserves: the name issue stops a second Add, and Discard clears it.
+- *Keeping a draft whose only content is an icon.* It leaves a row
+  called "Untitled app" for a click.
+- *Discard holding the keyboard in a confirm.* Keep does. The press that
+  asked was Return as often as not, and a held Return must not delete a
+  draft.
+- *An inode check where data files are opened.* Not needed once Put back
+  closes every open file first.
+- *Tasks and Calendar as shared apps, in this cut.* Each is a second
+  home for a job Enio already does (the planner's todos and events on a
+  connected account, Reminders, the Mac's Calendar), which is the
+  default-per-job question of slice 2, and a calendar wants a calendar
+  view. Contacts is the one shared app a design can use. The other four
+  ids stay reserved with no folder behind them.
+- *Automations as part of an app.* No step can read or write a row,
+  "automations owned by one app" was declined with the apps plan (reversed
+  the same month, in its smallest form: "An app may keep nothing and own
+  an automation", below), and
+  writing a row without a person has no checks yet. The builder defines
+  data, views and the one dependency. The request asked for more than
+  that, and this is the part of it that was not built.
+- *A tool, an entry from chat, or a CLI.* "Build me a todo app" is the
+  coder's request as often as it is this one. Asking which is the
+  note-home question again, and a slice of its own.
+
+**Found by review** (four reviewers, each finding checked by a second:
+32 findings, 28 stood), and fixed, but for the two declined under
+Rejected (the marker, and the draft that is only an icon):
+
+- *Two apps called Books.* The id of the second was stepped and nothing
+  looked at the name, so "Which app is this for: Books or Books?" came
+  back for as long as it was pressed, each button naming both. An id
+  stepped until free says nothing about the name beside it.
+- *A name with no plain letter gave the id `app`*, which any message
+  saying "app" named, and the keeper was shown fields called `field` and
+  `field_2`. Such a name is `app_<hash>` now, and a label is printed
+  beside an id that says nothing.
+- *"Needed" on a yes/no made "no" impossible to save.* It is dropped for
+  that kind and the box is not drawn.
+- *An option called "Won → Lost"* was read back from a thread as a
+  change to "Lost". Hence the option rules.
+- *A reference to a removed thing landed on the neighbour that inherited
+  its id.*
+- *The tests of a removed app's key passed with the check taken out.*
+  Anything that names a draft or a removed app is held to a pattern
+  before a path is built on it, and that held. But no key in the tests
+  needed it, and the one that does was in neither list: without the
+  pattern `recipes-x/../../../../elsewhere` moves a folder from outside
+  in as the app. The test plants that folder now. A second test, of a
+  module under another id, also proved nothing.
+- *Put back after the folder had been moved by hand showed the other
+  folder's rows*, and every save failed with "attempt to write a
+  readonly database". Put back closes every open data file first.
+- *A design with 12,000 date fields held every request for about 12
+  seconds before it was refused* (a timing of code). A request is
+  refused by count before it is made whole.
+- *A save answered 200 and left a draft too large to read back*, and *a
+  body that could not be read made a blank draft and answered 200.*
+- *One edit made while a save was on its way ended saving for the rest
+  of the session.* The save's promise finished before the line that held
+  it was assigned.
+- *A save that never answered held the person in the dialog.* Leaving
+  waits for the save, says so when it fails, and a second press leaves.
+
+**Different from the plan**, and why: a hand edit is a design, not
+operations (above). A label that slugs to nothing is not asked for
+again: it gets `app_<hash>`, `things`, `field` or `option`. Ids move in
+a draft. The default views are fewer. `canvas`, `removed` and `authors`
+joined the reserved ids.
+
+**Left as it is, on purpose:**
+
+- Two views can still meet on one id. It is said, not solved.
+- A draft folder that does not read is shown nowhere and never removed.
+  A write that dies leaves a `.tmp` file beside the draft that nothing
+  reads and nothing removes.
+- Image and file fields are not offered.
+- Put back does not bring back changes that were waiting when the app
+  was removed.
+
+**Not built, and when:** tasks, calendar, places and notes as shared
+apps (with the home question, slice 2); automations for an app (slice
+3); Board, Chart and Calendar views, so a described tracker opens as
+tables; a chat entry; pasting rows in.
+
+**Open:**
+
+- A made app that keeps todos, events or notes sits beside the agent
+  that already does. The editor flags it and nothing chooses. This is
+  the contact-lookup cost of the apps entry again, now for any noun a
+  person types, and slice 2 is still the answer.
+- The loader has no rule against two apps of one name. The name is held
+  at Add and at Put back; a folder copied in by hand with another app's
+  name loads. Whether the loader should refuse it was not decided.
+- A character that takes no room and is not a control character (a
+  zero-width space) passes the "cannot be seen" rule.
+- Nobody has used the builder for a week. The window was driven by
+  scripts in review, not lived in.
+
+### A model drafts an app: an outline, mended field by field (December 2026)
+
+The second and third parts of the builder. At the top of a new app's
+editor is "Describe it": a box of 600 characters, a menu "Written by",
+and Draft. What comes back fills the same editor a person fills by hand,
+and nothing is an app until they add it.
+
+**Chose:**
+
+- **A model returns an outline and nothing else** (`src/apps/author.ts`):
+  a name, the things (what one is called, what several are called, which
+  field one is known by), and each thing's fields with a kind from a
+  closed list of thirteen plain words. Ids, formulas, words, the routing
+  example, the guide, the icon, what is needed and what a view shows are
+  the harness's, for a design typed by hand and one a model wrote alike.
+  The worst a bad answer can then do is name a field badly, which is
+  seen in the editor before anything exists. What a model adds beyond
+  the outline (an id, a default, a formula) is ignored with no note,
+  because nothing reads it.
+- **Per field, never per reply.** One bad part is mended or dropped and
+  said in a note under the draft; the rest is kept. A kind that is not
+  on the list goes through a table of synonyms and otherwise becomes
+  text, with a note that gives the word it came as. A choice with
+  nothing to choose from is text; a text field that came with a list is
+  a choice. What the checker would refuse (a comma in an option, a colon
+  in a label, two fields of one name) is mended here and said, so the
+  editor never opens on faults the person did not make. Over a cap the
+  first are kept and the rest named: nobody chose the seventeenth field,
+  a model wrote it. A whole answer is refused only when it cannot be
+  read (or, from a cloud model, was cut short), keeps nothing, or is too
+  large to be an app.
+- **What a model may say a thing is called by is narrower than what a
+  person may pick**: the label of one of its fields that is a name
+  (text, email, web address, phone, person). Anything else makes the
+  thing entries, with a note that asks the person to choose. Wrong
+  toward entries costs a name picked in the editor. Wrong the other way
+  costs rows.
+- **A placeholder of the prompt's own shape is kept as nothing.** A
+  string that is wholly `<…>` or dots is the shape given back and not an
+  answer.
+- **Enio's model is asked one way, then another, and then it stops.**
+  First the whole app in one answer. When that cannot be read, or has no
+  field in it: the kinds of thing, then one question for each thing's
+  fields. The second way is a new question from the start and holds
+  nothing of the first answer, because a model this size shown its reply
+  and told it was wrong answers the correction. Temperature 0, thinking
+  off, no tools, a token ceiling for each question (1500 for the whole
+  app, 300 for the things, 800 for one thing's fields), at most eight
+  questions, and one deadline of 90 seconds for the press.
+- **A failure is said for what happened**, in one of five sentences: the
+  model could not draft it, did not answer, answered with an error, took
+  too long, or the description "does not say what to keep". The draft is
+  as it was after each.
+- **No worked example of a real app in any prompt.** The shape is shown
+  once with placeholders and the rest is said in words.
+- **A cloud model is never what Enio's model falls back to.** The first
+  of the five sentences names a bigger model, and that is all it does.
+  The route takes the writer as sent, refuses a body without one, and
+  never tries a second.
+- **The menu starts on Enio every time.** After it, one row for each
+  provider that holds a key, with the model that would answer. The
+  choice is kept nowhere: a provider remembered is a send that an
+  earlier day set up. This is stricter than the hand-off button, which
+  remembers its last.
+- **What a provider is sent is the text of one function, shown before
+  the press.** `cloudText`: fixed instructions, the description, and for
+  each shared app the names of what it keeps and of its fields. No row,
+  no path, nothing that says who the person is. The window says "This
+  sends the text below to {name} ({model}), with your key. Nothing else
+  leaves this computer." above that text.
+- **The press names the text that was shown, by its mark** (the first 16
+  hex characters of its SHA-256). The agent builds the text once,
+  refuses the start unless the mark is that text's (409, nothing sent),
+  and sends the string it checked. The mark ties the press to the text.
+  It is not a second key.
+- **A cloud answer is never repaired.** One that does not parse, or was
+  cut off, is a failed draft. Finding the JSON inside a fence or after a
+  sentence is not repair and is done for both; `repairJson` is for
+  Enio's model only.
+- **The page is not locked while a model writes, and a late answer is
+  held.** An answer for a draft that moved meanwhile is not applied: the
+  line says the draft changed, with Use its answer and Discard it. Only
+  one of those two ends it. Used, it is made into a design again on the
+  draft as it is then, and where that draft has things the press has to
+  say it replaces them, at the agent and not only in the window.
+- **What is typed in the box is kept by a write of its own** that names
+  no revision and moves none, so a key typed there while a model writes
+  does not make its answer late.
+- **One run to a draft, held in the process.** A restart forgets runs,
+  as it forgets a hand-off's status.
+- **No tool, turn, automation step or schedule reaches the author, and a
+  send to a cloud model is written in two places only**: the hand-off
+  and the author. Two tests hold that by walking the sources, from
+  `src/`, and first assert they found more than a hundred files.
+
+**Not measured.** Neither author has been run on a model.
+`scripts/build-bench.mjs` is written: 24 descriptions, each asked both
+ways, and then each draft that can be added is added and used through
+the router and the keeper as they run, a log told the same thing twice
+having to end as two rows. It has not been run. It needs the model
+server with nobody chatting on it, and prints the server's address and
+stops unless `ENIO_BENCH_SERVER_OK=1` says nobody is: it waits for an
+idle server. So there is no rate here for either way of asking, no word
+on which is the better, and no claim that a draft is sound. The table of
+synonyms (`TYPE_SYNONYMS`) is a guess at what the model writes, made
+before any answer of its was read, and says so above itself. Where this
+entry has a number, it is a constant in the code or a count or timing of
+code on text written by hand.
+
+**Rejected:**
+
+- *A cloud model as the fallback.* Data leaving the machine is the
+  decision that stays loud.
+- *Remembering the provider.* Above.
+- *The CLI agents in the menu.* They return a file from a background
+  job, not text. A later slice.
+- *A model that writes ids, formulas, words, the example or the guide.*
+  Above. And views are never asked of Enio's model; a cloud model may
+  pick from the six templates, and a pick that fits nothing the design
+  offers is left out and said.
+- *Refusing a whole answer for one bad part.*
+- *The first text field as what a thing is called by*, when the model
+  named none or named a field that is not a name (the contract's own
+  rule). A gym log a model called by its Date kept one workout a day:
+  the second told the same day came back as a change to the first,
+  deadlifts to squats, and Save left one row. And `called_by` given as
+  "null for entries" had been read as "the first text field": an
+  expense was called by "What on" and a workout by Exercise, and squats
+  today then squats yesterday ended as one row. Also declined with it:
+  adding a field to carry a name.
+- *"time" as a date and time* (the contract's table). The form of the
+  added app then refused a run's time: `"25:30" is not that`, and the
+  same for "45 minutes". A word for a kind that could mean two things is
+  text, and said.
+- *A filled-in example in the prompt.* The Reminders guide.
+- *Showing the model its first answer on the second ask.*
+- *Locking the editor while a model writes.* The person can go on
+  working, and what was typed meanwhile is theirs: hence the held
+  answer.
+- *Mending None, True and False in the author alone.* The fault was in
+  `repairJson` and every caller had it (tool arguments, automations,
+  plan revision, memory). Fixed once, in `model.ts`.
+- *A cap on the length of a reply, against the stall below.* Not needed
+  once the regex was gone.
+- *Sending the whole shown text back with the press.* A mark of it tells
+  the one that was shown from another.
+- *A `leaves` field in the preview, answered from where Enio's model
+  is.* Nothing read it, and Enio's address is the person's own setting,
+  which nothing here looks at. The field was dropped.
+- *Writing a held answer beside the draft so that it outlives a
+  restart.* It needs the answer on disk, which is a design of its own.
+- *A ceiling of its own on provider runs.* It is one run to a draft.
+- *A parser of imports, or a ban on computed imports, in the boundary
+  test.* The bare word wherever it stands, and a walk of what can be
+  reached, caught every way round that was tried, with a list nobody has
+  to reason about. A file that names a sender only in a comment is on
+  the list too, and that is the price.
+- *Rewording the prompts before the bench has run*: a closed word for
+  "named or entries" in place of `called_by`, taking `"fields": [ ... ]`
+  out of the shape, narrowing what a field may belong to. None answers a
+  failure that was seen. If logs come back called by a field in more
+  than a couple of cases, the closed word is the next move, with the
+  harness picking the field.
+- *The description's write as a save of the design.* It would move the
+  revision under a model's answer.
+- *A second name made up when the model's is taken.* The editor's own
+  issue says so and the person picks.
+
+**Found by review** (four reviewers, each finding checked by a second:
+32 findings, 18 confirmed and 14 in part), before any person met one,
+and fixed:
+
+- *None, True and False were rewritten inside strings.* One trailing
+  comma anywhere sent the whole reply through the mend, and a choice of
+  "None", "Mild" and "Severe" was stored with an option called "null".
+  No note, because the result parsed. A file
+  written by a tool call lost the Python in it the same way. The mend
+  now runs outside strings only.
+- *A piece of the key in an error.* A streamed error was cut at 200
+  characters and then scrubbed. A key that lay across the cut was no
+  longer the whole key, nothing matched it, and what was left of it was
+  shown. It is scrubbed and then cut, never the other way. A hand-off
+  had the same hole.
+- *The text sent was not the text shown.* `cloudText` reads the shared
+  apps from their folders each time, so "one function, called in both
+  places" was not one text: with Contacts' file edited between the
+  preview and the press, a label that was never on screen was in what
+  was sent, with the button on (to a stand-in; no provider was asked).
+  Hence the mark.
+- *The boundary test passed with a tool sending to a cloud model four
+  different ways*, and with the author adding to the text.
+- *Every thing was given the first thing's fields.* Asked about
+  invoices, the model gave the whole app again, and the reader took the
+  first thing in it: invoices came out with the client's Name and Email.
+  A reply is read for the thing asked about, by its name.
+- *The prompt's own placeholders came back as a finished draft*, named
+  "<a short name for the app>", and the quieter one, a category whose
+  options were "<first option>" and "<second option>", could be added
+  unseen.
+- *"What's the weather" ended on the sentence that blames the model and
+  points at a bigger one*, which would have been sent the same text. And
+  a 500 from a running server ended on "Check that it is running". Each
+  failure is now said where it is known.
+- *One press could ask eight answers of 1500 tokens with no deadline*,
+  on the server the person chats on.
+- *A control token that forms when a quote is taken out.* `<|im_"start|>`
+  is not one until the quote goes, and the quote went after the
+  defanging. A string is defanged again after anything is taken out of
+  it.
+- *A run of white space held the process*: about 0.8 seconds at 20,000
+  characters, 5 at 50,000 and 21 at 100,000 (the regex that cut a
+  closing fence, timed on text written by hand, not on a model). It is
+  `endsWith` now.
+- *A held answer, perhaps paid for, was dropped* by a second start, and
+  to make room among the runs that are kept.
+- *"Use its answer" went over things made by hand with nobody asked.* It
+  is the common case, since an answer is held exactly when the person
+  was adding to the draft.
+- *A good answer that could not be saved was said as "did not answer"*,
+  or thrown away under a sentence that named a path. The asking and the
+  saving are two tries now, and an answer that could not be saved is
+  held.
+- *Typing was lost while a model wrote*, the one line that said so was
+  wiped by the next key, and the description was stored nowhere until an
+  answer was applied.
+- *The bench's judge called bad drafts sound and a good one unsound*,
+  and nobody had seen it, because it could not be run without the model
+  server. It is a module of its own now, held by a test to drafts and
+  forms written by hand.
+
+What the set says: a test or a judge that needs the model server is one
+nobody runs. One function that reads the disk is not one text. And an
+answer that was asked for is the person's until they say otherwise.
+
+**Left as it is, on purpose:**
+
+- A held answer does not outlive a restart of the agent. For a provider
+  that is an answer paid for and asked for again.
+- A start has no ceiling of its own, and whoever holds the bearer token
+  can start a billed draft, having asked for the mark first. That is the
+  hand-off's standing, and `docs/remote-access.md` has to say it.
+- The preview says nothing about where Enio's model is. With
+  `ENIO_BASE_URL` pointed at another machine a draft "by Enio" leaves
+  this computer, and nothing in the section says so.
+- A long model name is cut in the menu at a phone's width. The line
+  under it names the model in full.
+
+**Not verified, and why.** Nothing was sent to a provider: that needs a
+real key, which is the owner's. The section was driven against a
+stand-in model and stand-in providers, in a browser; the real window was
+read, not driven.
+
+**Open:**
+
+- Everything the bench is for: which way of asking is the first, what
+  the synonyms should be, how often a named thing loses its name, how
+  often a description that is an app is answered with no things.
+- A cloud model is not told what to answer for a description that is not
+  an app, as Enio's is. Such an answer ends on whichever of the cloud
+  sentences fits what came back. Whether that was meant is not on
+  record.
+- The CLI agents in the menu, and an entry from chat.
+
+### An app that has rows is changed through a review, and its rows are never rewritten (December 2026)
+
+The fourth part. Every app in the Apps list has a pencil. For an app
+that can be changed it opens the same editor on a working copy of the
+app, under "Nothing changes in {name} until you have read what would
+change and approved it. Its rows are never rewritten." For one that
+cannot, it says why.
+
+**Chose:**
+
+- **A change to the app never rewrites a row.** A removed field leaves
+  the app's definition and nothing else: each row keeps its value under
+  the field's id, and Put back shows it again. The readers hand the
+  stored row whole, and what is cut is the copy that leaves for a table,
+  a form or the keeper (`currentValues`). Not in the reader, because
+  `updateRow` builds on the row as read: a reader that left old values
+  out would have the first edit of any row write it back without them,
+  with nothing shown and nothing to undo to.
+- **An id and a kind never change, and an id that ever held a value is
+  never issued again** (`everHeld`: the app as it is, every kept
+  version, and the keys the rows themselves hold). A new Pages, after
+  Pages was removed, is `pages_2`, or it would show the old numbers as
+  its own.
+- **What can be changed is a short list, and the rest is locked.** Add a
+  field or a thing, rename a field, make it needed or not, remove a
+  field, add or rename an option, remove an option nothing holds, tick
+  or untick views. Not: the app's name, what a thing is called, what its
+  rows are called by, the order of the fields it has, a field's kind,
+  removing a thing. The name is the folder; a thing's id is where its
+  rows are filed; the nouns and the titles are what every form's account
+  in every thread is written in. The editor switches those controls off,
+  a save puts them back with a note, and the review refuses them. The
+  first two are courtesy. The guard is the comparison of the installed
+  manifest with the compiled candidate, of manifest types and not design
+  types: a person field compiles to text or to a reference. The app's
+  icon, description, words and example are locked as well, "yet": none
+  touches a row, but words move the picker, and each is more rows in a
+  review that did not need them first.
+- **Only an app that is still what Enio wrote for it** (`cannotChange`):
+  `design.json` has to compile to the `app.json` beside it. Otherwise an
+  approved change would carry in, unshown, whatever a hand edit or an
+  older compiler left. Add and Approve stamp the pair (`made`), and the
+  stamp does one thing: when the two no longer agree, it chooses the
+  sentence. A pair still as Enio wrote it is told it "was made with an
+  earlier Enio, and cannot be changed here yet"; one that is not is told
+  its file was edited by hand; one with no stamp, which could be either,
+  is told both. An app that came with Enio has no design and says so.
+- **A working copy, one to an app**: a draft with a mark. It is listed
+  on the app's row ("Changes not applied yet", Continue, Discard
+  changes) and never under Unfinished, where it would be a second app of
+  that name with Add under it.
+- **The review is the agent's, and it is built from the two compiled
+  manifests**, never from the edits that were made. An edit says what
+  was meant; the comparison says what would happen, and the compiler
+  moves things nobody named (a view's columns, which date starts as
+  now). Each row of it is Added, Changed or Removed, with a line counted
+  from the rows at that moment ("3 books have one. The values are kept,
+  not shown, and come back with Put back."), and "Also:" lines for what
+  follows. What stays is counted and not listed. A difference between
+  the two that no row accounts for refuses the whole change: "This
+  change does something Enio cannot describe yet, so it was not made."
+- **Approve names what was read**: the copy's revision and a digest of
+  the review. A press after anything moved (a row saved, a form filled
+  in) changes nothing and answers with the review as it now is.
+- **Nothing is half written.** The app's three files as they are go to
+  `.versions/<n>` first. Then `design.json`, then `SKILL.md` when the
+  guide is Enio's own, then `app.json` last with the next version. The
+  app is loaded again and has to come back as that version, or the three
+  are written back. A press cut off between files leaves `app.json`
+  saying the old version, and it is mended before the app or its working
+  copy is next read (`mendInterrupted`). The rows file is no part of
+  it: it is not moved, closed or written. And the registry is not
+  rebuilt: the four record tools are worded per turn.
+- **Kept versions are never pruned.** They are where a removed field's
+  definition comes back from, what says which ids were ever in use, and
+  where a field's former labels are read.
+- **Undo last change is an ordinary change.** It makes a working copy
+  that is the design of the newest kept version and opens on its review.
+  Approving writes a new version, so Undo twice is redo with no second
+  engine. Undoing "add a thing" is the one way a thing leaves an app,
+  and only an empty one does.
+- **An option a row holds is not removed**: "12 visits are Coffee.
+  Change those first, or rename the option." Nor one a waiting form
+  holds. A rename is always safe, since rows store the value.
+- **A waiting form the change makes impossible is put away, after the
+  change is known to have landed**, and its thread is told in one line
+  the harness writes: "{app} changed, so the {thing} form that was
+  waiting here was put away: …". Only the forms the change touches.
+- **An earlier form in a thread is still the call it was after a
+  relabel.** Its lines are read by the label a field has now, then by
+  one it used to have; a line for a removed field is dropped and the
+  call made from the rest. And the keeper is told the label beside the
+  id for a field that has gone by another: `pages "Length" (a number)`.
+  An app never changed reads byte for byte as it did.
+- **Needed is asked of new rows only.** A change to a row is checked for
+  what it changes, so a field made needed does not stop a typo being
+  fixed in an old row that has none.
+- **A row's own Undo names the app's version**, and is refused after a
+  change: "{name} was changed since, so that can no longer be undone."
+- **The open app refetches its definition and does not remount.** The
+  open row, the search and what was typed are kept for what is still
+  there.
+- **A guide somebody edited by hand is left alone**, and the review says
+  so in a row of its own, the one row that reads Kept.
+- **A change can be described, to Enio's model only, and it lists
+  operations** (`src/apps/revise-app.ts`): add a field, change a field's
+  name or whether it is needed, remove a field, add an option, rename
+  one, add a thing. All of a reply is applied or none of it. Every part
+  of the app is named by a handle from a list made for the call. What
+  cannot be done here (a kind change, a reorder, removing a thing or an
+  option, renaming a thing or the app, views, putting a field back) is
+  heard by a closed grammar and answered in a fixed sentence before any
+  model is asked. One ask, and one more from the start with one line
+  added; 400 characters; twelve operations; one deadline of 90 seconds.
+  What comes of it is saved to the working copy and nowhere else, and
+  goes through the same review and the same Approve.
+- **A failure says what it means for the app, in fixed words**: "The
+  change could not be written. {name} is as it was, and your changes are
+  still here." What the system said, and the path, go to the log.
+- **No tool, automation, schedule or CLI reaches any of it.**
+
+**Not measured.** The described change has not been run on a model.
+`scripts/change-bench.mjs` is written, with the same stop as the
+builder's bench, and unrun: there is no rate for the operations, for the
+second ask, or for how often the grammar hears a real request. The
+prompt says so above itself. Nor has the keeper been replayed on an app
+after a relabel or after a put-away line: the label beside the id and
+the reading of old forms are harness-side and held by tests, and what
+the model does with them is not known.
+
+**Rejected:**
+
+- *Changing every app, the shipped ones included.* There is no function
+  from a manifest back to a design. Contacts has a module contract, a
+  hidden image field and views no template makes; compiled from a
+  design, the loader would refuse it.
+- *Loosening the gate for apps an earlier build wrote.* Below.
+- *Changing a field's kind and converting the rows.* Rows are never
+  rewritten. Add a field of the kind wanted; the old one and its values
+  stay.
+- *A change to what a thing is called, or to what its rows are called
+  by.* The title is what the index stores, what a reference is found by,
+  what the same-title rule compares, and what every "You saved …" line
+  in a thread says.
+- *Removing a thing.* Its rows would be filed under an id the app no
+  longer has, and a later thing of that name could show them as its own.
+- *Filtering removed values inside the row readers.* Above.
+- *The window comparing before it posts, as the guard.* A caller with
+  the token that posts a retyped field has to be refused whatever an
+  editor drew.
+- *Fixing every id for the life of a working copy*, which is `fol` again
+  for a field added in it; and *barring only the ids rows hold today*: a
+  value cleared, its field removed, a new field given the id, and the
+  row's own Undo writes a number back under a text field.
+- *Keeping only the old `app.json`.* Undo then restores it while
+  `design.json` still holds the undone change, and the next change,
+  compiled from the design, quietly applies it again.
+- *The review built from the edits asked for.* The person would approve
+  "Removed: Due date" and find the Due view gone.
+- *Approve that applies whatever the copy holds by then.* "12 books have
+  one" can be 13 at the press.
+- *Undo as files copied back, or a stack of undos, or a history to
+  browse.*
+- *A `removed` list in `design.json`, or the schema's `hidden` flag, as
+  where Put back reads from.* A hidden field is still accepted by the
+  value check, still searched, and still counted against the cap of 16.
+- *Putting away every waiting form on any change, and "You discarded
+  the…" as its line.* A relabel puts nothing away, and the person
+  discarded nothing.
+- *Saying the cost of a relabel at Approve and paying it* (the plan). An
+  old form that no longer reads stays in the thread as text with its
+  "You saved…" line gone, the earlier request stands unanswered, and the
+  model does it again: the second Bruno Dias of the apps entry.
+- *Removing an option whatever holds it.* A row would hold a word the
+  app does not list.
+- *Remounting the app's view when its definition changes.* The narrow
+  window entry, above.
+- *Always rewriting `SKILL.md`.* Its "A book needs…" line moves with
+  every relabel, and a guide a person tuned would be replaced by a
+  change that looked unrelated.
+- *A cloud model, or the person's CLI agent, for a described change.*
+  The app's definition would be what leaves. Enio only.
+- *Asking the model for the revised design whole.* The automation
+  editor's measurement, above: asked for the whole thing back, a model
+  this size drops what the request never mentioned. Here a dropped field
+  is a removed one.
+- *Letting a kind change through to the model and refusing its reply.*
+  The grammar answers the same way every time, with nothing asked.
+- *A timestamp rule for a row's Undo after a change.* A row change's
+  time is the caller's clock, and the tests write fixed dates: it would
+  refuse every Undo in the suite.
+- *A null-prototype object for the counts*, for the fault below. A test
+  compares the counts with `{}` under strict equality. They are read as
+  own entries instead.
+- *Moving a put-back field to where it used to be.* The order of an
+  entries thing's fields is held so that a change does not rename every
+  row. The review says what follows from it.
+
+**Found by review** (five reviewers, each finding checked by a second:
+39 findings, 25 confirmed, 13 in part, one refuted), and fixed but for
+four, the first four under "Left as it is":
+
+- *A field called Constructor.* The counts were kept in a plain object
+  and read with `?? 0`. For the key `constructor` that is Object's own
+  function, the "count" became a string, and every `n > 0` was false: an
+  option two rows held was removed with no refusal, and a removed
+  field's values were never offered back. Three other files had already
+  guarded that very name with a test. A table keyed by a person's words
+  is read with `Object.hasOwn`, in every file that has one. The check
+  after the fixes found the sibling: a row with nothing under such a
+  field showed the function's own text, at every plain read of a row.
+  Guarding each read was declined for the same reason three guards had
+  already missed a fourth file. An id derived from a label now steps past
+  any name a plain object answers to, and the loader refuses a
+  hand-written app that has one. An app made before keeps its pinned id
+  and still shows that text for an empty value; no such app is known.
+- *The compiler had drifted under apps already made, inside this same
+  piece of work.* Between the first part and the fourth it changed four
+  ways (a needed yes/no lost `required`, a view over two pointing fields
+  gained "as <field>", the fallback id gained a hash, an untitled thing
+  stopped being called by a long text), and an app the first build made
+  with one of those shapes read as "edited by hand", with Change and
+  Undo refused under a sentence that was untrue. The gate was not
+  loosened. A test now holds the literal bytes of made apps and says in
+  its failure "Do not update this fixture: give made apps a way across
+  first", and the stamp lets the true reason be said. A check of "is
+  this what we wrote" is a promise never to change what we write.
+- *A row's Undo pressed after the app changed* wrote back a choice the
+  app no longer lists, wrote a deleted row back under a thing the app no
+  longer had and answered 200, and in one order made Put back refuse for
+  good. A handle that outlives a change to what it acts on says what it
+  was issued against.
+- *A conversation deleted under a waiting form.* The form stayed pending
+  with no card anywhere, was counted in reviews, and blocked Undo with
+  "Save or discard it first" to a person with no way to do either.
+  Deleting a conversation puts its forms away, and ones orphaned before
+  that are put away ahead of any press that counts forms. State that
+  blocks a person has to be reachable by that person.
+- *The keeper was told only ids after a relabel.* Notes renamed Review
+  is still `notes`, and a new Notes is `notes_2`, so its account of the
+  app was the same before and after, and a value passed under the id it
+  was shown landed under the renamed field.
+- *The grammar refused ordinary requests.* Written to hear what cannot
+  be done, it heard "change books to have a rating" as renaming the
+  thing and "put a rating after pages" as a reorder. A refusal that
+  fires before the model is a wrong answer with nothing behind it; a
+  miss costs nothing, because the request goes to the model as before.
+  It reads only what it is sure of, and the test holds the sentences it
+  must not catch.
+- *A reply with two changes and no list around them had its first taken
+  as all of it.* One answer or none.
+- *A press cut off between files read as a hand edit*, "Discard these
+  changes", on routes that read the copy without mending first. *A press
+  that wrote nothing said the app could not be put back.* *Errors showed
+  the errno and the whole path*, for a draft of a new app as well; those
+  are fixed words now too ("The draft could not be written.").
+- *The Undo review left by Escape* stayed as "Changes not applied yet",
+  took Undo off the row, and opened to be typed into under the undo's
+  heading. Any way out but Approve is "Don't undo".
+- *Undo twice was not redo* when the change had added a thing and a
+  field that belongs to it. Such a field comes back as new.
+- *A put-away line closed whichever form was last*, and said a person
+  form was gone because "the app no longer has people" when the app had
+  stopped using Contacts.
+- *A value posted under a removed field's id landed under a new field of
+  the same label.* What the window posts is taken by id only; the label
+  fallback is for the model's calls.
+- *A removed field that belonged to a thing the app no longer has was
+  offered for Put back for good*, and Put back could only refuse. A
+  thing's id never comes back, so such a field is not offered.
+- *A form's own Save, pressed after its conversation was deleted,
+  answered 500 with the row written.* Older than this work. Nothing
+  after the write may turn the answer into a failure, and a line goes
+  only into a conversation that is still there.
+- *No deadline on a described change*, as on a draft before it.
+- *The preflight test could not see the methods the apps helper sends*,
+  the same class as the entry in CLAUDE.md.
+
+**Left as it is, on purpose:**
+
+- An old form's line whose label a new field now has is read as the new
+  field's (the one refuted finding; a test pins it). To be looked at
+  again only if a replay shows the keeper answering from it.
+- After the field an entries thing was named by is removed, an earlier
+  change in the thread names a row no longer found by that name.
+- A killed press can leave a `.tmp` file or folder in the app's folder.
+  Nothing reads them and nothing removes them.
+- The agent's sentences that list ids are model-facing and keep their
+  wording.
+- A field put back that an earlier change removed returns after the
+  fields the thing has now, not where it was. For an entries thing that
+  means its rows stay called as they are, and the review says so.
+- Versions are read each time for the review and a save, and held per
+  loaded app for the keeper.
+- Sentences that say "once the app has rows" (a kind, a thing's name,
+  the app's name) are said of an app with no row too, where the hold
+  really starts when the app is added. The editor's banner was made
+  true ("is already an app"); the refusals and the tooltip were left,
+  because they are pinned in four suites and mislead nobody into a loss.
+- A row's Undo that is refused because the app changed since stays on
+  screen and can be pressed again, to the same sentence.
+- While writes keep failing after a change's design file has landed,
+  the list says the app's file was edited by hand until the disk can be
+  written again and the next read mends it. Seen only with an injected
+  fault.
+- Removing an app answers with where the folder was kept as a full
+  path. The window does not show it.
+- After a yes/no field is renamed, "mark Dune as read" by the old name
+  is answered "already says that": the value is held to the label the
+  field has now.
+
+**Different from the plan**, and why: the model has six operations, not
+four with three for options, and none removes an option (by hand, where
+the review says what holds it). The plan said only where versions are
+kept; a kept version is three files in a folder. "Every installed app
+still loads with the candidate swapped in" became the candidate's own
+check and the comparison, since a made app is never a module another
+uses. A relabel's cost is not said, because it is not paid. A form is
+"put away", not discarded, in its line; the card still reads "Discarded
+· nothing changed". And three things the plan did not have: the stamp,
+the mend of a cut-off press, and a refusal for a change of nothing.
+
+**Nobody has checked:** the real window, at 375, 700, 1000 and 1280
+wide; two agent processes over one data folder; a power loss (files are
+renamed into place and nothing is synced); a keeper turn in flight while
+an Approve lands; compaction of a thread that holds form accounts and a
+put-away line; a screen reader on the review.
+
+**Open:**
+
+- A way across for an app whose design no longer compiles to its file.
+  "Yet" in its sentence is a promise with nothing behind it. The first
+  such apps may be the owner's own, added with the first build of this
+  work; the data folder was not looked at.
+- Changing an app that came with Enio.
+- A saved or discarded line that names no one form is still matched to
+  the nearest.
+- Everything the two benches are for.
+
+### Asked how to set something up, Enio answers with a way in (December 2026)
+
+Asked "explain how I connect Google Calendar to Enio", Enio answered with
+steps in prose and nothing to press. The model had written them: the
+question reached it because the panel grammar (`panels.ts`), which has
+opened Connections for "connect my gmail" since it was written, reads a
+request that ends on the thing, and this one ended on "to Enio". And the
+model knows nothing about Enio's own window. No prompt tells it, so the
+steps were a guess.
+
+**Chosen.** The harness answers. A closed grammar (`setup-help.ts`) reads a
+question about setting something up (how a question opens, a verb, the
+thing, and nothing after it but "to Enio"), and a row of `SETUP_TOPICS`
+writes the steps from what the panel says and from facts the harness holds
+(whether an app is registered with Google, which decides the two ways the
+panel offers; which accounts are connected and the grants on record). The
+reply ends on a link to the panel on a line of its own, and the window
+draws a link standing alone as a button. Two rows: an account of the
+person's (Connections, where one is added) and Enio's own (Settings). The
+link is the one `panels.ts` already wrote into its replies and into the
+"connect yours in Connections" notices, so there is still one way into a
+panel from a reply.
+
+The list of places is closed twice. The agent writes a link only through
+`panelLink`, typed by `PANELS` and `PANEL_VIEWS`. The window has the same
+list (`lib/panels.js`) and draws a link to a panel only when its panel and
+view are on it; anything else shaped like one is drawn as its words.
+Before this the window drew any `enio://panel/<word>` as a link, and one to
+nowhere did nothing when pressed. A test holds the two lists to each other
+and to the doors in `App.jsx`.
+
+A question explains and does not open. "Connect my gmail" still opens
+Connections at once; "how do I connect my gmail", which the panel grammar
+also used to take, is now told how, with the button under it.
+
+**Declined.**
+
+- *The model answering from a guide* put in its role for the turn, the way
+  a pack's guide is. The steps are facts about the window, the reply would
+  be unmeasured (nothing was replayed on a model for this), and a link the
+  model writes is a link it can miswrite. A skill was declined for the same
+  reason and one more: its catalogue line is the model's to pick.
+- *A tool* (`open_panel`). No specialist owns it, and opening is not what a
+  question asks for.
+- *A widget of its own*, a card with a button. It would be a second way
+  into a place a link already leads to. A widget is not drawn again when a
+  conversation is reopened unless the trace carries it and the store puts
+  it back, and the installed window, frozen in its package, would draw
+  nothing; the link is in the text, so both of those have it.
+- *The button on a reply the model wrote*, attached when a turn is about a
+  topic. It would stand under prose that may describe another route, and
+  under a reply about something else whenever the match is loose. Left
+  until there is a case the grammar cannot be widened for.
+- *Taking unlisted links out of a model's reply in the harness.* The reply
+  streams before it is whole, so the window is where a link is decided.
+- *Reading more.* "How do I use my calendar with Enio" is as often about
+  adding events; a bare "drive" is as often a disk; another provider
+  ("my Outlook") is not read, and goes to the model as before.
+
+**Changed in passing.** The window's link pattern did not take a digit or
+an underscore, so the link in "Opening Books" for an app with the id
+`books_2` was drawn as its markup. And the terminal printed every panel
+link as markup; it prints the place in words now (`inWords`), for the
+harness's replies, which arrive whole.
+
+**Next rows**, each one entry in `SETUP_TOPICS`: a cloud model's key
+(Connections, the `cloud` view, which the window already has); an MCP
+server (the agent writes `connections/add` and the window opens the list,
+so it wants a view first); turning desktop control on (Settings; wants a
+view for This computer); a schedule for an automation; making an app.
+
+**Nobody has checked:** the real window. The reply was drawn by the real
+`Message` component on a page of its own, with the network shut, and the
+buttons were pressed there; that Connections then opens on "Connect your
+Google account" is the same door "connect my gmail" has always used, and
+is held by a test that reads `App.jsx`, not by a press. No phrasing was
+run on a model, because none reaches one. The grammar is held to a list of
+questions written for it; what people actually type is not known.
+
+### New app is two ways, and a draft comes ready to add (December 2026)
+
+The owner's first real use of the editor, the same day it was finished:
+"dont show everything at the same time", two modes, the description alone
+until Draft, and "also generate how you would ask examples from
+generation". Before that the same sitting had asked for the keyboard to
+start in the description, an icon picked from it, and a plain account of
+what the draft holds before the form.
+
+**What the page was.** One page for both ways: the box to describe the app
+on top, then every control for making it by hand, with the keyboard in
+Name. A person who described an app saw thirty controls they did not need
+yet, and a drafted app sat with Add switched off for a reason at the foot
+of the page: "Say one thing you would ask this app."
+
+**What it is now.**
+
+- **Two ways, one switch.** "Describe it" shows the box, who writes, and
+  Draft, and nothing else until the draft holds something; then the
+  summary and the whole form appear under it, with Add app. "Enter details
+  manually" is the form alone. A draft opened again goes by what is in it.
+  Both are mounted the whole time and one is hidden: the described half is
+  what hears a draft still being written, and what is typed in either
+  survives a switch. A change to an app that exists has only the form.
+- **The summary** is sentences written in the window from the design on
+  the page, so it cannot say what the form does not hold.
+- **The icon is looked up**, by the harness, from the names of the things
+  and then the app's name (`iconFor`, a closed table of words). Not asked
+  of a model: a nineteenth-of-a-list choice is exactly what a lookup does
+  without being wrong in a new way. An icon the person picked is kept; a
+  box is also what not picking looks like, so a box picked on purpose is
+  picked over, and one press puts it back.
+- **A draft comes with its example.** The model is asked for one short
+  sentence a person might type to the app (`"example"`, after the name so
+  a reply cut at the ceiling still has it), in both ways of asking and in
+  the text a cloud model is sent. It is mended like any field: quotation
+  marks out first and the line made after, one line, 120 characters; a
+  placeholder given back, a number, or anything under four characters or
+  with no letter is kept as nothing. With nothing kept the harness writes
+  "Add a new <thing>" for the first thing. A sentence the person typed is
+  kept over both.
+
+**What this reverses, and what it costs.** The builder's first entry says
+the example is the person's own sentence and Add waits for it, because the
+examples are the router. That stands for an app made by hand. For a
+drafted one the sentence is now a model's or a template's unless the
+person changes it, and it goes into the router's prompt on Add. "Add a new
+book" is a weak routing example: it says the noun and nothing of how this
+person talks. The editor shows the sentence and the summary repeats it
+("You would say: …"), which is the whole defence; nothing measures whether
+people change it.
+
+**Declined.** A wizard of pages (name, then icon, then fields): the form is
+the review and stays one page. Asking the model for the icon. Writing the
+example from the description by rule: a description says what to keep, not
+what one says to it. Hiding the form after a draft behind "edit details":
+what is added must be on the page when Add is pressed.
+
+**Nobody has checked:** any of it on a real model. The prompts
+(`OUTLINE_SYSTEM`, `THINGS_SYSTEM`, the cloud text) gained a key and a
+sentence with `scripts/build-bench.mjs` still unrun, so whether the 4B
+writes a usable example, or writes worse fields for being asked for one
+more thing, is not known; the bench's judge does not read the example
+either. The window was driven on a page of its own with a stand-in
+backend that has no author, so a draft landing in the described way was
+seen only as "things in the draft, described way chosen", not as a
+landing. The real window was not opened.
+
+### An app may keep nothing and own an automation (December 2026)
+
+The owner described "an app that randomly gives me Good morning in
+different languages every morning" and got the sentence for a description
+that names nothing to keep. That sentence was reworded, then given a
+second one that sent them to Automations. Their answer: "in this case of
+an app that does not store anything (not all apps do) the app should
+simply be a schedule app (or automation), but would still be an app". A
+first plan for that (a kind of app with its own runner and its own
+schedule file) was turned down in one line: "the app owns an automation,
+that is it, we already have everything we need."
+
+**What was built is that line.** A draft may hold what the app does: one
+instruction and a schedule. On Add the route saves one ordinary automation
+of one step (the node `enio automation add` writes) and puts
+`automation.json` in the app's folder, naming it. The app's page shows the
+instruction, the schedule, Run now and the latest runs, all of it the
+automation's own routes. Nothing new executes anything, and nothing new
+schedules anything: the schedule is the reserved `auto-<pipeline id>` task
+the Automations panel writes.
+
+**This reverses "automations owned by one app"**, declined in the apps
+plan, for the reason given there that no step can read or write a row. That
+reason still holds and is why this is the small form: the automation an app
+owns cannot read the app's rows, so "tell me which plants to water" does
+not work yet and the docs say so. Ownership is a file in the app's folder
+and nothing in the database, because the folder is the app.
+
+**Choices inside it.**
+
+- *Beside the design, not in it.* `does` in the design would reach
+  `compileDesign`, and what the compiler writes for apps already made is a
+  promise (`app-versions.test.ts`). So it is a field of the draft and a
+  sidecar of the app, and Change does not show it; it is edited under
+  Automations.
+- *An app with no things.* The schema already allowed it
+  (`collections` defaults to empty); the two issues that stopped Add are
+  dropped only for a draft that does something. Such an app is left out of
+  everything that picks an app for a turn (`appsWithData`): offered on
+  "which app is this for", it would be a button that leads to an agent
+  with nothing to read.
+- *The schedule is on from Add, and Run now is only Run now.* Three
+  versions in one afternoon. First, Add left it off and the window turned
+  it on after the first Run now that finished. The owner's first run
+  finished on "I don't have the capability to run a routine that triggers
+  randomly every morning" and the page read "Daily at 8:00 AM." over it: a
+  plain instruction has no tool that is its work (`work` in
+  `abilities.ts`), so every reply is a finished run. Second, a run stopped
+  turning it on and became what had to come before a press that did, the
+  vouching rule of Automations carried over. The owner: "run now is
+  implied that will bypass the schedule control and run the routine now
+  (like any editor for automation)". Third, and what stands: the schedule
+  is on from Add, with a button of its own to turn it off and on, and Run
+  now changes nothing about it. This is an exception to "a schedule waits
+  for one run that worked", on the ground the CLI already stands on
+  (tasks-routes.ts: typing the command is its own vouching): the person
+  picked when it runs, read it in the editor, and pressed Add app. What it
+  costs is the first version's fault with the cause changed: a refusal can
+  fire every morning until somebody reads the page. Reading a reply for a
+  refusal was declined, because a reply has too many shapes. The same
+  automation opened under Automations keeps its chip (a schedule that is
+  on can be edited there whether or not it ever ran).
+- *The model writes the instruction, the harness reads the schedule.* A
+  when is arithmetic and a closed grammar reads it (`scheduleFrom`), in the
+  shapes the pickers write and no others; what it does not read is every
+  day at 8:00, shown in the form. The model is asked once, for a name and
+  what to do each time, and with no usable answer the description itself
+  is the instruction. Either way the harness then makes it an instruction
+  for one time (`oneTime`). In the owner's run the model, told to leave the
+  when out, answered with the description minus "An app the", and a step
+  that reads "…every morning" is being asked to set up a routine. The when
+  is taken out by the words `scheduleFrom` reads, the words that say it is
+  an app go, and a leading "gives me" from the closed list becomes "Give
+  me". "at 5" with no am, pm or minutes is left alone ("rate my day at 5
+  stars"), though `scheduleFrom` reads it as five o'clock: wrong toward a
+  schedule the person sees and changes, not toward a sentence with a hole
+  in it. The prompt was not reworded: it has no bench, and the mend holds
+  whatever it answers.
+- *Only after "nothing to keep", twice.* The outline is still asked first.
+  Asking "is this an app or an automation" up front is a judgement call
+  put in front of every description; read after two empty answers, the
+  grammar costs a wrong draft only where there was a refusal before.
+
+**Declined.** A second engine for "schedule apps". A link the other way
+(an automation that names its app in the database). Deleting the
+automation with the app: removing deletes nothing (reversed the same day,
+next entry). Showing cron. A cloud model for it: `cloudText` is one function
+with a test on what leaves, and this did not need it.
+
+**Checked once, by the owner, in the real window:** the Good morning
+description was drafted, added and run on the 4B. The draft and Add
+worked. The instruction and the schedule turning on were the two faults
+above.
+
+**Nobody has checked:** what a step answers to the mended instruction
+('Randomly give me "Good morning" in different languages (random)'), or
+whether a 4B at the step's temperature picks a different language from one
+morning to the next. `DOES_SYSTEM` has no bench. `HAPPENS` and `scheduleFrom` are held by tests to sentences written
+by hand. The editor's section and the summary were driven on a page with a
+stand-in backend at 1000 and 375 wide; the app's page was not driven by
+anything but the owner's one run, and its schedule button has been
+pressed by nobody. An app with both data and an automation is covered by
+one route test and nothing else.
+
+### Deleting an app is for good (December 2026)
+
+Removing an app moved its folder to `.removed/` and listed it with Put
+back: removing was one click and the rows are the person's, so nothing was
+deleted. The owner deleted the app that only says good morning and sent two
+screenshots: the Apps list reading "removed just now, its records kept"
+under an app that kept nothing, and Automations still listing its
+automation. "deleted app, records??? … automation outlived app (it should
+not). confirmation dialog, when deleted is gone (automation, records,
+everything)."
+
+**What it is now.** The bin opens a dialog that says what goes, counted by
+the agent for that app: its records, the automation it owns with its
+schedule and runs, changes not applied. Only what there is, so an app with
+no records is not said to have any. The keyboard is on Keep. Delete removes
+the folder, the rows in it and the automation, and there is no way back.
+
+**This reverses "removing deletes nothing"** and with it the reason Put
+back was built. The trade is the plain one: a mistaken delete used to cost
+a click on Put back and now costs the data. The dialog is the whole
+defence, which is the defence the owner asked for.
+
+**Kept from the old way.**
+
+- *The move comes first.* The route still renames the folder out of the
+  apps folder before anything is deleted. One rename is whole or not at
+  all, and every refusal (a shared app in use, a disk that says no)
+  happens there with nothing lost. The folder is deleted after it, and the
+  automation after that. A folder that then cannot be deleted is listed
+  under Removed and says so, with its automation left, so putting it back
+  is whole.
+- *`.removed/` and Put back, for what is already there.* People have
+  folders in it from before. They are listed as they were, each with Put
+  back and now a bin of its own. Taking Put back out was declined: it
+  would strand those folders with no way in the window to reach them.
+- *A shared app in use is still refused*, and an app that came with Enio
+  can be added again, empty.
+
+**Declined.** A second confirmation typed by hand ("type the app's name").
+Keeping the automation when the app goes, as an ordinary one: that was the
+first version and is what the owner reported. An export before deleting.
+Telling conversations that held a waiting form for the app: the form's
+card answers that the app is gone when it is pressed, as it did when the
+app was only removed.
+
+**Nobody has checked:** the dialog in the real window (it was driven on a
+page with a stand-in backend at 1000 and 375 wide), an app kept on another
+drive through a link (the link is deleted and what it points at is left,
+by reading `rmSync`, not by trying it), or deleting while a run of the
+app's automation is under way.
+
+### An app's scheduled run tells the person what it said (December 2026)
+
+The owner made the good-morning app again, opened Change, and typed into
+Describe the change: "use notification to send me a notification with the
+hello message". The answer was "That did not come out as a change to this
+app", from a model handed a list of edits to data with nothing in it to
+pick. Behind the request was a real hole: the app ran every morning and
+its greeting went to the list of runs on its own page.
+
+**What was built.** When an automation an app owns runs on its schedule,
+`runTask` sends one notification: the app's name, and the last step's
+reply, or "It did not work this time: …". It is the function watches
+already notify with (`notifyDesktop`, macOS, nothing elsewhere). And the
+grammar that answers a described change before the model (`cannotAsk`)
+has one more sentence, for a request about notifications, the automation
+or its schedule with no word for a part of the data in it.
+
+**Why the harness and not a step.** The request reads like "add a notify
+step". That is a tool for the model to choose and a seventh ability on a
+list held to six per agent, to do something that needs no judgement:
+whether to tell the person is always yes, and what to tell them is the
+reply. So nothing is added to the automation and no model is asked.
+
+**Only apps, only the schedule.** An automation made under Automations
+stays quiet: its result usually has a home of its own (a document, a
+message in the outbox), and nobody asked to hear from those. Run now sends
+nothing, because the reply is on the page in front of the person.
+
+**Declined.** A notification tool or ability. A per-app switch for it: an
+app that does something and tells nobody is the bug, not a setting.
+Electron's own notification, which would carry Enio's icon and open the
+app on a click: the scheduler runs in the agent, which also runs headless,
+and the path that exists works from there. Changing what an app does from
+Change: still under Automations, and the new sentence says so.
+
+**Nobody has checked:** a real notification from a real scheduled run.
+The test passes a stand-in for the sender. On a Mac the notification comes
+from `osascript`, so it is filed under Script Editor in the system's
+notification settings and shows only if that is allowed; nothing in Enio
+says so yet. The body is cut at 180 characters with no mark.
+
+
+### The developer reference is written by the code (December 2026)
+
+Asked whether Enio had "something like an API spec, with its capabilities"
+(notifications, automation steps, agents), the answer was no. The parts
+were each said once, in closed tables with tests of their own
+(`tool-traits.ts`, `abilities.ts`, `specialists.ts`, `panels.ts`,
+`design.ts`, the packs), and `GET /capabilities` answers for one machine;
+nothing listed them in one place, the HTTP paths were listed nowhere, and
+a notification was a function with two callers.
+
+**What was built.** `docs/reference.md`, written whole by
+`src/reference.ts` from those tables (`npm run reference`), and
+`src/reference.test.ts`, which fails when the file is not what the code
+says and names the command. So a tool, agent, step, pack action, panel or
+kind of field added to its table is a failing build until the page is
+written again. Three parts have no table to read, and are lists in
+`reference.ts` with a sentence per row, each held to the sources in both
+directions: the keys `GET /capabilities` sends, the first segment of every
+path the server answers, and how a part is added. Notifications became a
+table (`src/notices.ts`): who raises one, when, and what it says, with a
+test that a file naming `notifyDesktop` has a row and that nothing under
+`src/tools` names it.
+
+**Why generated.** A spec written by hand beside the tables is one more
+list to drift, and this repo has the record: the README held four false
+claims in one session before `docs.test.ts`, and the docs pass in December
+turned up seven faults by reading the pages against the code. A
+page nobody can edit cannot say something the code does not.
+
+**Why not OpenAPI.** It describes HTTP, which is the smallest part of the
+question: an agent, a step kind and a pack action are not endpoints. And
+the routes are `if` statements over a path, not declarations, so a schema
+file for them would be the hand-written list again, once per route. The page
+therefore groups paths by first segment and names the file; it does not
+give a body.
+
+**Declined.** Putting the tools' descriptions on the page: they are
+model-facing, measured wording, and a withheld tool has no definition on
+this machine to read one from. Reading the registry or the person's apps
+to fill the page: it must come out the same on every computer, or the test
+passes on one and fails on the next. A notification a step or a tool can
+ask for: declared as it is today, harness only; opening it to a model is
+an interruption at a time it chose and is argued separately if it is
+wanted.
+
+**What it cannot catch.** A kind of capability that fits no section. No
+test can know what was never written down, so that one is a rule in
+CLAUDE.md, and the test only checks that CLAUDE.md still states it.
+
+**Not built, and when it would be worth it.** A table of routes that the
+server dispatches from (method, path, a line of purpose), which would put
+methods and bodies on the page and let `cors.ts` read its list from the
+same place: worth it when somebody other than the window calls the API.
+The events of a streamed turn and of a run, the `enio` commands, and the
+cloud providers are named on the page as not there yet.

@@ -19,6 +19,7 @@ import { probeAssistiveAccess, probeAxBridge } from "./ax.js";
 import { timeTools } from "./time.js";
 import { weatherTools } from "./weather.js";
 import { loadMcpTools } from "./mcp.js";
+import { buildRecordTools } from "./records.js";
 
 export interface Registry {
   all: ToolDef[];
@@ -101,6 +102,9 @@ export async function buildRegistry(
     ...searchTools,
     ...buildWebTools(),
     ...browseTools,
+    // The person's own apps (apps/). None without an app, and none in
+    // single-agent mode, so nothing here competes for the sixteen.
+    ...buildRecordTools(),
     // Last on purpose: this order is the priority list single-agent mode
     // truncates against, and slotting library_search higher pushed web_search
     // past the 16-tool ceiling -- a silent capability loss the pipelines

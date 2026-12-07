@@ -294,7 +294,8 @@ same flow rather than separate things to manage:
   schedule reads *Custom schedule* in the panel). The chip stays disabled
   until the automation has run successfully once — a schedule fires
   unattended, so it takes the same vouching as everything else here. Deleting
-  a scheduled automation asks twice, because it also stops the standing job.
+  an automation asks first, in a dialog that says what goes with it (its
+  schedule and its runs), and is for good.
 - **By phrase** — *Save as skill*, described above: plain words in chat find
   and run the flow.
 

@@ -554,14 +554,14 @@ export function repairJson(input: string): string {
     /* fall through and try to fix it */
   }
 
-  let s = text;
-  // Strip markdown fences the model sometimes wraps around JSON.
-  s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-  // Trailing commas before a closing brace/bracket.
-  s = s.replace(/,\s*([}\]])/g, "$1");
-  // Python-isms.
-  s = s.replace(/\bNone\b/g, "null").replace(/\bTrue\b/g, "true").replace(/\bFalse\b/g, "false");
+  // Strip markdown fences the model sometimes wraps around JSON. The closing
+  // one is not a regex: /\s*```$/ starts again at every character of a run of
+  // white space, and a reply with 50,000 line breaks in it held the whole
+  // process for seconds. The text is already trimmed, so the fence is its end.
+  let raw = text.replace(/^```(?:json)?\s*/i, "");
+  if (raw.endsWith("```")) raw = raw.slice(0, -3).trimEnd();
 
+  const s = mendOutsideStrings(raw);
   try {
     JSON.parse(s);
     return s;
@@ -571,8 +571,10 @@ export function repairJson(input: string): string {
 
   // Single-quoted keys and values, but only when there are no double quotes to
   // confuse — converting blindly would corrupt apostrophes inside strings.
-  if (!s.includes('"')) {
-    const swapped = s.replace(/'/g, '"');
+  // The quotes are swapped before the mending, so that what was inside a
+  // single-quoted string is as safe from it as what is inside a double-quoted one.
+  if (!raw.includes('"')) {
+    const swapped = mendOutsideStrings(raw.replace(/'/g, '"'));
     try {
       JSON.parse(swapped);
       return swapped;
@@ -581,11 +583,13 @@ export function repairJson(input: string): string {
     }
   }
 
-  // Last resort: the outermost balanced {...} span.
-  const start = s.indexOf("{");
-  const end = s.lastIndexOf("}");
+  // Last resort: the outermost balanced {...} span. Cut out first and mended
+  // after, so a stray quote in the sentence before it cannot turn the
+  // object's own strings inside out for the mending.
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
   if (start !== -1 && end > start) {
-    const slice = s.slice(start, end + 1);
+    const slice = mendOutsideStrings(raw.slice(start, end + 1));
     try {
       JSON.parse(slice);
       return slice;
@@ -595,6 +599,39 @@ export function repairJson(input: string): string {
   }
 
   return "{}";
+}
+
+/**
+ * The two mends that rewrite text: a trailing comma before a closing brace
+ * or bracket, and Python's None / True / False. Each is right only where
+ * JSON has no text of its own, so every "..." span is copied through as it
+ * came (a backslash keeps the character after it) and only what lies
+ * between is mended.
+ *
+ * Run over the whole reply they also rewrote what the strings said: one
+ * trailing comma anywhere, and a choice whose options were "None", "Mild"
+ * and "Severe" was stored with an option called "null", "True or False"
+ * became "true or false", and a file written by a tool call lost the
+ * Python in it. Nothing said so, because the result parsed.
+ */
+function mendOutsideStrings(text: string): string {
+  const mend = (bare: string): string =>
+    bare
+      .replace(/,\s*([}\]])/g, "$1")
+      .replace(/\bNone\b/g, "null")
+      .replace(/\bTrue\b/g, "true")
+      .replace(/\bFalse\b/g, "false");
+  let out = "";
+  let from = 0;
+  for (let open = text.indexOf('"'); open !== -1; open = text.indexOf('"', from)) {
+    out += mend(text.slice(from, open));
+    let close = open + 1;
+    while (close < text.length && text[close] !== '"') close += text[close] === "\\" ? 2 : 1;
+    // A string that never closes runs to the end, and is left alone too.
+    from = Math.min(close + 1, text.length);
+    out += text.slice(open, from);
+  }
+  return out + mend(text.slice(from));
 }
 
 /** Cheap liveness check so the CLI can give a useful error instead of ECONNREFUSED. */

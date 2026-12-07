@@ -406,6 +406,11 @@ describe("untrusted page content cannot become an action", () => {
     "add_event",
     "add_todo",
     "run_pipeline",
+    // Fill a form in for one of the person's own apps. Neither writes the
+    // row (a person saves it), and they are listed here for the reason
+    // send_email is: what they leave behind is one press from a change.
+    "add_record",
+    "change_record",
   ];
 
   test("the traits table draws the boundary where this list does", async () => {

@@ -19,6 +19,7 @@
     "desktop": "npm start --prefix desktop",
     "typecheck": "tsc --noEmit",
     "lint": "npm run lint --prefix desktop",
+    "reference": "tsc && node scripts/reference.mjs",
     "test": "node --test dist/*.test.js"
   },
   "dependencies": {

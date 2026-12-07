@@ -3,6 +3,7 @@ import { stdin, stdout } from "node:process";
 import { config } from "./config.js";
 import { activeProject } from "./project.js";
 import { runTurn } from "./agent.js";
+import { inWords } from "./panels.js";
 import { serverIsUp } from "./model.js";
 import { claimModelServer } from "./runtime.js";
 import { buildRegistry } from "./tools/index.js";
@@ -216,7 +217,9 @@ export async function repl(opts: { showThinking: boolean; resume?: string }): Pr
             inThinking = false;
           }
           streamedAny = true;
-          stdout.write(delta);
+          // A link to a panel is the window's; here it is the place in
+          // words (panels.ts). The harness's replies arrive whole.
+          stdout.write(inWords(delta));
         },
         onToolStart(name, args) {
           if (inThinking) {

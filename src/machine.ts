@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { connectedAccountById, listAccounts, connectedMailAccount, type Account } from "./accounts.js";
-import { appsStatus, type AppsStatus } from "./apps.js";
+import { appsStatus, type AppsStatus } from "./computer-apps.js";
 import { autoRunEnabled } from "./automation.js";
 import { config } from "./config.js";
 import { smtpConfigured } from "./outbox.js";

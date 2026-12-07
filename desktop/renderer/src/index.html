@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
+<!-- Without this a narrow screen lays the page out 980 wide and shrinks it,
+     so nothing written for a small width is ever used. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta
   http-equiv="Content-Security-Policy"
   content="default-src 'self'; connect-src 'self' http://127.0.0.1:8787 blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:;"

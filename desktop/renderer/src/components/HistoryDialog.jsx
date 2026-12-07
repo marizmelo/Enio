@@ -24,14 +24,7 @@ import {
   listConversations,
 } from "@/lib/conversations";
 import { listProjects } from "@/lib/projects";
-
-function ago(ts) {
-  const m = Math.round((Date.now() - ts) / 60000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m ago`;
-  if (m < 60 * 24) return `${Math.round(m / 60)}h ago`;
-  return `${Math.round(m / 1440)}d ago`;
-}
+import { ago } from "@/lib/when";
 
 /**
  * The conversation picker, and the one dialog in the app with a real decision

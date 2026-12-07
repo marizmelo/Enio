@@ -13,7 +13,10 @@ export function TipButton({ tip, side = "top", children, ...props }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button size="icon" variant="ghost" {...props}>
+        {/* The tip is the button's name as well. An icon with only a hover
+            tip is nameless to a screen reader, and under a finger there is
+            no hover at all. */}
+        <Button size="icon" variant="ghost" aria-label={typeof tip === "string" ? tip : undefined} {...props}>
           {children}
         </Button>
       </TooltipTrigger>

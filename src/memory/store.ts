@@ -63,6 +63,18 @@ export function retractLastAssistantMessage(sessionId: string, content: string):
   return true;
 }
 
+/**
+ * Whether a conversation is still there. What the harness writes into a
+ * thread on a person's press (a form saved, a form put away) names the
+ * conversation the form was filled in for, and that one may have been
+ * deleted since. A message for it is refused by its foreign key; a trace
+ * turn is not, and one written for it is a record of a conversation the
+ * person deleted. So whoever writes either asks this first.
+ */
+export function conversationExists(id: string): boolean {
+  return getDb().prepare(`SELECT 1 FROM sessions WHERE id = ?`).get(id) !== undefined;
+}
+
 export function endSession(sessionId: string): void {
   getDb().prepare(`UPDATE sessions SET ended_at = ? WHERE id = ?`).run(now(), sessionId);
 }

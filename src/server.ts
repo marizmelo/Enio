@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { ALLOWED_METHODS } from "./cors.js";
 import { writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -123,11 +124,49 @@ import { saveCustomAgent, deleteCustomAgent, setAgentSkills } from "./custom-age
 import { callDetail, callStatus } from "./tool-detail.js";
 import { loadSkills } from "./skills.js";
 import { synthesize, transcribeWav, warmVoice, whisperInstalled } from "./voice.js";
-import { appsStatus } from "./apps.js";
+import { appsStatus } from "./computer-apps.js";
+import { appById, installedApps } from "./apps/manifest.js";
+import { putAwayForm, waitingFormsHolding } from "./apps/records.js";
+import { KEEPER } from "./apps/keeper.js";
 import { thisMachine } from "./machine.js";
 import { packStatus, setPackOn } from "./packs.js";
 import { avatarStatus } from "./avatar.js";
 import type { Message } from "./types.js";
+
+/**
+ * Delete a conversation, with what was only there for it. This is the
+ * whole of what the DELETE route does, and a function of its own so that a
+ * test can hold the order.
+ *
+ * A form an agent filled in here and nobody saved goes first. It waits in
+ * its app's file, not in the conversation, so it would outlive this: a card
+ * nothing draws any more, still counted as a form in the way of a change to
+ * its app, with "save or discard it first" said to a person who can do
+ * neither. It is put away without a line, since there is no thread left to
+ * say it in. It can never be what fails the delete: an app whose file reads
+ * badly keeps its form, and the app's own routes put it away when they next
+ * meet it (apps-routes.ts).
+ */
+export function deleteConversation(id: string, opts: { keepFacts: boolean }): { discarded: string; freed: number; deletedMessages: number; facts: number } {
+  const said = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  try {
+    for (const app of installedApps()) {
+      // App by app: one whose file cannot be read must not keep the others' forms waiting.
+      try {
+        for (const form of waitingFormsHolding(app)) if (form.session === id) putAwayForm(app, form.id);
+      } catch (err) {
+        console.error(`[apps] a form of ${app.id} could not be put away with its conversation: ${said(err)}`);
+      }
+    }
+  } catch (err) {
+    console.error(`[apps] the forms waiting in a deleted conversation could not be looked for: ${said(err)}`);
+  }
+  // The files go with it. Keeping them would leave bytes on disk that
+  // nothing can name any more -- the conversation that grouped them is the
+  // only record of what they were for.
+  const freed = removeConversationFiles(id);
+  return { discarded: id, freed, ...discardConversation(id, opts) };
+}
 
 /**
  * An OpenAI-compatible endpoint that wraps the *agent*, not the raw model.
@@ -281,7 +320,7 @@ async function handle(
     res.writeHead(204, {
       "Access-Control-Allow-Origin": req.headers.origin ?? "*",
       "Access-Control-Allow-Headers": "Authorization, Content-Type, X-API-Key",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Methods": ALLOWED_METHODS.join(", "),
       "Access-Control-Max-Age": "600",
     });
     res.end();
@@ -467,7 +506,9 @@ async function handle(
       project: projectSummary(activeProject()),
       // The user's code editor, so the canvas and the project rows can offer
       // "Edit in Cursor" rather than a generic open. Absent on older servers.
-      apps: appsStatus(),
+      computerApps: appsStatus(),
+      // Enio's own apps (apps/), for the launcher and the status bar.
+      apps: installedApps().map((a) => ({ id: a.id, name: a.manifest.name, description: a.manifest.description, icon: a.manifest.icon, example: a.manifest.example ?? null })),
       // semanticRecall false means memory search is running keyword-only --
       // a degradation the user would otherwise diagnose as "worse answers".
       // Null means nothing has tried to embed yet this session.
@@ -1497,16 +1538,7 @@ async function handle(
       return;
     }
     if (req.method === "DELETE" && !sub) {
-      const keepFacts = url.searchParams.get("facts") !== "forget";
-      // The files go with it. Keeping them would leave bytes on disk that
-      // nothing can name any more -- the conversation that grouped them is the
-      // only record of what they were for.
-      const freed = removeConversationFiles(id!);
-      sendJson(res, 200, {
-        discarded: id,
-        freed,
-        ...discardConversation(id!, { keepFacts }),
-      });
+      sendJson(res, 200, deleteConversation(id!, { keepFacts: url.searchParams.get("facts") !== "forget" }));
       return;
     }
 
@@ -1565,14 +1597,26 @@ async function handle(
   }
   const mentions = parseMentions(said, ctx);
   const prompt = mentions.text;
+  // A message typed in an app's own window is that app's (apps/): the
+  // client says which, it is checked against what is installed, and the
+  // turn goes to the agent that keeps apps with no routing. An @mention
+  // in the message still wins: that is the person choosing someone else.
+  const inApp = typeof payload?.app === "string" && !mentions.specialist ? appById(payload.app) : null;
+  const appRow = payload?.app_row as { collection?: unknown; id?: unknown } | undefined;
   const overrides = {
-    specialist: mentions.specialist,
+    specialist: inApp ? KEEPER : mentions.specialist,
     skills: mentions.skills,
     files: mentions.files,
     servers: mentions.servers,
     // Only when it actually resolved into this turn's files: a pinned canvas
     // the message never referred to is not what the turn is about.
     canvasPath: ctx.canvasPath && mentions.files.includes(ctx.canvasPath) ? ctx.canvasPath : null,
+    ...(inApp
+      ? {
+          app: inApp.id,
+          appRow: typeof appRow?.collection === "string" && typeof appRow?.id === "string" ? { collection: appRow.collection, id: appRow.id } : null,
+        }
+      : {}),
   };
 
   // A client may pin the turn to a stored conversation. Without it, the boot

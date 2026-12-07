@@ -348,6 +348,48 @@ describe("a send says what came back", () => {
     assert.equal(seen.length, before);
     cloud.setCloudKey("xai", "");
   });
+
+  // A provider answers 200 and then says what went wrong inside the stream,
+  // and what it says can quote the key. That sentence was cut to 200
+  // characters before the key was looked for, so a key lying across the cut
+  // was shown as far as the cut: 31 of 38 characters in one run.
+  test("an error inside a stream never carries a piece of the key, wherever the key falls", async () => {
+    const pieceShown = (shown: string, key: string): string => {
+      for (let i = 0; i + 8 <= key.length; i++) if (shown.includes(key.slice(i, i + 8))) return key.slice(i, i + 8);
+      return "";
+    };
+    // Each style's own way of saying an error, as its reader takes it.
+    const styles: Array<{ id: string; key: string; events: Array<(message: string) => Record<string, unknown>> }> = [
+      { id: "anthropic", key: "sk-ant-CUTTEST-abcdefghijklmnopqrstuvw", events: [(message) => ({ type: "error", error: { type: "invalid_request_error", message } })] },
+      { id: "openai", key: "sk-openai-CUTTEST-0123456789abcdefghij", events: [(message) => ({ error: { message } }), (message) => ({ error: message })] },
+      { id: "google", key: "AIzaSy-CUTTEST-zyxwvutsrqponmlkjihgfed", events: [(message) => ({ error: { message } })] },
+      { id: "xai", key: "xai-CUTTEST-ABCDEFGHIJKLMNOPQRSTUVWXYZ0", events: [(message) => ({ type: "error", error: { message } }), (message) => ({ type: "error", message })] },
+    ];
+    // Around the old cut (200 into what the provider said) and the one made
+    // now (240 into the whole sentence), and at the very start.
+    const offsets = [0, ...Array.from({ length: 141 }, (_, i) => 130 + i)];
+    for (const { id, key, events } of styles) {
+      cloud.setCloudKey(id, key);
+      for (const event of events) {
+        for (const at of offsets) {
+          provider(() => sse([event(`${".".repeat(at)}${key} is not a valid key. ${"Check it and try again. ".repeat(4)}`)]));
+          const out = await cloud.askProvider(id, "x");
+          assert.equal(out.ok, false);
+          const shown = (out as { error: string }).error;
+          assert.equal(pieceShown(shown, key), "", `${id}, key at ${at}: ${shown}`);
+          assert.ok(shown.length <= 240, `${id}, key at ${at}: ${shown.length} characters`);
+          assert.match(shown, / stopped with an error: /);
+          if (at === 0) assert.match(shown, /stopped with an error: \[key\] is not a valid key\./);
+        }
+      }
+      cloud.setCloudKey(id, id === "anthropic" ? "sk-ant-pasted-0002" : "");
+    }
+    // What is shown is still cut: a provider's page of text is not the reply.
+    provider(() => sse([{ type: "error", error: { message: "Overloaded. ".repeat(500) } }]));
+    const long = (await cloud.askProvider("anthropic", "x")) as { error: string };
+    assert.equal(long.error.length, 240);
+    assert.match(long.error, /^Anthropic API stopped with an error: Overloaded\. Overloaded\. /);
+  });
 });
 
 describe("the shell tool is kept away from the keys", () => {

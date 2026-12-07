@@ -1,0 +1,48 @@
+{
+  "id": "contacts",
+  "name": "Contacts",
+  "description": "The people you know, and how to reach them.",
+  "icon": "users",
+  "module": "contacts",
+  "collections": [
+    {
+      "id": "people",
+      "label": "People",
+      "singular": "person",
+      "plural": "people",
+      "icon": "user",
+      "titleField": "name",
+      "fields": [
+        { "id": "name", "label": "Name", "type": "text", "required": true },
+        { "id": "phone", "label": "Phone", "type": "phone" },
+        { "id": "email", "label": "Email", "type": "email" },
+        { "id": "company", "label": "Company", "type": "text" },
+        { "id": "role", "label": "Role", "type": "text" },
+        { "id": "photo", "label": "Photo", "type": "image", "hidden": true },
+        { "id": "tags", "label": "Tags", "type": "text" },
+        { "id": "notes", "label": "Notes", "type": "longText" },
+        { "id": "birthday", "label": "Birthday", "type": "date" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "everyone",
+      "label": "Everyone",
+      "description": "All the people, by name.",
+      "collection": "people",
+      "columns": ["name", "company", "role", "email", "phone"],
+      "orderBy": { "field": "name", "direction": "asc" }
+    },
+    {
+      "id": "by_company",
+      "label": "By company",
+      "description": "Everyone, grouped so the same company is together.",
+      "collection": "people",
+      "columns": ["company", "name", "role", "email"],
+      "orderBy": { "field": "company", "direction": "asc" }
+    }
+  ],
+  "words": ["contact", "contacts", "address book"],
+  "example": "add Ana Clair from Acme to my contacts"
+}

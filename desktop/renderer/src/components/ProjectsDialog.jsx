@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronRight, FolderPlus, MessageSquarePlus, Plus, SquareArrowOutUpRight, Trash2, X, Pencil } from "lucide-react";
-import { getApps, openInEditor } from "@/lib/apps";
+import { getApps, openInEditor } from "@/lib/computer-apps";
 import {
   Dialog,
   DialogContent,

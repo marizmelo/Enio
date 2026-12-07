@@ -65,11 +65,75 @@ const ALIASES: Record<string, Panel> = {
   face: "avatar",
 };
 
-/** The panel's name as a link the desktop can act on again later — closing
- *  a dialog by accident should cost a click, not a second request. A client
- *  without a window shows it as text, beside the path in words. */
-const linkTo = (panel: Panel, view?: "add"): string =>
-  `[${PANELS[panel].label}](enio://panel/${panel}${view ? `/${view}` : ""})`;
+/**
+ * The views a panel can be opened at. With PANELS this is the whole list of
+ * places a link in a reply may lead: a link is only ever a panel and a view
+ * from here, written by the harness. The window holds the same list
+ * (desktop/renderer/src/lib/panels.js) and draws nothing pressable for a
+ * destination outside it, so a link a model or a page wrote to somewhere
+ * else stays text; panels.test.ts holds the two lists to each other.
+ */
+export const PANEL_VIEWS = {
+  accounts: ["add"],
+  connections: ["add", "cloud"],
+  settings: ["add"],
+} as const satisfies { readonly [P in Panel]?: readonly string[] };
+export type PanelView<P extends Panel = Panel> = P extends keyof typeof PANEL_VIEWS ? (typeof PANEL_VIEWS)[P][number] : never;
+
+/** Enio's own apps are the one destination that is not a row: `apps` is the
+ *  list of them, and `app/<id>` is one of them, whose id is the person's. */
+const APP_ID = /^[a-z][a-z0-9_]*$/;
+
+/** Whether a panel and a view are a place a link may lead. */
+export function isDestination(panel: string, view?: string | null): boolean {
+  if (panel === "apps") return !view;
+  if (panel === "app") return !view || APP_ID.test(view);
+  if (!Object.hasOwn(PANELS, panel)) return false;
+  if (!view) return true;
+  const views: readonly string[] = (PANEL_VIEWS as Partial<Record<string, readonly string[]>>)[panel] ?? [];
+  return views.includes(view);
+}
+
+/** Every row, as the window's copy of the list is written: panel → views. */
+export function destinations(): Record<string, string[]> {
+  const views = PANEL_VIEWS as Partial<Record<string, readonly string[]>>;
+  const all: Record<string, string[]> = { apps: [] };
+  for (const panel of Object.keys(PANELS)) all[panel] = [...(views[panel] ?? [])];
+  return all;
+}
+
+/**
+ * A link to a part of the app, which the desktop can act on again later:
+ * closing a dialog by accident should cost a click, not a second request.
+ * Typed by the two tables, so a destination that is not a row does not
+ * compile. `says` is what the link reads as; without it, the panel's name.
+ */
+export const panelLink = <P extends Panel>(panel: P, view?: PanelView<P>, says?: string): string => link(panel, view, says);
+
+const link = (panel: Panel, view?: string, says?: string): string =>
+  `[${says ?? PANELS[panel].label}](enio://panel/${panel}${view ? `/${view}` : ""})`;
+const linkTo = (panel: Panel, view?: "add"): string => link(panel, view);
+
+const PANEL_LINK = /\[([^\]\n]+)\]\(enio:\/\/panel\/([a-z]+)(?:\/([a-z][a-z0-9_]*))?\)/gi;
+
+/**
+ * A reply as a client with no window says it. A link that is a line of its
+ * own is the window's button, and here it is the place in words; one inside
+ * a sentence is its own text. Without this the terminal printed the markup.
+ */
+export function inWords(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const alone = new RegExp(`^\\s*${PANEL_LINK.source}\\s*$`, "i").exec(line);
+      if (alone) {
+        const panel = alone[2]!.toLowerCase();
+        return Object.hasOwn(PANELS, panel) ? `In the app: ${PANELS[panel as Panel].path}.` : alone[1]!;
+      }
+      return line.replace(PANEL_LINK, (_m, says: string) => says);
+    })
+    .join("\n");
+}
 
 const reply = (panel: Panel, view?: "add"): string => {
   const p = PANELS[panel];

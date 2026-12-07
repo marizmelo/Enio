@@ -128,6 +128,9 @@ describe("spokenText", () => {
       "Cold Brew\n\nSteep grounds for 12 hours.",
     );
     assert.equal(spokenText("see [the guide](https://example.com/a/b)"), "see the guide");
+    // A reply about setting something up ends on a link to a panel, which
+    // the window draws as a button: read out, it is the button's words.
+    assert.equal(spokenText("Finish it there.\n\n[Connect a Google account](enio://panel/accounts/add)"), "Finish it there.\n\nConnect a Google account");
     // A bare URL becomes its host -- nobody wants a path read out.
     assert.equal(spokenText("docs at https://www.example.com/deep/path"), "docs at example.com");
     // A fenced block is named, never performed.

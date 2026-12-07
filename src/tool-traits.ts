@@ -141,6 +141,16 @@ const TRAITS = {
   // writes files and drafts mail under its own agents with no approval.
   run_pipeline: { reads: null, acts: true, makes: null, headline: ["name"] },
 
+  // ── The person's own apps ────────────────────────────────────────────────
+  // Their own stored rows, like the library and a mailbox.
+  show_view: { reads: "files", acts: false, makes: null, headline: ["view"] },
+  find_records: { reads: "files", acts: false, makes: null, headline: ["query", "collection"] },
+  // Acting, though neither writes a row: each stores a filled form and puts
+  // a card in front of the person that one click saves. A web reader
+  // holding one could have a page's words put into the person's contacts.
+  add_record: { reads: null, acts: true, makes: null, headline: ["collection"] },
+  change_record: { reads: null, acts: true, makes: null, headline: ["record"] },
+
   // ── The web ──────────────────────────────────────────────────────────────
   web_search: { reads: "web", acts: false, makes: null, headline: ["query"] },
   web_fetch: { reads: "web", acts: false, makes: null, headline: ["url"] },

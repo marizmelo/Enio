@@ -6,7 +6,8 @@ import { runTurn } from "./agent.js";
 import { buildRegistry } from "./tools/index.js";
 import { setMemorySession } from "./tools/memory.js";
 import { setConversationSession } from "./conversation-attachments.js";
-import { listWatches, runHeartbeat } from "./heartbeat.js";
+import { listWatches, notifyDesktop, runHeartbeat } from "./heartbeat.js";
+import { ownerOf, runNotice } from "./apps/owner.js";
 import { listPipelines, runPipeline } from "./pipelines.js";
 import { releaseLease, tryAcquireLease } from "./scheduler-lease.js";
 import type { Message } from "./types.js";
@@ -194,6 +195,7 @@ export function runsFor(name: string, limit = 10): TaskRun[] {
 export async function runTask(
   task: Task,
   onLog: (message: string) => void = () => {},
+  notify: (title: string, body: string) => Promise<void> = notifyDesktop,
 ): Promise<TaskRun> {
   const db = getDb();
   const startedAt = now();
@@ -202,6 +204,15 @@ export async function runTask(
   let status = "ok";
   let output: string | null = null;
   let error: string | null = null;
+  // An automation an app owns says what it did when it runs on its
+  // schedule. The run's result used to land only in the log of runs, so the
+  // owner's app that "gives me Good morning every morning" gave it to a
+  // page nobody had open. The harness tells them, from the last step's own
+  // reply; no model decides to. Other automations are as they were: theirs
+  // is a result with a place of its own (a document, a message), and
+  // nobody asked to hear from them.
+  let owner: ReturnType<typeof ownerOf> = null;
+  let lastReply = "";
 
   try {
     const registry = await buildRegistry();
@@ -214,9 +225,15 @@ export async function runTask(
       if (!pipeline) {
         throw new Error(`no pipeline named "${task.pipeline}" — was it deleted?`);
       }
+      try {
+        owner = ownerOf(pipeline.id);
+      } catch {
+        // Not knowing whose it is costs a notification, never the run.
+      }
       const lines: string[] = [];
       const run = await runPipeline(pipeline, registry, (event) => {
         if (event.type === "node_finished") {
+          lastReply = event.reply;
           lines.push(`${event.nodeId}: ${event.reply.slice(0, 300).replace(/\s+/g, " ")}`);
         }
         if (event.type === "node_failed") {
@@ -252,6 +269,12 @@ export async function runTask(
     status = "error";
     error = (err as Error).message;
     onLog(`  ${task.name} failed: ${error}`);
+  }
+
+  if (owner) {
+    const notice = runNotice(owner.name, { ok: status === "ok", reply: lastReply, error: error ?? "" });
+    // Never the run's failure: a notification lost is a line lost.
+    await notify(notice.title, notice.body).catch(() => {});
   }
 
   const durationMs = now() - startedAt;
