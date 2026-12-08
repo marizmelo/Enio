@@ -180,7 +180,15 @@ export function StatusBar({
             not installed: an affordance that cannot work is not shown. */}
         {onToggleMeeting && (
           <TipButton
-            tip={meeting?.status === "recording" ? "Stop recording" : "Record a meeting"}
+            // While the last one is written up a press starts nothing and
+            // says why; the tip says it before the press.
+            tip={
+              meeting?.status === "recording"
+                ? "Stop recording"
+                : meeting?.status === "transcribing" || meeting?.status === "summarizing"
+                  ? "The last meeting is still being written up"
+                  : "Record a meeting"
+            }
             className={`size-7 ${meeting?.status === "recording" ? "text-destructive" : ""}`}
             onClick={onToggleMeeting}
           >

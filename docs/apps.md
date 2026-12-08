@@ -225,9 +225,26 @@ that only holds data. An app can do both, and an app with nothing under
 
 What is typed there becomes an [automation](pipelines.md) the app owns, made
 when you press **Add app**: one step with your instruction, listed under
-**Automations** like any other, where you can give it more steps, another
-agent or an account. If an automation already has the app's name, the new
-one gets a number after it; yours is not touched.
+**Automations** among the **App automations**. If an automation already has
+the app's name, the new one gets a number after it; yours is not touched.
+
+An app's automation acts in the app and the data shared with it, and
+nowhere else. When the instruction says something the app keeps ("Tell me
+which plants to water"), its step is in the app and reads the app's rows;
+otherwise it is a plain instruction ("Tell me a joke"). Under
+**Automations** you can change the step from one to the other and add more
+of those two. A step that reaches further, such as the web, mail or this
+computer, cannot be added to it: make an
+[Enio automation](pipelines.md#two-kinds-an-apps-and-enios) for that, which
+can use the app as one of its steps. A step in the app looks when it is
+asked something, and when it is told something ("Log that I watered the
+fern today") it adds or changes one row, held to what the step says. You
+can also pick the step by what it does: **Show a view**, **Find rows**,
+**Add a row**, **Change a row** and **Delete a row** are each a step under
+**Your apps**, and one of your own automations can **Run an app**, which
+runs what the app does as one of its steps.
+[Automations](pipelines.md#two-kinds-an-apps-and-enios) has what each does,
+what a step has to say for its row to be written, and how to take one back.
 
 On the app's page the instruction and its schedule are at the top, with
 **Run now** and what the latest runs said. The schedule is on from the
@@ -249,6 +266,25 @@ while Enio is running at that hour, and is macOS only: on Linux the reply
 is on the app's page and nowhere else. Automations you made under
 **Automations** stay as quiet as they were.
 
+You can also ask for a run in the conversation, by the app's name:
+
+```
+run Good Morning Multilingual
+please run the Good Morning Multilingual app now
+```
+
+Enio reads that itself, runs the app's automation as **Run now** does, and
+answers with what the run said, or that it did not work. No model decides
+which app you meant, so the whole message has to be the request: "run", the
+name as it is written, and at most "now" or "again" after it. "Run Good
+Morning Multilingual in Spanish" is an ordinary message, answered as before.
+Inside the app, "run it" and "run now" are enough. Two cases need the word
+**app** after the name, because the words alone could mean something else:
+an app with a one-word name (an app called Tests must not take "run the
+tests" from your project), and an app that shares its name with an
+automation you made yourself. Nothing has to have run before, and the
+schedule is not touched.
+
 Asked in **Describe the change** for a notification, or for another
 schedule, the answer is a sentence saying that this is not changed there:
 that box changes the data an app holds.
@@ -263,8 +299,9 @@ nothing in it to ask about, so it is not offered when Enio asks which app.
 
 Not checked yet: what a run answers to an instruction written this way,
 a real notification from an app's run (the function is the one watches
-use; no run has sent one), and the schedule button, which nobody has
-pressed. The one real run so far
+use; no run has sent one), the schedule button, which nobody has
+pressed, and a run asked for in the conversation, which has been run
+against a stand-in model only. The one real run so far
 was made before the when was taken out of the instruction, and it answered
 that it could not set up a routine.
 
@@ -333,6 +370,25 @@ right. Leave with the back arrow.
 Nothing in a view is stored twice. "Last spoke" is worked out from the
 conversations each time the view is drawn, so it cannot go stale.
 
+### Putting the chat away
+
+An app is not always something to talk to. **Chat**, at the right of the
+app's header, puts its chat away and gives the app the whole window; press
+it again, or ⌘J (Ctrl+J off a Mac), to bring it back with the keyboard in
+the message box.
+
+- Nothing in the chat is lost while it is away: a form waiting for you
+  keeps what you typed into it, the message box keeps its draft, the
+  thread stays where you were reading, and a reply that was being written
+  goes on being written.
+- A reply that arrives while the chat is away puts a dot on **Chat**. It
+  does not open the chat: you closed it.
+- Each app remembers how you left it, in this window. An app you open by
+  asking for it in chat ("open contacts", or a card's **Open** button)
+  opens beside the chat whatever was remembered, and **New chat** or a
+  conversation picked from the history shows the chat again. Neither
+  changes what is remembered.
+
 ### In a narrow window
 
 An app gives up room in steps, and nothing is lost at any of them:
@@ -346,6 +402,9 @@ An app gives up room in steps, and nothing is lost at any of them:
   become tabs: the app, the row that is open (it wears the row's name),
   and **Chat**. All three stay as you left them, so you can open a row,
   switch to Chat and say "change her role", and it is still that row.
+  There is no **Chat** button to put the chat away here, because it is
+  already a tab; ⌘J goes to the Chat tab and back, and a reply that
+  arrives behind another tab puts a dot on it.
 
 ## From chat
 
@@ -360,6 +419,10 @@ Tom Reed moved to Hooli
 What comes back is a **card with the form filled in, not saved**. Read it,
 change anything, and press **Save**, or **Discard**. Nothing is written
 until you save. A saved card offers **Undo** and a way into the app.
+
+The reply is labelled with the app's name, **Contacts** or **Follow-ups**,
+where other replies name an agent. One agent serves every app, and you
+asked the app.
 
 Ask and it reads:
 
@@ -620,9 +683,9 @@ uses Contacts the same way when you tick **A person from your Contacts**.
   provider that holds a key is in the menu.
 - **Picture and file fields** in an app you make. **Contacts** is the only
   app one of yours can use.
-- **Apps in automations.** No automation step reads or writes an app, so
-  every row is one you saved. That holds for the automation an app owns
-  too: it cannot read the app's own rows yet.
+- **More than one row from a step of an automation.** A step adds, changes
+  or deletes one row. The row's Undo is under the step's output in the
+  Automations editor, not on the app's page.
 - **What an app does, from a cloud model.** A cloud model drafts what an
   app keeps and nothing else.
 - **Bringing people in** from the Contacts app on your Mac or a connected

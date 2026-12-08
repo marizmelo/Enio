@@ -4,6 +4,14 @@ import { join, relative, isAbsolute } from "node:path";
 import { z } from "zod";
 import {
   ABILITIES,
+  APP_ADD,
+  APP_CHANGE,
+  APP_DELETE,
+  APP_NAMING_STEPS,
+  APP_RUN,
+  APP_STEP,
+  APP_VIEW,
+  IN_APP_STEPS,
   abilitySkill,
   composableAbilityIds,
   getAbility,
@@ -13,6 +21,11 @@ import {
 } from "./abilities.js";
 import { asksToAct, requestsCompose, runTurn } from "./agent.js";
 import { listPendingPlans, settlePlan } from "./plans.js";
+import { pickApp, tellsApp } from "./app-pick.js";
+import { appById } from "./apps/manifest.js";
+import { deleteNamedRow, discardStepForms, saveStepForm, type Wrote } from "./apps/step-write.js";
+import { nothingToWrite, viewAccount } from "./tools/records.js";
+import { appsThatRun, ownerOf } from "./apps/owner.js";
 import { STEP_ACCOUNT, setConversationAccount, stepAccount, type Grant } from "./accounts.js";
 import { config, projectRoot } from "./config.js";
 import { getDb } from "./memory/db.js";
@@ -69,6 +82,128 @@ export interface PipelineNode {
    * a conversation would: the default, then by the kind of act.
    */
   account?: string;
+  /**
+   * Which of the person's own apps a "Use an app" step is in, by id. Set
+   * by the person, on the step, from a list, as an account is; the
+   * composer's schema has no such field. A step with none is in the app
+   * its own words name, by the lookup a conversation gets (app-pick.ts),
+   * and fails saying so when that does not settle it. In an automation an
+   * app owns this is never read: the step is in that app (appOfStep).
+   */
+  app?: string;
+  /**
+   * Which of that app's views a "Show a view" step writes out, by id. A
+   * menu on the step, as the app is, and never the model's or the
+   * composer's: the step asks no model at all.
+   */
+  view?: string;
+}
+
+/** An app's id, as far as a step may carry one: the shape only. Whether
+ *  the app is still added is asked when the step runs. */
+const STEP_APP = /^[a-z][a-z0-9_]{0,63}$/;
+
+/* --------------------------------------------- the two kinds of automation */
+
+/**
+ * There are two kinds of automation, and what tells them apart is who owns
+ * one (the owner's line, December 2026):
+ *
+ *   An app's automation acts across the app and the data shared with it.
+ *   An automation of Enio's acts across everything Enio can do, and across
+ *   every app that is added.
+ *
+ * So an automation an app owns (apps/owner.ts) holds two kinds of step and
+ * no others: a plain instruction, and a step in that app. The second
+ * reaches the app's own things and whatever the app declares it `uses`,
+ * with the access it declared, because that is what a turn in the app
+ * reaches (tools/records.ts). An automation nobody owns holds any step,
+ * and a step of it may be in any app.
+ *
+ * The rule is asked where an automation is saved and again where it runs.
+ * The second is the one that counts: ownership is a file in the app's
+ * folder, and it can arrive after the automation was saved.
+ */
+export const APP_SCOPE: readonly string[] = ["prompt", ...IN_APP_STEPS];
+
+/**
+ * Tools a plain instruction is not given inside an app's automation: the
+ * ones the generalist holds that reach past the app, to another
+ * automation, the network, what memory holds about the person, or a file.
+ * Without this the scope would have a way round it in one step:
+ * `run_pipeline` starts any automation that has run once.
+ * pipelines.test.ts holds every tool of the generalist to this list or to
+ * the short one of what stays.
+ */
+export const OUTSIDE_AN_APP: readonly string[] = ["run_pipeline", "weather", "recall", "read_image"];
+
+type Owner = { id: string; name: string };
+
+/** Who owns an automation, or nobody. A folder that cannot be read claims
+ *  nothing (owner.ts), and neither does a failure to look. */
+export function automationOwner(pipelineId: string | undefined): Owner | null {
+  if (!pipelineId) return null;
+  try {
+    return ownerOf(pipelineId);
+  } catch {
+    return null;
+  }
+}
+
+/** What stands in the way of these steps being this owner's, in words for
+ *  the person, or null. */
+export function scopeIssue(owner: Owner | null, nodes: PipelineNode[]): string | null {
+  if (!owner) return null;
+  for (const node of nodes) {
+    const ability = getAbility(node.abilityId);
+    if (!ability) continue;
+    if (!APP_SCOPE.includes(ability.id)) {
+      return (
+        `This automation belongs to ${owner.name}, so its steps stay in ${owner.name} and the data shared with it. ` +
+        `"${ability.title}" reaches outside that. Make an automation under Automations for it: one of those can use ${owner.name} as a step.`
+      );
+    }
+    if (IN_APP_STEPS.includes(ability.id) && node.app !== undefined && node.app !== owner.id) {
+      return `This automation belongs to ${owner.name}, so a step of it is in ${owner.name}, not in another app.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * A step in an app that tells it something, where another asks it
+ * something: the grammar a message is read by (tellsApp), off the step's
+ * own words and never off what flowed into it. Told, the step fills a form
+ * in and the executor saves it; asked, it looks. The one exclusion is a
+ * verb that also asks for a reading to be put together: "make a list of
+ * who is due" is a question.
+ */
+const MAKES_A_READING = /^\s*(?:please\s+)?(?:make|put\s+together)\b[^.?!\n]{0,40}\b(?:list|summary|report|digest|overview|table)\b/i;
+export const stepTellsApp = (prompt: string): boolean => tellsApp(prompt) && !MAKES_A_READING.test(prompt);
+
+/**
+ * The app a "Use an app" step is in, or the reason it cannot run: the
+ * owner's when the automation is an app's, the one set on the step, and
+ * with neither the one the step's own words name. Thrown, so the step
+ * fails and says why; never another app in its place.
+ */
+function appOfStep(node: PipelineNode, owner: Owner | null): string {
+  const wanted = owner?.id ?? node.app;
+  if (wanted) {
+    const app = appById(wanted);
+    if (!app) throw new Error("This step is set to an app that is not added any more. Pick another on the step.");
+    if (app.manifest.collections.length === 0) throw new Error(`${app.manifest.name} keeps nothing, so there is nothing for this step to look in.`);
+    return app.id;
+  }
+  // A step with no words (a view to show) names nothing to look up by.
+  if (!node.prompt.trim()) throw new Error("This step does not say which app it is for. Pick the app on the step.");
+  const picked = pickApp(node.prompt);
+  if (picked.kind === "app") return picked.app.id;
+  throw new Error(
+    picked.kind === "ask"
+      ? "This step does not say which app it is for, and more than one could be meant. Pick the app on the step."
+      : "This step is for one of your own apps, and none that keeps anything is added.",
+  );
 }
 
 /** The grant a step's ability is for, where it has one: what a chosen
@@ -103,6 +238,9 @@ export interface NodeResult {
   error?: string;
   /** Web pages this node read, for the node after it. */
   sources?: string[];
+  /** The row this node wrote in an app, with what its Undo takes: a step
+   *  in an app that told it something (apps/step-write.ts). */
+  wrote?: Wrote;
 }
 
 export type RunEvent =
@@ -112,7 +250,7 @@ export type RunEvent =
   | { type: "node_started"; nodeId: string }
   | { type: "node_content"; nodeId: string; content: string }
   | { type: "node_tool"; nodeId: string; tool: string }
-  | { type: "node_finished"; nodeId: string; artifacts: Artifact[]; reply: string }
+  | { type: "node_finished"; nodeId: string; artifacts: Artifact[]; reply: string; wrote?: Wrote }
   | { type: "node_failed"; nodeId: string; error: string }
   | { type: "node_skipped"; nodeId: string }
   | { type: "run_finished"; status: "succeeded" | "failed" | "cancelled"; runId: string };
@@ -146,6 +284,21 @@ export function validatePipeline(
     // account it never touches.
     if (node.account !== undefined && !Object.hasOwn(STEP_GRANT, ability.id)) {
       return { ok: false, reason: `Step ${node.id} is set to an account, and a "${ability.title}" step uses none.` };
+    }
+    // The same two checks for the app a step is in.
+    if (node.app !== undefined && (typeof node.app !== "string" || !STEP_APP.test(node.app))) {
+      return { ok: false, reason: `Step ${node.id} has an app setting that is not one of the choices.` };
+    }
+    if (node.app !== undefined && !APP_NAMING_STEPS.includes(ability.id)) {
+      return { ok: false, reason: `Step ${node.id} is set to an app, and a "${ability.title}" step is in none.` };
+    }
+    // And for the view a step writes out: an id's shape, on the one step
+    // that has a view. Whether the app still has it is asked at the run.
+    if (node.view !== undefined && (typeof node.view !== "string" || !STEP_APP.test(node.view))) {
+      return { ok: false, reason: `Step ${node.id} has a view setting that is not one of the choices.` };
+    }
+    if (node.view !== undefined && ability.id !== APP_VIEW) {
+      return { ok: false, reason: `Step ${node.id} is set to a view, and a "${ability.title}" step shows none.` };
     }
   }
   const seen = new Set<string>();
@@ -247,6 +400,9 @@ export function savePipeline(input: {
   if (input.id) {
     const existing = getPipeline(input.id);
     if (!existing) throw new Error(`No pipeline with id ${input.id}.`);
+    // An app's automation stays in its app (the two kinds, above).
+    const outside = scopeIssue(automationOwner(input.id), input.nodes);
+    if (outside) throw new Error(outside);
     // Renaming onto another pipeline's name would leave two rows answering
     // to one name, and every by-name consumer resolves first-match.
     const collision = listPipelines().find((p) => p.name === name && p.id !== input.id);
@@ -487,7 +643,8 @@ export function loadPipelineExamples(): PipelineExample[] {
       prompt: pipeline.description || pipeline.name,
       // Without the account a step is set to: these become the composer's
       // examples, and an id shown there is an id it can copy.
-      nodes: pipeline.nodes.map(({ account: _account, ...node }) => node),
+      // Nor the app a step is in, for the same reason.
+      nodes: pipeline.nodes.map(({ account: _account, app: _app, view: _view, ...node }) => node),
       edges: pipeline.edges,
     });
   }
@@ -833,7 +990,11 @@ export function applyChanges(
       const next: PipelineNode = { ...was, abilityId, prompt: change.prompt ?? was.prompt };
       // Another ability is another step in the same place: the account it
       // was set to belonged to what it used to do.
-      if (abilityId !== was.abilityId) delete next.account;
+      if (abilityId !== was.abilityId) {
+        delete next.account;
+        delete next.app;
+        delete next.view;
+      }
       nodes = nodes.map((n, i) => (i === at ? next : n));
       edges = edges.filter((e) => (e.from !== was.id && e.to !== was.id) || fits(e.from, e.to));
     } else if (change.op === "remove") {
@@ -1040,16 +1201,30 @@ export function stepWork(ability: Ability, prompt: string): StepWork[] {
               ? asksToOpen(prompt)
               : w.when === "not-opening"
                 ? !asksToOpen(prompt)
-                : asksToAct(prompt) || PROJECT_WORDS.test(prompt),
+                : w.when === "told"
+                  ? stepTellsApp(prompt)
+                  : w.when === "not-told"
+                    ? !stepTellsApp(prompt)
+                    : asksToAct(prompt) || PROJECT_WORDS.test(prompt),
   );
 }
 
 /** The tools a step of this ability is not given, for these words. */
 export function stepWithheld(ability: Ability, prompt: string): string[] {
-  const w = ability.withholds;
-  if (!w) return [];
-  const applies = w.when === "always" || (w.when === "no-open-asked" ? !asksToOpen(prompt) : asksNoChange(prompt));
-  return applies ? w.tools : [];
+  const entries = ability.withholds ? (Array.isArray(ability.withholds) ? ability.withholds : [ability.withholds]) : [];
+  return entries
+    .filter((w) =>
+      w.when === "always"
+        ? true
+        : w.when === "no-open-asked"
+          ? !asksToOpen(prompt)
+          : w.when === "told"
+            ? stepTellsApp(prompt)
+            : w.when === "not-told"
+              ? !stepTellsApp(prompt)
+              : asksNoChange(prompt),
+    )
+    .flatMap((w) => w.tools);
 }
 
 /**
@@ -1136,6 +1311,11 @@ export async function runPipeline(
 ): Promise<{ runId: string; status: "succeeded" | "failed" | "cancelled" }> {
   const valid = validatePipeline(pipeline.nodes, pipeline.edges);
   if (!valid.ok) throw new Error(valid.reason);
+  // Whose it is decides what its steps may reach, and is asked now, not
+  // read off what was true when it was saved (the two kinds, above).
+  const owner = automationOwner(pipeline.id);
+  const outside = scopeIssue(owner, pipeline.nodes);
+  if (outside) throw new Error(outside);
   if (running.has(pipeline.id)) throw new Error("This pipeline is already running.");
   running.add(pipeline.id);
   inPipelineRun = true;
@@ -1169,6 +1349,283 @@ export async function runPipeline(
     automation: pipeline.name === "(draft)" ? undefined : pipeline.name,
     conversationId: parentSession,
   });
+
+  /** What one step came to. */
+  type Ran = { reply: string; artifacts: Artifact[]; sources: string[]; wrote?: Wrote };
+
+  /**
+   * One step, run: its turn, the judging of its work, and the row it wrote
+   * when it wrote one. Thrown out of with the reason when the step failed.
+   * A function, because a step is run from two places: the loop below, and
+   * a step that runs what an app does (runWhatAppDoes), whose steps are
+   * that app's own and are run under that app as their owner. `emitAs` is
+   * the step the window is told about, which for those is the outer one.
+   */
+  const runNode = async (
+    node: PipelineNode,
+    ability: Ability,
+    owner: Owner | null,
+    emitAs: string,
+    stepKey: string,
+    incomingText: string[],
+    incomingFiles: string[],
+    upstreamSources: string[],
+  ): Promise<Ran> => {
+    const nodeId = emitAs;
+    const input =
+      expandPromptTokens(node.prompt) +
+      (incomingText.length > 0
+        ? `\n\nResults from the previous steps:\n\n${incomingText.join("\n\n---\n\n")}`
+        : "");
+    const artifacts: Artifact[] = [];
+    const sources: string[] = [];
+    const skill = abilitySkill(ability);
+    /** The app this step is in, once that is known: what its forms are put away from. */
+    let inApp: { id: string; sessionId: string } | null = null;
+    try {
+      // Each step starts from no account of its own. A name at the start
+      // of an earlier step's prompt is kept on the session, and the run
+      // has one session: without this, "check my work email" in step one
+      // chose the account for every step after it.
+      setConversationAccount(sessionId, null);
+      // The step's own setting, or the reason it cannot run. Thrown, so
+      // the step fails and says why; never another account in its place.
+      let account: string | undefined;
+      if (node.account) {
+        const chosen = stepAccount(node.account, STEP_GRANT[ability.id] ?? null);
+        if (!chosen.ok) throw new Error(chosen.reason);
+        account = chosen.account.id;
+      }
+      // What this step has to call to have done its work, and what it
+      // is not handed, both read off its own words before it runs.
+      const work = stepWork(ability, node.prompt);
+      // A copy: the list is the ability's own, and is added to below.
+      const withheld = [...stepWithheld(ability, node.prompt)];
+      // A plain instruction in an app's automation reaches nothing past
+      // the app (OUTSIDE_AN_APP).
+      if (owner && !IN_APP_STEPS.includes(ability.id)) withheld.push(...OUTSIDE_AN_APP);
+      // A step in an app: which app, settled before the model is asked,
+      // and its own words, which are what a form it fills in is held to
+      // (TurnOverrides.step).
+      let stepApp: string | undefined;
+      const stepSaid = expandPromptTokens(node.prompt);
+      const stepHeard = incomingText.join("\n\n");
+      // Told or asked is the step's kind where the person picked one, and
+      // read off its words only for the step that leaves it to them.
+      const stepTold = ability.id === APP_ADD || ability.id === APP_CHANGE || (ability.id === APP_STEP && stepTellsApp(node.prompt));
+      if (IN_APP_STEPS.includes(ability.id)) {
+        // The keeper and its tools exist only with an app that keeps
+        // something and with routing on (tools/records.ts).
+        if (!registry.byName.has("find_records")) throw new Error("This step is for one of your own apps, and none that keeps anything is added.");
+        stepApp = appOfStep(node, owner);
+        inApp = { id: stepApp, sessionId };
+      }
+      // The two the harness does itself. No model is asked, so there is
+      // nothing to judge and nothing to run again.
+      if (stepApp && (ability.id === APP_VIEW || ability.id === APP_DELETE)) {
+        const app = appById(stepApp);
+        if (!app) throw new Error("The app this step is in was removed while it ran.");
+        if (ability.id === APP_VIEW) {
+          if (!node.view) throw new Error(`This step does not say which of ${app.manifest.name}'s views to show. Pick one on the step.`);
+          const shown = viewAccount(app, node.view);
+          if (shown === null) throw new Error(`${app.manifest.name} no longer has the view this step shows. Pick another on the step.`);
+          artifacts.push({ type: "text", text: shown });
+          return { reply: shown, artifacts, sources };
+        }
+        const gone = deleteNamedRow(app, stepSaid);
+        if (!gone.ok) throw new Error(gone.reason);
+        artifacts.push({ type: "text", text: gone.reply });
+        return { reply: gone.reply, artifacts, sources, wrote: gone.wrote };
+      }
+      /** Tools that were reached and did not say they failed. */
+      const done = new Set<string>();
+      /** A work tool's own account of why it could not. */
+      let refusal = "";
+      const undone = (): StepWork | null => work.find((w) => !w.tools.some((t) => done.has(t))) ?? null;
+      const attempt = (again?: string) => runTurn(
+        input,
+        [],
+        registry,
+        sessionId,
+        {
+          onContent: (delta) => emit({ type: "node_content", nodeId, content: delta }),
+          onToolStart: (name) => emit({ type: "node_tool", nodeId, tool: name }),
+          onToolEnd: (name, output) => {
+            if (!TOOL_FAILED.test(output)) done.add(name);
+            else if (work.some((w) => w.tools.includes(name))) refusal = output;
+            artifacts.push(...extractArtifacts(name, output));
+            for (const s of extractSources(name, {}, output)) if (s.url) sources.push(s.url);
+          },
+          // Lets a stop land inside the node: the turn aborts its stream
+          // and throws, the node fails, everything downstream skips.
+          shouldStop: () => stopRequested.has(pipeline.id),
+        },
+        {
+          specialist: ability.specialist,
+          assembled: true,
+          app: stepApp,
+          step: stepApp ? { said: stepSaid, heard: stepHeard, told: stepTold } : undefined,
+          account,
+          stepKey,
+          // A run started from a conversation leaves the messages its
+          // steps write in that conversation, where a card can send
+          // them. Filed under the run's own session, which History does
+          // not list, they could be sent from a terminal and nowhere in
+          // the window.
+          draftSession: parentSession ?? undefined,
+          skills: skill ? skills.filter((s) => s.name === skill) : [],
+          files: incomingFiles.slice(0, 5),
+          // The ability's declared server need, resolved against what is
+          // actually connected. Abilities declare, nodes inherit -- a
+          // per-node server field would be the model (or a draft) widening
+          // its own reach; this stays a closed list.
+          servers: abilityServers(ability, registry),
+          sources: upstreamSources.length > 0 ? upstreamSources : undefined,
+          withhold: withheld,
+          again,
+        },
+      );
+      let result = await attempt();
+      // A plan proposed in a run has no card: the conversation that would
+      // show it is the run's own session, which no window lists. Left
+      // pending it was a green step with "it is waiting for you" under it.
+      const discardPlans = (): boolean => {
+        const proposed = listPendingPlans().filter((p) => p.sessionId === sessionId);
+        for (const p of proposed) settlePlan(p.id, "declined", "Proposed inside an automation, where nothing can approve it.");
+        return proposed.length > 0;
+      };
+      if (discardPlans()) throw new Error(PLAN_IN_STEP);
+      // The step's work, judged on what was called. One more turn when
+      // nothing was: not when a tool was reached and said why it could
+      // not, which a second asking does not change.
+      let missing = undone();
+      if (missing && !refusal && !stopRequested.has(pipeline.id)) {
+        result = await attempt(stepAgain(missing));
+        if (discardPlans()) throw new Error(PLAN_IN_STEP);
+        missing = undone();
+      }
+      if (missing) {
+        const said = result.reply.trim().replace(/\s+/g, " ");
+        throw new Error(
+          refusal
+            ? `The step could not do its work. ${refusal.trim().split("\n")[0]}`
+            : `The step ended and ${missing.undone}.` +
+              (said ? ` It said: "${said.length > 240 ? `${said.slice(0, 240).trimEnd()}…` : said}"` : ""),
+        );
+      }
+      let reply = work.length > 0 ? withoutOffer(result.reply) : result.reply;
+      // A step that told an app something: the form its turn filled in
+      // is saved here, by the harness, or the step fails and says why
+      // (apps/step-write.ts). The reply is the account assembled from
+      // the row, never the model's and never the form's "not saved yet".
+      let wrote: Wrote | undefined;
+      if (stepApp && stepTold) {
+        const app = appById(stepApp);
+        if (!app) throw new Error("The app this step is in was removed while it ran. Nothing was written.");
+        const saved = saveStepForm(app, sessionId, stepSaid, stepHeard, new Date(), ability.id === APP_ADD ? "added" : ability.id === APP_CHANGE ? "changed" : undefined);
+        if (saved.ok) {
+          reply = saved.reply;
+          wrote = saved.wrote;
+        } else if (saved.code === "refused") {
+          throw new Error(saved.reason);
+        } else if (nothingToWrite(result.reply)) {
+          // The row is there already, or already says that: the work
+          // found done, in the tool's own sentence.
+          reply = result.reply.trim();
+        } else {
+          // No form: the turn ended on a question (which Ana?) or on a
+          // name nobody has, and there is nobody to answer.
+          const said = result.reply.trim().replace(/\s+/g, " ");
+          throw new Error(`Nothing was written.${said ? ` ${said.length > 300 ? `${said.slice(0, 300).trimEnd()}…` : said}` : ""}`);
+        }
+      }
+      artifacts.push({ type: "text", text: reply });
+      return { reply, artifacts, sources, ...(wrote ? { wrote } : {}) };
+    } finally {
+      // Whatever way the step ended, no form of its is left waiting: one
+      // under a run's session is in no window, and nobody could settle it.
+      if (inApp) {
+        try {
+          const app = appById(inApp.id);
+          if (app) discardStepForms(app, inApp.sessionId);
+        } catch {
+          /* A form that could not be put away is put away before the next change to the app. */
+        }
+      }
+    }
+  };
+
+  /** What flowed into a step from the ones before it, clipped per artifact
+   *  against the current model's budget: never a constant, the model is
+   *  switchable at runtime. */
+  const flowedIn = (upstream: string[], from: (id: string) => Ran | NodeResult | undefined) => {
+    const clip = contextBudget();
+    const text: string[] = [];
+    const files: string[] = [];
+    for (const id of upstream) {
+      for (const artifact of from(id)?.artifacts ?? []) {
+        if (artifact.type === "text" && artifact.text) text.push(artifact.text.slice(0, clip));
+        else if (FILE_KINDS.includes(artifact.type) && artifact.path) files.push(addressablePath(artifact.path));
+      }
+    }
+    // Pages the upstream steps read, handed to this turn so a fact it
+    // remembers carries its page: the researcher cannot remember and the
+    // librarian cannot browse, and the harness is the only honest carrier
+    // between them.
+    return { text, files, sources: upstream.flatMap((id) => from(id)?.sources ?? []) };
+  };
+
+  /**
+   * What an app does by itself, run as one step of this automation: the
+   * steps of the automation that app owns, in their order, each run under
+   * the app as its owner, so each has the reach it has when the app runs
+   * it (the two kinds of automation, above).
+   *
+   * Not a run started from a run, which `inPipelineRun` refuses for the
+   * reason one agent does not hand to another. Nothing is handed on here
+   * by a model: which app is a menu on the step, its steps are the ones a
+   * person gave it, and they are run by this loop. And it cannot go
+   * deeper: an app's automation may not hold this step (APP_SCOPE), which
+   * is asked again here because ownership is a file.
+   *
+   * Nothing flows into the app's first step from this automation. What an
+   * app does is what it does on its schedule, and a page read by the step
+   * before is not part of that.
+   */
+  const runWhatAppDoes = async (node: PipelineNode, nodeId: string): Promise<Ran> => {
+    if (!node.app) throw new Error("This step does not say which app to run. Pick one on the step.");
+    const theirs = appsThatRun().find((a) => a.id === node.app);
+    if (!theirs) {
+      const app = appById(node.app);
+      throw new Error(app ? `${app.manifest.name} does nothing by itself, so there is nothing to run.` : "This step is set to an app that is not added any more. Pick another on the step.");
+    }
+    const own = getPipeline(theirs.pipeline);
+    if (!own) throw new Error(`What ${theirs.name} does is no longer there to run.`);
+    if (running.has(own.id)) throw new Error(`${theirs.name} is running already.`);
+    const checked = validatePipeline(own.nodes, own.edges);
+    if (!checked.ok) throw new Error(checked.reason);
+    const them: Owner = { id: theirs.id, name: theirs.name };
+    const outside = scopeIssue(them, own.nodes);
+    if (outside) throw new Error(outside);
+    const ran = new Map<string, Ran>();
+    let last: Ran | null = null;
+    let wrote: Wrote | undefined;
+    for (const id of checked.order) {
+      if (stopRequested.has(pipeline.id)) throw new Error("stopped by the user");
+      const step = own.nodes.find((n) => n.id === id)!;
+      const kind = getAbility(step.abilityId)!;
+      const into = flowedIn(own.edges.filter((e) => e.to === id).map((e) => e.from), (from) => ran.get(from));
+      try {
+        last = await runNode(step, kind, them, nodeId, `${nodeId}:${id}`, into.text, into.files, into.sources);
+      } catch (err) {
+        throw new Error(`${theirs.name} did not finish. ${(err as Error).message}`);
+      }
+      ran.set(id, last);
+      if (last.wrote) wrote = last.wrote;
+    }
+    if (!last) throw new Error(`${theirs.name} has no steps to run.`);
+    return { reply: last.reply, artifacts: [...ran.values()].flatMap((r) => r.artifacts.filter((a) => a.type !== "text")).concat({ type: "text", text: last.reply }), sources: [...ran.values()].flatMap((r) => r.sources), ...(wrote ? { wrote } : {}) };
+  };
 
   try {
     for (const nodeId of valid.order) {
@@ -1207,131 +1664,14 @@ export async function runPipeline(
 
       emit({ type: "node_started", nodeId });
 
-      // Assemble the node's input: its own guidance plus what flowed in.
-      // Text is clipped per artifact against the *current* model's budget --
-      // never a constant, the model is switchable at runtime.
-      const clip = contextBudget();
-      const incomingText: string[] = [];
-      const incomingFiles: string[] = [];
-      for (const id of upstream) {
-        for (const artifact of results.get(id)!.artifacts) {
-          if (artifact.type === "text" && artifact.text) {
-            incomingText.push(artifact.text.slice(0, clip));
-          } else if (FILE_KINDS.includes(artifact.type) && artifact.path) {
-            incomingFiles.push(addressablePath(artifact.path));
-          }
-        }
-      }
-      const input =
-        expandPromptTokens(node.prompt) +
-        (incomingText.length > 0
-          ? `\n\nResults from the previous steps:\n\n${incomingText.join("\n\n---\n\n")}`
-          : "");
-      // Pages the upstream steps read, handed to this turn so a fact it
-      // remembers carries its page: the researcher cannot remember and the
-      // librarian cannot browse, and the harness is the only honest carrier
-      // between them.
-      const upstreamSources = upstream.flatMap((id) => results.get(id)!.sources ?? []);
-
-      const artifacts: Artifact[] = [];
-      const sources: string[] = [];
-      const skill = abilitySkill(ability);
+      const into = flowedIn(upstream, (id) => results.get(id));
       try {
-        // Each step starts from no account of its own. A name at the start
-        // of an earlier step's prompt is kept on the session, and the run
-        // has one session: without this, "check my work email" in step one
-        // chose the account for every step after it.
-        setConversationAccount(sessionId, null);
-        // The step's own setting, or the reason it cannot run. Thrown, so
-        // the step fails and says why; never another account in its place.
-        let account: string | undefined;
-        if (node.account) {
-          const chosen = stepAccount(node.account, STEP_GRANT[ability.id] ?? null);
-          if (!chosen.ok) throw new Error(chosen.reason);
-          account = chosen.account.id;
-        }
-        // What this step has to call to have done its work, and what it
-        // is not handed, both read off its own words before it runs.
-        const work = stepWork(ability, node.prompt);
-        const withheld = stepWithheld(ability, node.prompt);
-        /** Tools that were reached and did not say they failed. */
-        const done = new Set<string>();
-        /** A work tool's own account of why it could not. */
-        let refusal = "";
-        const undone = (): StepWork | null => work.find((w) => !w.tools.some((t) => done.has(t))) ?? null;
-        const attempt = (again?: string) => runTurn(
-          input,
-          [],
-          registry,
-          sessionId,
-          {
-            onContent: (delta) => emit({ type: "node_content", nodeId, content: delta }),
-            onToolStart: (name) => emit({ type: "node_tool", nodeId, tool: name }),
-            onToolEnd: (name, output) => {
-              if (!TOOL_FAILED.test(output)) done.add(name);
-              else if (work.some((w) => w.tools.includes(name))) refusal = output;
-              artifacts.push(...extractArtifacts(name, output));
-              for (const s of extractSources(name, {}, output)) if (s.url) sources.push(s.url);
-            },
-            // Lets a stop land inside the node: the turn aborts its stream
-            // and throws, the node fails, everything downstream skips.
-            shouldStop: () => stopRequested.has(pipeline.id),
-          },
-          {
-            specialist: ability.specialist,
-            assembled: true,
-            account,
-            stepKey: nodeId,
-            // A run started from a conversation leaves the messages its
-            // steps write in that conversation, where a card can send
-            // them. Filed under the run's own session, which History does
-            // not list, they could be sent from a terminal and nowhere in
-            // the window.
-            draftSession: parentSession ?? undefined,
-            skills: skill ? skills.filter((s) => s.name === skill) : [],
-            files: incomingFiles.slice(0, 5),
-            // The ability's declared server need, resolved against what is
-            // actually connected. Abilities declare, nodes inherit -- a
-            // per-node server field would be the model (or a draft) widening
-            // its own reach; this stays a closed list.
-            servers: abilityServers(ability, registry),
-            sources: upstreamSources.length > 0 ? upstreamSources : undefined,
-            withhold: withheld,
-            again,
-          },
-        );
-        let result = await attempt();
-        // A plan proposed in a run has no card: the conversation that would
-        // show it is the run's own session, which no window lists. Left
-        // pending it was a green step with "it is waiting for you" under it.
-        const discardPlans = (): boolean => {
-          const proposed = listPendingPlans().filter((p) => p.sessionId === sessionId);
-          for (const p of proposed) settlePlan(p.id, "declined", "Proposed inside an automation, where nothing can approve it.");
-          return proposed.length > 0;
-        };
-        if (discardPlans()) throw new Error(PLAN_IN_STEP);
-        // The step's work, judged on what was called. One more turn when
-        // nothing was: not when a tool was reached and said why it could
-        // not, which a second asking does not change.
-        let missing = undone();
-        if (missing && !refusal && !stopRequested.has(pipeline.id)) {
-          result = await attempt(stepAgain(missing));
-          if (discardPlans()) throw new Error(PLAN_IN_STEP);
-          missing = undone();
-        }
-        if (missing) {
-          const said = result.reply.trim().replace(/\s+/g, " ");
-          throw new Error(
-            refusal
-              ? `The step could not do its work. ${refusal.trim().split("\n")[0]}`
-              : `The step ended and ${missing.undone}.` +
-                (said ? ` It said: "${said.length > 240 ? `${said.slice(0, 240).trimEnd()}…` : said}"` : ""),
-          );
-        }
-        const reply = work.length > 0 ? withoutOffer(result.reply) : result.reply;
-        artifacts.push({ type: "text", text: reply });
-        results.set(nodeId, { nodeId, status: "finished", reply, artifacts, sources });
-        emit({ type: "node_finished", nodeId, artifacts, reply });
+        const ran =
+          ability.id === APP_RUN
+            ? await runWhatAppDoes(node, nodeId)
+            : await runNode(node, ability, owner, nodeId, nodeId, into.text, into.files, into.sources);
+        results.set(nodeId, { nodeId, status: "finished", reply: ran.reply, artifacts: ran.artifacts, sources: ran.sources, ...(ran.wrote ? { wrote: ran.wrote } : {}) });
+        emit({ type: "node_finished", nodeId, artifacts: ran.artifacts, reply: ran.reply, ...(ran.wrote ? { wrote: ran.wrote } : {}) });
       } catch (err) {
         results.set(nodeId, {
           nodeId,

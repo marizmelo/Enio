@@ -45,9 +45,99 @@ and a draft graph appears, ready to edit. Add steps from the list on the
 left, rewire the connections, click a step to edit its guidance, then run.
 
 The list holds every kind of step, grouped by what it is for: **Think**,
-**Find**, **Make**, **Mail and calendar**, **This computer**, **Remember**.
-A step that cannot be added yet is still listed, dimmed, with a word for
-why: **set up** (hover for what it needs) or **soon**.
+**Find**, **Make**, **Mail and calendar**, **This computer**, **Remember**,
+**Your apps**. A step that cannot be added yet is still listed, dimmed, with
+a word for why: **set up** (hover for what it needs) or **soon**.
+
+### Two kinds: an app's, and Enio's
+
+The list of saved automations is in two parts, and which part an automation
+is in decides what it can reach.
+
+**App automations** each belong to one of [your apps](apps.md): the one made
+when an app that does something is added. An app automation acts in that app
+and the data shared with it, and nowhere else. It holds a plain instruction
+(**Prompt**) and the steps under **Your apps** that are in an app (below),
+each always in the app that owns it. **Run an app** is not one of them.
+Every other step is listed dimmed with the word **enio**,
+and a save that holds one is refused. A plain instruction there is also not
+given what reaches past the app: it cannot start another automation, look
+up the weather, or read what Enio remembers about you.
+
+**Enio automations** are the ones you make here. One acts across everything
+Enio can do, and in any of your apps: every step in the list can be added,
+and a step under **Your apps** has an **App** menu with each app that keeps
+something. Left on *Not set*, the step is in the app its own words name
+("…in Contacts"), the way a message is. When the words do not settle it, the
+step fails and asks you to pick.
+
+**Your apps** holds seven steps. Six are in an app, and you pick the one
+that does what you want:
+
+| Step | What it does | Who does it |
+|---|---|---|
+| **Show a view** | Writes out one of the app's views as it is when the step runs: pick the app and the view from the step's menus. It takes no words. | Enio itself; no model is asked |
+| **Find rows** | Looks in the app for what the step describes and says what is there. It never adds or changes anything, whatever the step says. | The app's agent |
+| **Add a row** | Adds one row from what the step says. If a row with that name is already there it is left as it is, and the step says so. | The app's agent fills in the row; Enio saves it |
+| **Change a row** | Changes the one row the step names, and only what the step says. | The app's agent fills in the change; Enio saves it |
+| **Delete a row** | Deletes the one row whose whole name the step writes out ("Delete Tom Reed"). | Enio itself; no model is asked |
+| **Use an app** | Any of the middle three, read from how the step is worded. It is the step Enio drafts with when you describe an automation. | As above |
+
+The seventh, **Run an app**, runs what an app does by itself: pick an app
+that does something, and its own steps run here in order, each with the
+reach it has in the app. The step hands on what the app's last step said.
+Nothing from the steps before flows into the app's steps, and the run is
+not added to the list on the app's page. If one of the app's steps fails,
+this step fails with the app's name and the reason.
+
+**Delete a row** is held to more than a delete in the app is, because nobody
+is looking. The name has to be written out in full in the step itself: a
+name that only came from the step before does not count, two names delete
+nothing, and neither does a name two rows share. A row that other rows
+point at (a person with conversations logged against them) is not deleted:
+do that in the app, where you can see them. A delete has **Undo** under the
+step's output, like a row a step added.
+
+**Use an app** does one of two things, and which is read from how the step
+is worded. What follows holds for **Find rows**, **Add a row** and **Change
+a row** too, each for its half. It reaches what a message typed in that app reaches, which
+includes an app it shares data with (Follow-ups reads Contacts). The step
+appears once an app that keeps something is added.
+
+*Asked something* ("Who is due a follow-up this week?", "List the plants
+that need water"), it looks: it opens one of the app's views or finds the
+rows that match, and its reply is what it found, for you or for the next
+step. A step that opens "Make a list of…" is asked something too.
+
+*Told something* ("Add Bruno Dias, bruno@example.com", "Log a call with Ana
+Costa today about the renewal", "Change Tom Reyes's company to Northwind"),
+it adds or changes **one row**. In a conversation Enio fills in a form and
+you save it. A run has nobody to show a form to, so Enio saves it, and
+holds the row to more than it holds a form you would read:
+
+- The row holds only what the step says, and what the step before it
+  handed on. A value that is in neither is left out.
+- A choice from a list has to be said in the step's words. On a form
+  you would see "talked" read as *Call* and correct it; here nobody would,
+  so say "a call".
+- Everything the row needs has to be in the step. A row that is missing
+  something it needs is not written.
+- A person or other row the step points at has to be named so that one row
+  fits. With two Anas, or a name nobody has, the step fails and says which;
+  it does not pick.
+- One step writes one row. For two rows, use two steps.
+
+A step that could not write its row **fails**, with "Nothing was written."
+and the reason, and what comes after it does not run. A row that is already
+there, or already says what the step says, is a finished step: an
+automation that adds the same person every morning does not fail every
+morning after the first.
+
+The step's output is Enio's account of the row as it was saved (each field,
+or each change as old → new), not a summary by the model. Click the step
+after a run and **Undo** is under that output: it takes the row back, as
+Undo on a row you saved yourself does, for as long as nothing else in the
+app has changed since.
 
 The design rule that makes this work at this model size: **the model never
 owns the graph.** Composing is classification into the closed list of

@@ -22,8 +22,12 @@ import {
   Globe,
   History,
   Inbox,
+  LayoutGrid,
   Loader2,
+  Pencil,
   PencilLine,
+  Search,
+  Table as TableIcon,
   Check,
   Play,
   Plus,
@@ -37,6 +41,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -58,7 +63,8 @@ import {
   testPlanStep,
 } from "@/lib/pipelines";
 import { automationChanges, edgesDiffer, planChanges } from "@/lib/changes";
-import { groupAbilities, planGroups, unavailableWord } from "@/lib/palette";
+import { APP_STEP_HINTS, appsForStep, automationsByKind, groupAbilities, namesApp, outsideApp, planGroups, unavailableWord } from "@/lib/palette";
+import { listApps, undoChange } from "@/lib/apps";
 import { ChangeProposal } from "@/components/ChangeProposal";
 import { clearSchedule, listTasks, setSchedule } from "@/lib/tasks";
 import { DAY_NAMES, composeSchedule, describeSchedule, parseSchedule } from "@/lib/schedule";
@@ -77,6 +83,13 @@ const ICONS = {
   camera: Camera,
   brain: Brain,
   "shopping-cart": ShoppingCart,
+  "layout-grid": LayoutGrid,
+  table: TableIcon,
+  search: Search,
+  plus: Plus,
+  pencil: Pencil,
+  trash: Trash2,
+  play: Play,
 };
 
 const STATUS_RING = {
@@ -320,6 +333,22 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       })
       .catch(() => setAccounts([]));
   }, [open]);
+  // The person's own apps, for the picker on a step that names one: the
+  // ones that keep something for a step in an app, the ones that do
+  // something for the step that runs one (appsForStep). Asked for each time the dialog opens, as the accounts
+  // are: apps are added and deleted in another panel.
+  const [ownApps, setOwnApps] = useState([]);
+  const [ownAppsKnown, setOwnAppsKnown] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setOwnAppsKnown(false);
+    listApps()
+      .then((d) => {
+        setOwnApps(d.apps ?? []);
+        setOwnAppsKnown(true);
+      })
+      .catch(() => setOwnApps([]));
+  }, [open]);
   // "chat" is the launcher's tile for a plain conversation; as a step it is Prompt.
   const palette = abilities.filter((a) => a.id !== "chat");
 
@@ -420,6 +449,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
             icon: byId.get(n.abilityId)?.icon,
             prompt: n.prompt,
             account: n.account,
+            app: n.app,
+            view: n.view,
             status: null,
           },
         })),
@@ -456,7 +487,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   useEffect(() => {
     if (!open || !draft?.nodes?.length) return;
     toFlow(
-      draft.nodes.map((n) => ({ id: n.id, abilityId: n.abilityId, prompt: n.prompt, account: n.account, position: undefined })),
+      draft.nodes.map((n) => ({ id: n.id, abilityId: n.abilityId, prompt: n.prompt, account: n.account, app: n.app, view: n.view, position: undefined })),
       draft.edges ?? [],
     );
     setComposedFrom(draft.request ?? "");
@@ -486,11 +517,15 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         // Left out when not set, so a step with no choice stays a step
         // with no field.
         ...(n.data.account ? { account: n.data.account } : {}),
+        // The same for the app a step is in. Not sent for an app's own
+        // automation: there the step is in that app, whatever it says.
+        ...(n.data.app && !current?.app ? { app: n.data.app } : {}),
+        ...(n.data.view ? { view: n.data.view } : {}),
         position: n.position,
       })),
       edges: edges.map((e) => ({ from: e.source, to: e.target })),
     }),
-    [nodes, edges],
+    [nodes, edges, current?.app],
   );
 
   // A plan opened from a conversation is here to be changed or kept, not
@@ -509,6 +544,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
             abilityId: n.abilityId,
             prompt: n.prompt,
             ...(n.account ? { account: n.account } : {}),
+            ...(n.app ? { app: n.app } : {}),
+            ...(n.view ? { view: n.view } : {}),
             title: byId.get(n.abilityId)?.title ?? n.abilityId,
           })),
           edges: g.edges,
@@ -743,7 +780,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         ...(!current?.id && lastRunId ? { adoptRunId: lastRunId } : {}),
         ...graph,
       });
-      setCurrent({ id: pipeline.id, name: pipeline.name });
+      // Whose it is does not change with a save.
+      setCurrent((c) => ({ id: pipeline.id, name: pipeline.name, app: c?.app ?? null }));
       setLastRunId(null);
       refresh();
       return pipeline;
@@ -753,6 +791,29 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     } finally {
       setBusy(false);
     }
+  };
+
+  // One press, one answer: a second while the first is being asked would
+  // be an Undo of whatever is newest by then.
+  const [undoing, setUndoing] = useState(false);
+  const takeBack = async (nodeId, wrote) => {
+    if (undoing || running || !wrote?.undo) return;
+    setUndoing(true);
+    let said;
+    try {
+      await undoChange(wrote.undo.app, wrote.undo.seq, wrote.undo.version);
+      said =
+        wrote.kind === "added"
+          ? `Taken back: ${wrote.title} is not in the app.`
+          : wrote.kind === "removed"
+            ? `Taken back: ${wrote.title} is in the app again.`
+            : `Taken back: ${wrote.title} is as it was.`;
+    } catch (err) {
+      said = `Not taken back. ${String(err?.message ?? err)}`;
+    } finally {
+      setUndoing(false);
+    }
+    setNodes((ns) => ns.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, wrote: null, tookBack: said } } : n)));
   };
 
   const onRunEvent = (event) => {
@@ -782,7 +843,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         if (paths.length) setArtifacts((prior) => [...prior, ...paths]);
         setNodes((ns) =>
           ns.map((n) =>
-            n.id === event.nodeId ? { ...n, data: { ...n.data, reply: event.reply } } : n,
+            n.id === event.nodeId
+              ? { ...n, data: { ...n.data, reply: event.reply, wrote: event.wrote ?? null, tookBack: "" } }
+              : n,
           ),
         );
       }
@@ -823,7 +886,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setFinale("");
     setError("");
     setArtifacts([]);
-    setNodes((ns) => ns.map((n) => ({ ...n, data: { ...n.data, status: null } })));
+    // The row a step wrote last time goes with its status: its Undo is for
+    // that run, and this one may write another.
+    setNodes((ns) => ns.map((n) => ({ ...n, data: { ...n.data, status: null, wrote: null, tookBack: "" } })));
     try {
       if (pipelineId) await runPipeline(pipelineId, onRunEvent);
       else await runDraft(fromFlow(), onRunEvent);
@@ -878,7 +943,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     leaveCanvas();
     try {
       const pipeline = await getPipeline(summary.id);
-      setCurrent({ id: pipeline.id, name: pipeline.name, vouched: summary.vouched === true });
+      // `app` is the app that owns it, when one does: its steps then stay
+      // in that app (the palette and the step's App line read it).
+      setCurrent({ id: pipeline.id, name: pipeline.name, vouched: summary.vouched === true, app: pipeline.app ?? null });
       setName(pipeline.name);
       setComposedFrom(pipeline.description ?? "");
       setHasRun(false);
@@ -905,7 +972,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
               if (!r) return n;
               const status =
                 r.status === "finished" ? "finished" : r.status === "failed" ? "failed" : "skipped";
-              return { ...n, data: { ...n.data, status, reply: r.reply || r.error || "" } };
+              return { ...n, data: { ...n.data, status, reply: r.reply || r.error || "", wrote: r.wrote ?? null, tookBack: "" } };
             }),
           );
           setArtifacts(
@@ -921,6 +988,12 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   };
 
   const selected = selectedNode ? nodes.find((n) => n.id === selectedNode) : null;
+  // What the step panel draws for the selected step is its kind's, as the
+  // agent says it (/capabilities): whether it names an app, and whether it
+  // takes words at all.
+  const selectedKind = selected ? byId.get(selected.data.abilityId) : null;
+  const stepApps = appsForStep(selectedKind, ownApps);
+  const stepViewApp = selected ? (ownApps.find((a) => a.id === (current?.app?.id ?? selected.data.app)) ?? null) : null;
 
   const deleteConfirmed = async () => {
     const target = confirmDelete;
@@ -1065,7 +1138,15 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                   No saved automations yet. Describe one above, or start from a blank canvas.
                 </p>
               ) : (
-                saved.map((p) => {
+                // The two kinds, each under its name with what it can reach
+                // (lib/palette.js): an app's own automation, and Enio's.
+                automationsByKind(saved).map((kind) => (
+                  <div key={kind.id} data-kind={kind.id}>
+                    <div className="border-b bg-muted/40 px-3 py-1.5">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{kind.title}</p>
+                      <p className="text-[11px] leading-snug text-muted-foreground">{kind.reach}</p>
+                    </div>
+                    {kind.items.map((p) => {
                   const sched = schedules[p.id];
                   return (
                     <div key={p.id}>
@@ -1076,6 +1157,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                         >
                           <ChevronRight className="size-3 shrink-0" />
                           <span className="text-sm">{p.name}</span>
+                          {p.app && p.app.name !== p.name ? (
+                            <span className="text-xs text-muted-foreground">· {p.app.name}</span>
+                          ) : null}
                           <span className="text-xs text-muted-foreground">
                             {p.nodeCount} step{p.nodeCount === 1 ? "" : "s"}
                           </span>
@@ -1204,7 +1288,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                       )}
                     </div>
                   );
-                })
+                    })}
+                  </div>
+                ))
               )}
             </div>
 
@@ -1401,7 +1487,11 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                   ))}
                   {group.items.map((a) => {
                     const Icon = ICONS[a.icon] ?? Sparkles;
-                    const word = planEdit ? "agent" : unavailableWord(a);
+                    // In an app's own automation a step that reaches past the
+                    // app is listed and cannot be added, with why: left off,
+                    // "Web search" would look like something Enio lacks.
+                    const outside = !planEdit && outsideApp(a, current?.app);
+                    const word = planEdit ? "agent" : outside ? "enio" : unavailableWord(a);
                     return (
                       <button
                         key={a.id}
@@ -1409,9 +1499,11 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                         title={
                           planEdit
                             ? `${a.description} An agent step: it runs in an automation, not in a computer plan.`
-                            : word
-                              ? `${a.description} ${a.setup?.summary ?? (word === "soon" ? "Not built yet." : "Needs setting up.")}`
-                              : a.description
+                            : outside
+                              ? `${a.description} This automation belongs to ${current.app.name}: its steps stay in ${current.app.name} and the data shared with it. An Enio automation can use this step.`
+                              : word
+                                ? `${a.description} ${a.setup?.summary ?? (word === "soon" ? "Not built yet." : "Needs setting up.")}`
+                                : a.description
                         }
                         onClick={() => (planEdit ? setPaletteNote(agentStepNote(a)) : addAbilityNode(a))}
                         className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted ${
@@ -1570,10 +1662,14 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                     </button>
                   </div>
                   <Textarea
-                    className="min-h-28 flex-1 text-xs"
+                    className={cn("min-h-28 flex-1 text-xs", selectedKind?.takesWords === false && "hidden")}
                     value={selected.data.prompt}
                     disabled={running}
-                    placeholder="What should this step do? Guidance in plain words — the agent keeps its own tools."
+                    placeholder={
+                      selected.data.abilityId === "app-delete"
+                        ? "Which row? Write its whole name out: Delete Tom Reed."
+                        : "What should this step do? Guidance in plain words — the agent keeps its own tools."
+                    }
                     onChange={(e) =>
                       setNodes((ns) =>
                         ns.map((n) =>
@@ -1623,11 +1719,120 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                       </select>
                     </label>
                   ) : null}
+                  {namesApp(selectedKind) ? (
+                    current?.app ? (
+                      // An app's own automation: the step is in that app,
+                      // and there is nothing to pick.
+                      <p className="text-[11px] leading-snug text-muted-foreground" data-testid="step-app-fixed">
+                        In {current.app.name} and the data shared with it. {APP_STEP_HINTS[selected.data.abilityId] ?? ""}
+                      </p>
+                    ) : (
+                      <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                        App
+                        <select
+                          className="rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                          data-testid="step-app"
+                          value={selected.data.app ?? ""}
+                          disabled={running}
+                          onChange={(e) =>
+                            setNodes((ns) =>
+                              ns.map((n) =>
+                                n.id === selected.id
+                                  ? // Another app is other views: the one picked was the old app's.
+                                    { ...n, data: { ...n.data, app: e.target.value || undefined, view: undefined } }
+                                  : n,
+                              ),
+                            )
+                          }
+                        >
+                          {/* A step with no words has nothing to name its
+                              app by, so it has no "the app it names". */}
+                          <option value="">
+                            {selectedKind?.takesWords === false ? "Pick an app" : "Not set (the app the step names)"}
+                          </option>
+                          {stepApps.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                          {/* An app since deleted is still shown, as an
+                              account is: saving must not turn it into
+                              another one. The step says why when it runs. */}
+                          {selected.data.app && !stepApps.some((a) => a.id === selected.data.app) ? (
+                            <option value={selected.data.app}>
+                              {!ownAppsKnown
+                                ? "Loading…"
+                                : ownApps.some((a) => a.id === selected.data.app)
+                                  ? "An app that does nothing by itself"
+                                  : "An app that is no longer added"}
+                            </option>
+                          ) : null}
+                        </select>
+                        {selected.data.abilityId === "app-view" ? null : (
+                          <span className="leading-snug">{APP_STEP_HINTS[selected.data.abilityId] ?? ""}</span>
+                        )}
+                      </label>
+                    )
+                  ) : null}
+                  {selected.data.abilityId === "app-view" ? (
+                    <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      View
+                      <select
+                        className="rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                        data-testid="step-view"
+                        value={selected.data.view ?? ""}
+                        disabled={running || !stepViewApp}
+                        onChange={(e) =>
+                          setNodes((ns) =>
+                            ns.map((n) => (n.id === selected.id ? { ...n, data: { ...n.data, view: e.target.value || undefined } } : n)),
+                          )
+                        }
+                      >
+                        <option value="">{stepViewApp ? "Pick a view" : "Pick the app first"}</option>
+                        {(stepViewApp?.views ?? []).map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                        {selected.data.view && stepViewApp && !(stepViewApp.views ?? []).some((v) => v.id === selected.data.view) ? (
+                          <option value={selected.data.view}>A view the app no longer has</option>
+                        ) : null}
+                      </select>
+                      <span className="leading-snug">{APP_STEP_HINTS["app-view"]}</span>
+                    </label>
+                  ) : null}
                   {selected.data.reply ? (
                     <div className="min-h-0 flex-1 overflow-y-auto rounded-md border bg-muted/40 p-2">
-                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        Last output
-                      </p>
+                      {/* The Undo is beside the heading and not under the
+                          text: this box is a few lines tall and scrolls,
+                          and under the account of a row it was out of
+                          sight. A row the step wrote is taken back the way
+                          a row a person saved is: the newest change, by
+                          its own handle. Refused when something has
+                          changed since, and the refusal is what is shown. */}
+                      <div className="mb-1 flex min-h-5 items-center justify-between gap-2">
+                        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Last output
+                        </p>
+                        {selected.data.wrote?.undo && !selected.data.tookBack ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-5 gap-1 px-1.5 text-[10px] aria-disabled:opacity-50"
+                            data-testid="step-undo"
+                            title={`Take back what this step wrote: ${selected.data.wrote.title}`}
+                            onClick={() => takeBack(selected.id, selected.data.wrote)}
+                            {...(running || undoing ? { "aria-disabled": true } : {})}
+                          >
+                            <Undo2 className="size-3" /> Undo
+                          </Button>
+                        ) : null}
+                      </div>
+                      {selected.data.tookBack ? (
+                        <p className="mb-1 text-[11px] leading-snug text-muted-foreground" role="status" data-testid="step-undo-said">
+                          {selected.data.tookBack}
+                        </p>
+                      ) : null}
                       <p className="whitespace-pre-wrap text-[11px] leading-snug">
                         {selected.data.reply}
                       </p>

@@ -104,7 +104,23 @@ describe("whose account it is", () => {
     assert.match(acc.describeAccount(legacy), /owner not set/);
     const marked = acc.setAccountOwner(legacy.id, "agent", "Enio's")!;
     assert.equal(marked.owner, "agent");
-    assert.equal(acc.describeAccount(marked), "Enio's own account Enio's (enio@example.com)");
+    // The label most people give it says only whose it is, and the owner
+    // words have said that: every notice read "Enio's own account Enio's (…)".
+    assert.equal(acc.describeAccount(marked), "Enio's own account enio@example.com");
+    for (const label of ["Enio", "enio's", "Enio’s own", "Enio's account", "the Enio one"]) {
+      assert.equal(acc.describeAccount({ email: "enio@example.com", owner: "agent", label }), "Enio's own account enio@example.com", label);
+    }
+    for (const label of ["mine", "My own", "yours", "my account"]) {
+      assert.equal(acc.describeAccount({ email: "me@example.com", owner: "user", label }), "your account me@example.com", label);
+    }
+    // A label that says more than whose it is stays.
+    assert.equal(acc.describeAccount({ email: "bot@example.com", owner: "agent", label: "Enio's support" }), "Enio's own account Enio's support (bot@example.com)");
+    assert.equal(acc.describeAccount({ email: "me@example.com", owner: "user", label: "personal" }), "your account personal (me@example.com)");
+    assert.equal(acc.describeAccount({ email: "me@example.com", owner: "user", label: "Enio's" }), "your account Enio's (me@example.com)", "another owner's word is a name here");
+    // With no owner set the label is the one thing that says whose it may be.
+    assert.match(acc.describeAccount({ email: "enio@example.com", label: "Enio's" }), /^account Enio's \(enio@example\.com\) \(owner not set/);
+    // The label still names the account in a request: only the description drops it.
+    assert.equal(marked.label, "Enio's");
     assert.throws(() => acc.setAccountOwner(legacy.id, "robot" as never), /agent.*user/);
   });
 
@@ -988,7 +1004,7 @@ describe("whose account it is", () => {
       acc.setDefaultAccount(null);
     }
     const drive = acc.stepAccount("agent", "drive.read");
-    assert.ok(!drive.ok && /Enio's own account[^.]*enio@example\.com\), which is connected without permission to read Drive/.test(drive.reason), JSON.stringify(drive));
+    assert.ok(!drive.ok && /Enio's own account enio@example\.com, which is connected without permission to read Drive/.test(drive.reason), JSON.stringify(drive));
     assert.equal(acc.stepAccount("agent", null).ok, true);
 
     // Held to it at the tool: an account that cannot send is not replaced

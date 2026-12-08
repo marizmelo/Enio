@@ -119,6 +119,27 @@ function tableText(app: InstalledApp, heading: string, table: Table): string {
   );
 }
 
+/** How many rows of a view a step of an automation writes out. */
+const VIEW_STEP_ROWS = 50;
+
+/**
+ * A view as a step of an automation hands it on, or null when the app has
+ * no such view. The harness's own account, for a person, a notification or
+ * the step after: `tableText` is written for the keeper, and tells it what
+ * to say and what the person can see under its reply, neither of which is
+ * true of a run.
+ */
+export function viewAccount(app: InstalledApp, viewId: string, now: Date = new Date()): string | null {
+  const view = app.views.find((v) => v.id === viewId);
+  const collection = view ? collectionOf(app, view.collection) : null;
+  if (!view || !collection) return null;
+  const table = runQuery(app, view, { limit: VIEW_STEP_ROWS }, now);
+  const heading = `${view.label}, in ${app.manifest.name}: ${count(table.total, collection)}.`;
+  if (table.total === 0) return heading;
+  const more = table.total - table.rows.length;
+  return `${heading}\n${table.rows.map((r, i) => `${i + 1}. ${rowLine(table, r)}`).join("\n")}${more > 0 ? `\n…and ${more} more.` : ""}`;
+}
+
 function tableWidget(app: InstalledApp, title: string, table: Table, view: string | null): Widget {
   return {
     type: "records",
@@ -302,6 +323,16 @@ function holdReferences(app: InstalledApp, collection: Collection, checked: Retu
 /* ───────────────────────────────── earlier forms, as the keeper sees them ── */
 
 const NOT_SAVED = "It is not saved yet: check it and press Save.";
+// How the two replies end that say there was nothing to write: the row is
+// there already, or already says that. Written below and read by the
+// executor (nothingToWrite), from the same two pieces: for a step of an
+// automation that is the work found done, not a step that failed.
+const NOTHING_ADDED = "nothing was added.";
+const NOTHING_CHANGES = "nothing would change.";
+export const nothingToWrite = (reply: string): boolean => {
+  const said = reply.trimEnd();
+  return said.endsWith(`; ${NOTHING_ADDED}`) || said.endsWith(`; ${NOTHING_CHANGES}`);
+};
 const SAVED_LEAD = /^You saved /;
 const DISCARDED_LEAD = /^You discarded the /;
 // The line for a form put away by a change to its app. Written here
@@ -852,7 +883,7 @@ async function addRecord(args: Record<string, unknown>): Promise<ToolOutput> {
   if (there && titleField) {
     const rest = Object.fromEntries(Object.entries(checked.data).filter(([k, v]) => k !== titleField.id && JSON.stringify(there.data[k] ?? null) !== JSON.stringify(v)));
     if (Object.keys(rest).length === 0) {
-      const text = `${titleOf(collection, there)} is already in ${homeName(app, collection.id)}; nothing was added.`;
+      const text = `${titleOf(collection, there)} is already in ${homeName(app, collection.id)}; ${NOTHING_ADDED}`;
       return { text, final: text };
     }
     return changeRecord({ collection: collection.id, record: there.id, values: rest });
@@ -945,7 +976,7 @@ async function changeRecord(args: Record<string, unknown>): Promise<ToolOutput> 
   // and a card saying so would be a form with nothing in it.
   const differs = Object.entries(checked.data).filter(([k, v]) => JSON.stringify(row!.data[k] ?? null) !== JSON.stringify(v));
   if (differs.length === 0) {
-    const text = `${titleOf(collection, row)} already says that; nothing would change.`;
+    const text = `${titleOf(collection, row)} already says that; ${NOTHING_CHANGES}`;
     return { text, final: text };
   }
   const changes = Object.fromEntries(differs);

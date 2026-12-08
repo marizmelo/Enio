@@ -126,8 +126,14 @@ export function startMeeting(topic?: string, deps: MeetingDeps = {}): MeetingSta
       "Speech recognition is not installed. Run: enio voice --install",
     );
   }
-  if (current && ["recording", "transcribing", "summarizing"].includes(current.status)) {
+  if (current?.status === "recording") {
     throw new MeetingRefused("A meeting is already being recorded. Stop it first.");
+  }
+  // Not the sentence above: nothing is recording, and "stop it first" asks
+  // for a stop that is refused. The window read it as a failed start and
+  // cancelled the meeting that was being written up.
+  if (current && ["transcribing", "summarizing"].includes(current.status)) {
+    throw new MeetingRefused("The last meeting is still being written up. Start a new one when it is done.");
   }
   purgeOld();
 

@@ -23,6 +23,8 @@ export function Message({
   role,
   content,
   agent = null,
+  /** The app of Enio's own the turn was in, when it was in one. */
+  app = null,
   tools = [],
   /** The same calls with what each one was and how it went, so a badge can
    *  be opened. Absent on a turn that predates this, which is why the badge
@@ -93,18 +95,26 @@ export function Message({
   return (
     <div className={cn("flex flex-col gap-1.5", isUser ? "items-end" : "items-start")}>
       {isUser && files.length > 0 && <AttachmentPreviews names={files} onOpen={onOpenFile} />}
-      {(agent || tools.length > 0) && (
+      {(agent || app || tools.length > 0) && (
         <div className="flex flex-wrap gap-1">
           {/* Who answered, stated by the harness rather than by the reply --
               the router's pick decides which tools even existed this turn,
               so a reply that could not do something is only explicable with
               it. Same rule as the MCP badge: provenance a model cannot
               misattribute. */}
-          {agent && (
+          {/* An app answers as itself. One agent serves every app, and its
+              name says nothing to the person who asked Contacts; the route
+              is still on the trace for anybody debugging. No "@": an app is
+              not something a message is addressed to that way. */}
+          {app ? (
+            <Badge variant="outline" className="text-[11px]" data-testid="reply-app" title={agent ? `Answered by the ${agent} agent` : undefined}>
+              {app.name}
+            </Badge>
+          ) : agent ? (
             <Badge variant="outline" className="text-[11px]">
               @{agent}
             </Badge>
-          )}
+          ) : null}
           {/* Provenance, in one word. Four closed cases the harness derives
               from what actually ran -- the model will call anything its own,
               this cannot. "from the model" is the one that matters most: it

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ABILITIES, ABILITY_CATEGORIES, PORT_TYPES, type Ability } from "./abilities.js";
+import { ABILITIES, ABILITY_CATEGORIES, HARNESS_STEPS, PORT_TYPES, type Ability } from "./abilities.js";
 import { KEEPER, KEEPER_TOOLS } from "./apps/keeper.js";
 import { DESIGN_TYPES, DESIGN_TYPE_LABELS, TEMPLATES } from "./apps/design.js";
 import { projectRoot } from "./config.js";
@@ -162,6 +162,7 @@ export const ADDING: ReadonlyArray<{ what: string; where: string[]; rule: string
 export const NOT_HERE: readonly string[] = [
   "The body each HTTP path takes and answers with. The paths are grouped above; their shapes are in the source file named beside each group.",
   "The events of a streamed turn and of an automation run (RunEvent in src/pipelines.ts, Widget in src/types.ts).",
+  "The requests the harness reads off the words and answers with no model: opening a part of the window, how to connect something, where a note goes, a reminder, running an app by name. Each is a grammar in a file of its own (src/panels.ts, src/setup-help.ts, src/note-home.ts, src/reminders.ts, src/apps/run-ask.ts) and there is no one list of them.",
   "The `enio` commands of the terminal (src/index.ts; `enio help` lists them).",
   "The cloud providers a hand-off can use (API_TARGETS in src/cloud.ts).",
   "Environment variables, which are in [Configuration](configuration.md).",
@@ -261,6 +262,8 @@ function toolsSection(): string {
 const WORK_WHEN: Record<NonNullable<Ability["work"]>[number]["when"], string> = {
   always: "",
   asked: " when it asks for work on the project",
+  told: " when it tells the app something",
+  "not-told": " when it asks the app something",
   message: " when it asks for a message",
   addition: " when it asks to add something",
   change: " when it asks for a change",
@@ -269,6 +272,7 @@ const WORK_WHEN: Record<NonNullable<Ability["work"]>[number]["when"], string> = 
 };
 
 function work(ability: Ability): string {
+  if (HARNESS_STEPS.includes(ability.id)) return "done by the harness";
   if (!ability.work?.length) return "its reply";
   return ability.work.map((w) => `${w.tools.length > 1 ? "one of " : ""}${codes(w.tools)}${WORK_WHEN[w.when]}`).join("; and ");
 }
@@ -277,6 +281,7 @@ function stepNote(a: Ability): string {
   const notes: string[] = [];
   if (a.future) notes.push("not built yet");
   if (a.launcherHidden) notes.push("not a launcher tile");
+  if (a.composerHidden) notes.push("picked by a person, never composed");
   if (a.requiredFlag === "desktopEnabled") notes.push("needs desktop control turned on");
   if (a.requiredFlag === "browserAct") notes.push("needs clicking on web pages turned on");
   if (a.requiredServer) notes.push(`needs the ${a.requiredServer} MCP server`);
@@ -285,7 +290,7 @@ function stepNote(a: Ability): string {
 
 function stepsSection(): string {
   const parts = [
-    "A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply.",
+    "A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply. Three steps ask no agent: the harness shows a view, deletes a named row, and runs what an app does.",
     "",
     `What flows between steps is one of: ${codes(PORT_TYPES)}.`,
   ];
@@ -293,7 +298,7 @@ function stepsSection(): string {
     const rows = ABILITIES.filter((a) => a.category === category.id).map((a) => [
       a.title,
       code(a.id),
-      code(a.specialist),
+      HARNESS_STEPS.includes(a.id) ? "none" : code(a.specialist),
       a.inputs.join(", "),
       a.outputs.join(", "),
       work(a),

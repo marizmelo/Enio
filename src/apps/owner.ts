@@ -13,17 +13,29 @@ import { installedApps } from "./manifest.js";
  * the claim is looked up there on each call and kept nowhere.
  */
 export function ownerOf(pipelineId: string): { id: string; name: string } | null {
+  const owner = appsThatRun().find((a) => a.pipeline === pipelineId);
+  return owner ? { id: owner.id, name: owner.name } : null;
+}
+
+/**
+ * The apps that own an automation, each with which one. Asked by a turn
+ * too: "run Good Morning" in the conversation is read against these names
+ * (run-ask.ts), and a turn may reach only the loader from here for the
+ * reason the scheduler may.
+ */
+export function appsThatRun(): Array<{ id: string; name: string; pipeline: string }> {
+  const out: Array<{ id: string; name: string; pipeline: string }> = [];
   for (const app of installedApps()) {
     try {
       const file = join(app.dir, "automation.json");
       if (!existsSync(file)) continue;
       const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-      if (raw.pipeline === pipelineId) return { id: app.id, name: app.manifest.name };
+      if (typeof raw.pipeline === "string" && raw.pipeline) out.push({ id: app.id, name: app.manifest.name, pipeline: raw.pipeline });
     } catch {
       // A file that cannot be read claims nothing.
     }
   }
-  return null;
+  return out;
 }
 
 /**

@@ -19,6 +19,7 @@ mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 
 const { ABILITIES, ABILITY_CATEGORIES, PORT_TYPES, abilityAvailability } = await import("./abilities.js");
 const { SPECIALISTS } = await import("./specialists.js");
+const { KEEPER, KEEPER_TOOLS } = await import("./apps/keeper.js");
 const { desktopControlStored, setDesktopControl } = await import("./automation.js");
 const { desktopEnabled } = await import("./tools/desktop.js");
 
@@ -42,7 +43,9 @@ test("every ability is in one category of the closed list, and no category is em
 
 test("every ability pins a real specialist and stays inside its tool set", () => {
   for (const ability of ABILITIES) {
-    const specialist = SPECIALISTS.find((s) => s.name === ability.specialist);
+    // The keeper is the one agent not in the fixed list: it exists once an
+    // app is added (apps/keeper.ts), and what it holds is said there.
+    const specialist = ability.specialist === KEEPER ? { tools: [...KEEPER_TOOLS] } : SPECIALISTS.find((s) => s.name === ability.specialist);
     assert.ok(specialist, `${ability.id} names unknown specialist ${ability.specialist}`);
     // The disjointness invariant extended: an ability must never need a tool
     // its own specialist does not hold, or picking the tile routes a turn to
@@ -58,7 +61,9 @@ test("every ability pins a real specialist and stays inside its tool set", () =>
 
 test("templates carry the slot, ports come from the closed list", () => {
   for (const ability of ABILITIES) {
-    if (!ability.future) {
+    // Two steps take no words at all: which view, and which app's
+    // automation, are menus on the step, and the harness does the rest.
+    if (!ability.future && !["app-view", "app-run"].includes(ability.id)) {
       assert.ok(ability.promptTemplate.includes("___"), `${ability.id} template has no slot`);
     }
     for (const port of [...ability.inputs, ...ability.outputs]) {

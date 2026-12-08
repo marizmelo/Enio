@@ -47,6 +47,16 @@ transcribed.
   trusted.
 - If the app dies mid-recording, the server notices the segments stopping
   and finishes the meeting with what it has, noting the early end.
+- **The microphone is open only while a meeting is being recorded.**
+  Pressing the button again before the microphone has finished opening
+  takes the start back: nothing is recorded and no file is written. If
+  Enio's agent stops holding the meeting for any reason, the window lets
+  the microphone go.
+- **While the last meeting is being written up** the button starts
+  nothing, and says so. The meeting being written is left alone; start the
+  next one when its notes open.
+- A red line under the conversation can be dismissed with its **X**, and
+  the next press of the button clears it.
 
 Requires speech recognition (`enio voice --install`); the record button
 only appears once it is installed.
