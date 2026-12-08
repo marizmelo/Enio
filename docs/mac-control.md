@@ -92,6 +92,7 @@ selected by name rather than written on the spot:
 | `latest_email_body` | Full text of the most recent message in the Mail app | Automation |
 | `todays_events` | Events starting today in the first calendar of the Calendar app. Today only: asked about the week, Enio gives today's and says the other days are not read | Automation |
 | `open_reminders` | Reminders not yet completed, with the day each is due | Automation |
+| `list_shortcuts` | The names of the shortcuts in the Shortcuts app | Automation |
 | `recent_notes` | Titles of recent notes | Automation |
 | `desktop_files` | Files on the Desktop | Automation |
 | `running_apps` | Which apps are open | nothing |
@@ -309,7 +310,8 @@ the Reminders app.
 
 ### Turning Reminders off
 
-Reminders is the first app Enio treats as one thing with its own switch.
+Reminders was the first app Enio treats as one thing with its own switch;
+Shortcuts is the second.
 `enio packs` lists the apps that have one, and what Enio can do in each:
 
 ```sh
@@ -323,6 +325,44 @@ or propose one, and says the app is turned off when asked. **Settings → This
 computer** shows the same. The switch is yours; nothing Enio runs can change
 it. It is on until you turn it off, and a running Enio follows it from the
 next message.
+
+## Shortcuts
+
+"What shortcuts do I have?" reads the Shortcuts app and gives their names.
+Only the names are read: Enio does not know what a shortcut does, and does
+not say.
+
+"Run my Morning Routine shortcut" becomes a plan of one step, and the card
+reads:
+
+```
+Run the Morning Routine shortcut
+```
+
+Nothing runs until you approve it, like any plan, and it needs desktop
+control on. A shortcut can do anything you built it to do, including things
+that cannot be undone, which is why running one is never automatic.
+
+The name on the card is one of your own shortcuts, spelled as the Shortcuts
+app spells it. Enio reads your list before it proposes anything, and a name
+that is not on it is not proposed: you are told there is no shortcut by that
+name. It has to be the same name, give or take capitals — "Dark Mode" is not
+taken for "Dark Mode On". If the list cannot be read, nothing is proposed
+and you are told why.
+
+Listing and running are all Enio can do with Shortcuts. It cannot make a
+shortcut, change one or delete one; do those in the Shortcuts app. Nothing
+is passed into the shortcut. A shortcut that stops to ask you something has
+not been tried from here, and neither has one that runs for minutes: a
+step that does not finish in time is stopped and reported as failed.
+
+The first run asks macOS for permission to control Shortcuts Events, the
+part of Shortcuts that runs them in the background.
+
+Listing has been run on a real Mac. Running one through a plan has not been
+checked yet, and **Settings → This computer** says so until it has.
+
+Shortcuts has its own switch, like Reminders: `enio packs off shortcuts`.
 
 ## Turning a plan into a saved script
 

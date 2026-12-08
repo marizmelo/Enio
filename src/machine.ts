@@ -108,7 +108,6 @@ const APPS: Record<string, AppDef> = {
   calendar: { id: "calendar-app", name: "Calendar", on: { macos: ["Calendar.app"], linux: ["gnome-calendar", "korganizer"] } },
   mail: { id: "mail-app", name: "Mail", on: { macos: ["Mail.app"], linux: ["thunderbird", "evolution", "geary"] } },
   contacts: { id: "contacts-app", name: "Contacts", on: { macos: ["Contacts.app"], linux: ["gnome-contacts"] } },
-  shortcuts: { id: "shortcuts-app", name: "Shortcuts", on: { macos: ["Shortcuts.app"] } },
 };
 
 /** Browsers, by the name people call them. Enio opens these and never
@@ -586,16 +585,11 @@ export function machineProfile(f: MachineFacts): MachineProfile {
   });
 
   // ── Shortcuts ────────────────────────────────────────────────────────────
-  if (mac) {
-    jobs.push({
-      id: "shortcuts",
-      title: "Shortcuts",
-      // Proposed as a shell step, not a guess at a window, and never run
-      // to see: said as what it is.
-      homes: appHome(APPS.shortcuts!, f, plans ? ["run a Shortcut, as a plan you approve (not yet checked to work)"] : [], planNeeds),
-      unsaid: null,
-    });
-  }
+  // Read from the Shortcuts pack and typed nowhere here: listing is a
+  // reading, and running one is a plan step whose name is held to that
+  // list. With the pack missing there is no row, and no claim.
+  const shortcutHomes = mac ? packHomes(f, "shortcuts", reads, plans, planNeeds) : [];
+  if (shortcutHomes.length > 0) jobs.push({ id: "shortcuts", title: "Shortcuts", homes: shortcutHomes, unsaid: null });
 
   return {
     system: { platform: f.platform, label: platformLabel(f.platform), version: f.version },

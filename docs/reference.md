@@ -223,6 +223,8 @@ A pack is a folder for one app on this computer: which app, the job it serves, a
 |---|---|---|---|---|---|
 | Reminders | `reminders` | todos | `open_reminders` | reads | yes |
 | Reminders | `reminders` | todos | `reminder` | changes | yes |
+| Shortcuts | `shortcuts` | shortcuts | `list_shortcuts` | reads | yes |
+| Shortcuts | `shortcuts` | shortcuts | `shortcut` | changes | not yet |
 
 ## Parts of the window
 

@@ -10257,3 +10257,77 @@ the permission prompt on screen, which is where a start takes longest. A
 second window is not handled: two windows would each hold a recorder for
 one meeting.
 
+### Shortcuts is a pack, and the name of one is copied from the list (December 2026)
+
+macOS has a way to run a shortcut with no window: the `shortcuts` command,
+and the same thing in AppleScript through Shortcuts Events. Enio already
+let the first through the shell with desktop control on, and the This
+computer page said "run a Shortcut, as a plan you approve (not yet checked
+to work)". What that meant in practice was a shell step the model wrote
+whole, with the shortcut's name as it guessed it. Nothing read the list,
+so nothing could say whether the name was one.
+
+**Chose:** a pack (`packs/shortcuts/`), the second after Reminders, with
+two actions. `list_shortcuts` reads the names. `shortcut` is a step kind
+of `propose_plan` whose one value is a name, and that value is held to the
+reading before it is script text: an argument may say `from`, naming a
+reading of its own pack, and `heldToLists` runs it and takes the app's own
+spelling or refuses with the names to copy from. This is the move the
+clicks already make (a name copied from `window_controls`), applied to a
+value the format had only as free text.
+
+**Why the list is the pack's own reading and not a third table.** The
+harness has two closed tables a pack can name an entry of, `SHAPES` and
+`GRAMMARS`, because each entry is a judgement written in code. Which
+shortcuts exist is not a judgement, it is what the reading returns, and
+the pack already has the reading. Naming it costs the format one field and
+the harness no entry per app; the matching is one function for every pack.
+Reading it through the `shortcuts` command instead would have needed no
+Automation consent, and was declined: a pack's scripts are AppleScript and
+may not reach a shell, the run needs the consent anyway, and the reading
+asking for it first is the right moment, with the person there.
+
+**Declined.**
+
+- *A near match* (the name inside a longer phrase, most words in common,
+  the closest by edit distance). The step ends in a button that runs
+  something, and the first saved-script match offered the opposite script
+  that way. "The Morning Routine shortcut" is refused and the list handed
+  back; the model copies the name on the next call.
+- *Letting the guess through when the list cannot be read.* The script
+  fails safely on a name that is not there, so this would have been
+  harmless, and it would have been a card that fails on approval for the
+  one cause known in advance: no access.
+- *A reading that runs a shortcut, a grammar that proposes one with no
+  model round, a step of an automation.* What a shortcut does is not known
+  from here. It is run as a plan a person approves, and nowhere else.
+- *Input passed into a shortcut, and its result shaped for the model.*
+  Not needed to run one. The step's result is whatever the script printed.
+- *Making or editing a shortcut.* There is no way in: the command has run,
+  list, view and sign, and the one command Shortcuts Events adds to
+  AppleScript is run.
+- *A guide (`SKILL.md`) saying what cannot be done.* The Reminders one
+  took 32 replays with and without to get right, and a guide that showed
+  the call broke the call. None ships until it has been replayed.
+- *Taking `shortcuts` out of the commands the shell accepts with desktop
+  control on.* It is another way to the same thing with no list behind it,
+  and removing it is a change to what the coder may run, argued on its own.
+
+**How it was checked.** `list.applescript` run once on the owner's Mac,
+outside the sandbox: five rows, the same five names `shortcuts list`
+gives. Run inside a sandboxed shell the same script timed out after two
+minutes (-1712) with no prompt, which is the sandbox and not the script.
+Both scripts compile against the Shortcuts Events dictionary. Nine tests
+on the name check, one of them through `propose_plan` with a stand-in
+`osascript`.
+
+**Nobody has checked** a shortcut being run through a plan: it needs the
+owner's yes and a shortcut that is safe to run twice, and the page says
+"not yet checked to work" until then. Not a shortcut that stops to ask
+something, and not one that outlasts the sixty seconds a step is given.
+Nothing was replayed on the model: whether "what shortcuts do I have?"
+reaches the operator and picks the reading, whether "run my X shortcut"
+comes back as the step and not as clicks, and what one more reading and
+one more step kind did to the operator's other turns. Reminders' own
+replays are the ones to run again first.
+

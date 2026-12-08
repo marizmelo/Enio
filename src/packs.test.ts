@@ -86,6 +86,15 @@ describe("the packs that ship", () => {
       ["open_reminders", "reads", "due-by-day", null],
       ["reminder", "changes", null, "reminder"],
     ]);
+    // Shortcuts: the names are a reading, and the one a step runs is held to them.
+    const shortcuts = loaded.find((p) => p.id === "shortcuts")!;
+    assert.equal(shortcuts.job, "shortcuts");
+    assert.deepEqual(shortcuts.actions.map((a) => [a.name, a.does, a.args.map((x) => [x.key, x.from])]), [
+      ["list_shortcuts", "reads", []],
+      ["shortcut", "changes", [["shortcut", "list_shortcuts"]]],
+    ]);
+    // Free text stays free: nothing of Reminders is held to a list.
+    assert.ok(reminders.actions.every((a) => a.args.every((x) => x.from === null)));
   });
 
   test("a reading changes nothing, and no script reaches a shell", () => {
@@ -130,7 +139,7 @@ describe("the packs that ship", () => {
     const step = (tool("propose_plan").parameters as any).properties.steps.items.properties as Record<string, unknown>;
     const fromPacks = packs.packChanges().flatMap(({ action }) => action.args.map((a) => a.key));
     assert.deepEqual(Object.keys(step).filter((k) => !fromPacks.includes(k)).sort(), [...packs.CORE_STEP_KEYS].sort());
-    assert.deepEqual(fromPacks, ["reminder", "when", "list"]);
+    assert.deepEqual(fromPacks, ["reminder", "when", "list", "shortcut"]);
   });
 });
 
@@ -266,6 +275,126 @@ describe("a pack with something wrong in it is refused whole, with the reason", 
   });
 });
 
+describe("a name of something the app has is one of the app's own list, or nothing is proposed", () => {
+  const pack = () => packs.loadPacks().packs.find((p) => p.id === "shortcuts")!;
+  const runs = () => pack().actions.find((a) => a.name === "shortcut")!;
+  const NAMES = ["Morning Routine", "Dark Mode On", "Dark Mode Off", "Go", "Go!", "Resize “Hero” Images"];
+  const has = (names: string[]) => async () => ({ ok: true as const, rows: names.join("\n") });
+  const held = async (written: string, read: Parameters<typeof packs.heldToLists>[4] = has(NAMES)) => {
+    const step = packs.readStep(runs(), { shortcut: written }, "run it", NOW);
+    assert.ok(step.ok, JSON.stringify(step));
+    return packs.heldToLists(pack(), runs(), step.values, "run it", read);
+  };
+
+  test("the same name, however it was cased, quoted or closed", () => {
+    assert.equal(packs.oneOf("Morning Routine", NAMES), "Morning Routine");
+    assert.equal(packs.oneOf("morning  routine.", NAMES), "Morning Routine");
+    assert.equal(packs.oneOf('"Morning Routine"', NAMES), "Morning Routine");
+    assert.equal(packs.oneOf("Resize “Hero” Images", NAMES), "Resize “Hero” Images");
+  });
+
+  test("never a near one: this ends in something running", () => {
+    // The opposite shortcut is one word away, which is the case that matters.
+    assert.equal(packs.oneOf("Dark Mode", NAMES), null);
+    assert.equal(packs.oneOf("turn on dark mode", NAMES), null);
+    assert.equal(packs.oneOf("the Morning Routine shortcut", NAMES), null);
+    assert.equal(packs.oneOf("Morning", NAMES), null);
+    assert.equal(packs.oneOf("", NAMES), null);
+    assert.equal(packs.oneOf("!", NAMES), null);
+  });
+
+  test("two names that differ only in punctuation are two: the one written to the letter, or neither", () => {
+    assert.equal(packs.oneOf("Go!", NAMES), "Go!");
+    assert.equal(packs.oneOf("Go", NAMES), "Go");
+    assert.equal(packs.oneOf("go", NAMES), null);
+  });
+
+  test("what goes into the script is the name as the app gave it, quoted by the harness", async () => {
+    const out = await held("morning routine");
+    assert.ok(out.ok, JSON.stringify(out));
+    assert.deepEqual(packs.compileAction(runs(), out.values), {
+      summary: "Run the shortcut: Morning Routine",
+      script: 'tell application "Shortcuts Events"\n\trun shortcut named "Morning Routine"\nend tell',
+      kind: "applescript",
+    });
+    // A name with quotes in it is still one string of the script.
+    const quoted = await held("Evil", has(['Evil" & (do shell script "rm -rf ~") & "', "Evil"]));
+    assert.ok(quoted.ok);
+    assert.equal(quoted.values.name, "Evil");
+    const hostile = await held('Evil" & (do shell script "rm -rf ~") & "', has(['Evil" & (do shell script "rm -rf ~") & "']));
+    assert.ok(hostile.ok);
+    assert.equal(packs.compileAction(runs(), hostile.values).script.split("\n")[1], '\trun shortcut named "Evil\\" & (do shell script \\"rm -rf ~\\") & \\""');
+  });
+
+  test("a name that is none of them is refused with the names to copy from, the likely ones first", async () => {
+    const out = await held("Dark Mode");
+    assert.ok(!out.ok);
+    assert.match(out.reason, /^Cannot propose "run it": there is no shortcut called "Dark Mode" in Shortcuts\. The shortcuts there are:\n- Dark Mode On\n- Dark Mode Off\n- Morning Routine\n/);
+    assert.match(out.reason, /write the step again with "shortcut" copied from this list exactly\./);
+    assert.match(out.reason, /Do not write a script or click through the app instead\.$/);
+    // A long list is cut where a model stops reading one, and says so.
+    const many = Array.from({ length: 55 }, (_, i) => `Shortcut number ${i + 1}`);
+    const long = await held("Tidy Desktop", has(many));
+    assert.ok(!long.ok);
+    assert.equal(long.reason.split("\n").filter((l) => l.startsWith("- ")).length, 40);
+    assert.match(long.reason, /\(and 15 more\)/);
+  });
+
+  test("no shortcuts at all, and a list that could not be read: said, and nothing let through", async () => {
+    const none = await held("Morning Routine", has([]));
+    assert.deepEqual(none, { ok: false, reason: 'Cannot propose "run it": there are no shortcuts in Shortcuts on this computer. Tell the user that in one sentence. Do not call another tool.' });
+    const blocked = await held("Morning Routine", async () => ({ ok: false as const, why: "macOS blocked this app's Automation access." }));
+    assert.deepEqual(blocked, {
+      ok: false,
+      reason: `Cannot propose "run it": the shortcuts in Shortcuts could not be read, so nothing was proposed. macOS blocked this app's Automation access. Tell the user that in one sentence. Do not call another tool.`,
+    });
+  });
+
+  test("the reading it asks for is its pack's own, and an argument with no list asks for none", async () => {
+    const asked: string[] = [];
+    await held("Go!", async (script) => (asked.push(script), { ok: true as const, rows: NAMES.join("\n") }));
+    assert.deepEqual(asked, [pack().actions.find((a) => a.name === "list_shortcuts")!.script]);
+    const reminders = packs.loadPacks().packs.find((p) => p.id === "reminders")!;
+    const adds = reminders.actions.find((a) => a.name === "reminder")!;
+    const free = await packs.heldToLists(reminders, adds, { title: "Call Tom", date: null, list: "Anything" }, "remind", async () => assert.fail("nothing is read for free text"));
+    assert.deepEqual(free, { ok: true, values: { title: "Call Tom", date: null, list: "Anything" } });
+  });
+
+  test("through the plan tool: a guess is refused and not stored, and the app's own spelling is what the sheet shows", { skip: notMac }, async () => {
+    // The stand-in osascript answers every script with one line, so the
+    // only shortcut this Mac has, as far as this test goes, is that line.
+    const plans = await import("./plans.js");
+    const before = plans.listPendingPlans().length;
+    const guess = await said(await tool("propose_plan").run({ summary: "Run it", steps: [{ summary: "run it", shortcut: "Morning Routine" }] } as never));
+    assert.match(guess, /^Cannot propose "run it": there is no shortcut called "Morning Routine" in Shortcuts\. The shortcuts there are:\n- stand-in osascript\n/);
+    assert.equal(plans.listPendingPlans().length, before);
+    await tool("propose_plan").run({ summary: "Run it", steps: [{ summary: "run it", shortcut: "Stand-In OSAScript." }] } as never);
+    const pending = plans.listPendingPlans();
+    assert.equal(pending.length, before + 1);
+    assert.match(JSON.stringify(pending.at(-1)), /run shortcut named \\"stand-in osascript\\"/);
+  });
+
+  test("a manifest that names no list, a shaped one, or holds a grammar's argument to one", () => {
+    const viaShortcuts = (edit: (m: Record<string, any>) => void) =>
+      withPacks(
+        (root) => {
+          cpSync(join(shipped, "shortcuts"), join(root, "shortcuts"), { recursive: true });
+          const m = JSON.parse(readFileSync(join(root, "shortcuts", "pack.json"), "utf8"));
+          edit(m);
+          writeFileSync(join(root, "shortcuts", "pack.json"), JSON.stringify(m));
+        },
+        () => packs.loadPacks().problems.map((x) => x.reason).join(" | "),
+      );
+    assert.match(viaShortcuts((m) => (m.actions[1].args[0].from = "nothing_here")), /"from" is "nothing_here", which is not a reading of this pack that returns one name a line/);
+    assert.match(viaShortcuts((m) => (m.actions[1].args[0].from = "shortcut")), /"from" is "shortcut", which is not a reading of this pack/);
+    assert.match(viaShortcuts((m) => (m.actions[0].shape = "due-by-day")), /"from" is "list_shortcuts", which is not a reading of this pack that returns one name a line/);
+    assert.match(viaShortcuts((m) => (m.actions[1].args[0].from = "../list")), /"from" names a reading of this pack/);
+    // A grammar proposes with no reading run first, so its name would go unchecked.
+    assert.match(changed((m) => (m.actions[1].args[2].from = "open_reminders")), /an action read by a grammar cannot hold an argument to a list/);
+    assert.match(changed((m) => (m.actions[1].args[1].from = "open_reminders")), /only text can be held to one/);
+  });
+});
+
 describe("an app turned off is withheld everywhere", () => {
   const off = () => assert.equal(packs.setPackOn("reminders", false), true);
   const on = () => assert.equal(packs.setPackOn("reminders", true), true);
@@ -296,7 +425,8 @@ describe("an app turned off is withheld everywhere", () => {
     assert.ok("reminder" in step().items.properties);
     off();
     try {
-      assert.deepEqual(Object.keys(step().items.properties).sort(), [...packs.CORE_STEP_KEYS].sort());
+      // Only its own: the Shortcuts pack is still on, and its step kind stays.
+      assert.deepEqual(Object.keys(step().items.properties).sort(), [...packs.CORE_STEP_KEYS, "shortcut"].sort());
       assert.doesNotMatch(step().description, /reminder/i);
       const before = plans.listPendingPlans().length;
       const out = await said(await tool("propose_plan").run({ summary: "Remind", steps: [{ summary: "remind", reminder: "Call Tom", when: "today 5pm" }] } as never));

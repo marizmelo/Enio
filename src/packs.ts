@@ -69,6 +69,9 @@ export interface PackArg {
   optional: boolean;
   /** For the model: what goes here, in the step's schema. */
   description: string;
+  /** A reading of the same pack whose result, one name a line, is the
+   *  closed list this text must be one of. Null: the text is free. */
+  from: string | null;
 }
 
 export type ArgValue = string | number | When | null;
@@ -373,6 +376,105 @@ export function readStep(
   return { ok: true, values };
 }
 
+/* ───────────────────────────────────── a name held to the app's list ── */
+
+/** What two spellings of one name share: case, spacing, the quotes a model
+ *  puts round a name, and the closing punctuation `readStep` takes off. */
+const nameKey = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .replace(/[\s,;:.!]+$/, "");
+
+/**
+ * Which of the names is the one that was written, or none.
+ *
+ * The same name or nothing: this ends in a button that runs something, and
+ * a near match is how "turn off dark mode" was offered the script for
+ * turning it on (CLAUDE.md). Two names that differ only in what `nameKey`
+ * takes out ("Go" and "Go!") are two, and the one written to the letter
+ * is the one meant; written as neither, it is not chosen for the person.
+ */
+export function oneOf(written: string, names: string[]): string | null {
+  const exact = names.find((n) => n === written.trim());
+  if (exact) return exact;
+  const key = nameKey(written);
+  const same = names.filter((n) => nameKey(n) === key);
+  return key && same.length === 1 ? same[0]! : null;
+}
+
+/** As many names as a refusal lists. Past it the model is not reading a
+ *  list any more, it is skimming one. */
+const NAMES_SHOWN = 40;
+
+/**
+ * A step's values with every listed argument made one of its list, or why
+ * not.
+ *
+ * An argument that says `from` is a name of something the app already
+ * has, and the model does not get to compose that: it writes its guess,
+ * the harness reads the app's own list (the pack's reading, run here and
+ * now), and what goes into the script is the name as the app gave it. A
+ * guess that is none of them is refused with the names to copy from,
+ * which is the same move as a click copied from `window_controls`.
+ *
+ * A list that cannot be read is a refusal too, never the guess let
+ * through: the run needs the same access the reading does, so a plan
+ * proposed past a refused reading is a card that fails when it is
+ * approved. The reading is what first asks macOS for that access, while
+ * the person is still there to answer.
+ *
+ * `read` runs a reading's script and gives its raw rows. Passed in, so
+ * that nothing here drives an app and a test can stand in for one.
+ */
+export async function heldToLists(
+  pack: Pack,
+  action: PackAction,
+  values: ArgValues,
+  stepSummary: string,
+  read: (script: string) => Promise<{ ok: true; rows: string } | { ok: false; why: string }>,
+): Promise<{ ok: true; values: ArgValues } | { ok: false; reason: string }> {
+  const out: ArgValues = { ...values };
+  const noun = action.noun ?? action.name;
+  for (const arg of action.args) {
+    if (!arg.from) continue;
+    const written = out[arg.name];
+    if (typeof written !== "string" || !written.trim()) continue;
+    const reading = pack.actions.find((a) => a.name === arg.from)!;
+    const got = await read(reading.script);
+    const end = "Tell the user that in one sentence. Do not call another tool.";
+    if (!got.ok) {
+      return { ok: false, reason: `Cannot propose "${stepSummary}": the ${noun}s in ${pack.name} could not be read, so nothing was proposed. ${got.why} ${end}` };
+    }
+    const names = [...new Set(got.rows.split("\n").map((n) => n.trim()).filter(Boolean))];
+    if (names.length === 0) {
+      return { ok: false, reason: `Cannot propose "${stepSummary}": there are no ${noun}s in ${pack.name} on this computer. ${end}` };
+    }
+    const name = oneOf(written, names);
+    if (!name) {
+      // The ones that share a word with the guess first: with sixty
+      // shortcuts the one meant is otherwise past where the list stops.
+      const words = nameKey(written).split(" ").filter((w) => w.length > 2);
+      const near = (n: string) => words.some((w) => nameKey(n).split(" ").includes(w));
+      const shown = [...names.filter(near), ...names.filter((n) => !near(n))].slice(0, NAMES_SHOWN);
+      const more = names.length - shown.length;
+      return {
+        ok: false,
+        reason:
+          `Cannot propose "${stepSummary}": there is no ${noun} called "${written}" in ${pack.name}. ` +
+          `The ${noun}s there are:\n${shown.map((n) => `- ${n}`).join("\n")}\n${more > 0 ? `(and ${more} more)\n` : ""}` +
+          `If the user meant one of these, write the step again with "${arg.key}" copied from this list exactly. ` +
+          `If not, tell the user in one sentence that there is no ${noun} by that name. Do not write a script or click through the app instead.`,
+      };
+    }
+    out[arg.name] = name;
+  }
+  return { ok: true, values: out };
+}
+
 /* ───────────────────────────────────────────────────────────── loading ── */
 
 /** Read from the checkout, like the skills that ship with Enio: updating
@@ -418,7 +520,9 @@ function parseAction(raw: Record<string, unknown>, dir: string): PackAction {
     const description = str(a.description);
     if (!description || description.length > CAP.description) throw new Error(`${where}: argument ${argName}: "description" is needed, up to ${CAP.description} characters`);
     if (args.some((x) => x.name === argName || x.key === key)) throw new Error(`${where}: argument ${argName} is there twice`);
-    args.push({ name: argName, type, key, optional: a.optional === true, description });
+    const from = a.from === undefined ? null : str(a.from);
+    if (from !== null && (type !== "text" || !/^[a-z][a-z0-9_]{1,39}$/.test(from))) throw new Error(`${where}: argument ${argName}: "from" names a reading of this pack, and only text can be held to one`);
+    args.push({ name: argName, type, key, optional: a.optional === true, description, from });
   }
   if (args.length > CAP.args) throw new Error(`${where}: at most ${CAP.args} arguments`);
   if (args.filter((a) => a.type === "date").length > 1) throw new Error(`${where}: one date at most`);
@@ -479,6 +583,9 @@ function parseAction(raw: Record<string, unknown>, dir: string): PackAction {
       if (JSON.stringify(Object.entries(gives).sort()) !== JSON.stringify(Object.entries(declared).sort())) {
         throw new Error(`${where}: the ${raw.grammar} grammar gives ${Object.entries(gives).map(([n, t]) => `${n} (${t})`).join(", ")}, and the action must declare exactly those`);
       }
+      // The grammar's plan is proposed with no model round and no
+      // reading run first, so a name it read would go unchecked.
+      if (args.some((a) => a.from)) throw new Error(`${where}: an action read by a grammar cannot hold an argument to a list ("from")`);
       action.grammar = raw.grammar as GrammarName;
     }
     action.drops = Array.isArray(raw.drops) ? raw.drops.map(str).filter(Boolean).slice(0, 12) : [];
@@ -519,6 +626,17 @@ export function parsePack(dir: string, folder: string): Pack {
   const keys = actions.flatMap((a) => a.args.map((x) => x.key));
   const twice = keys.find((k, i) => keys.indexOf(k) !== i);
   if (twice) throw new Error(`the step key "${twice}" is used by two actions`);
+  for (const action of actions) {
+    for (const arg of action.args) {
+      if (!arg.from) continue;
+      const reading = actions.find((a) => a.name === arg.from);
+      // Unshaped: a shape rewrites the rows for a model to read, and the
+      // list is the rows as the app gave them.
+      if (!reading || reading.does !== "reads" || reading.shape) {
+        throw new Error(`action ${action.name}: argument ${arg.name}: "from" is "${arg.from}", which is not a reading of this pack that returns one name a line`);
+      }
+    }
+  }
 
   const asks = str(raw.asks) || null;
   if (asks && asks.length > CAP.sentence) throw new Error(`"asks" is up to ${CAP.sentence} characters`);

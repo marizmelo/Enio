@@ -1,0 +1,39 @@
+{
+  "pack": 1,
+  "id": "shortcuts",
+  "name": "Shortcuts",
+  "job": "shortcuts",
+  "app": { "macos": ["Shortcuts.app"] },
+  "asks": "The first time, macOS asks whether Enio may control Shortcuts Events.",
+  "actions": [
+    {
+      "name": "list_shortcuts",
+      "does": "reads",
+      "summary": "The names of the shortcuts in the Shortcuts app",
+      "can": "list your shortcuts by name",
+      "checked": "Run once on the owner's Mac from a terminal: five names, one a line, the same five the shortcuts command lists. Not yet asked for through the model.",
+      "script": "list.applescript",
+      "note": "Every shortcut in the Shortcuts app on this Mac, one name a line. Only the names were read: what a shortcut does is not known from here, so do not say what any of them does. Nothing was run."
+    },
+    {
+      "name": "shortcut",
+      "does": "changes",
+      "noun": "shortcut",
+      "summary": "Run one of the user's shortcuts, by its name",
+      "can": "run one of your shortcuts by name",
+      "script": "run.applescript",
+      "args": [
+        {
+          "name": "name",
+          "type": "text",
+          "key": "shortcut",
+          "from": "list_shortcuts",
+          "description": "The name of the shortcut to run, e.g. \"Morning Routine\". This step runs the shortcut itself, with no clicking: use it whenever the user asks to run one of their shortcuts."
+        }
+      ],
+      "example": { "summary": "run the Morning Routine shortcut", "shortcut": "Morning Routine" },
+      "plan": "Run the {{name}} shortcut",
+      "step": "Run the shortcut: {{name}}"
+    }
+  ]
+}
