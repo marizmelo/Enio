@@ -6,7 +6,7 @@ import { detectPlatform } from "../platform.js";
 import { readImage } from "../vision.js";
 import type { BuiltinTool, JsonSchema, Widget } from "../types.js";
 import { listSavedRecipes, osascriptFailure, proposePlan, runScript, type PlanKind, type SavedRecipe } from "../plans.js";
-import { compileAction as compilePackAction, packChanges, packReadings, readStep, shapeOf, stepForPackTurnedOff, turnedOff } from "../packs.js";
+import { compileAction as compilePackAction, heldToLists, packChanges, packReadings, readStep, shapeOf, stepForPackTurnedOff, turnedOff } from "../packs.js";
 import { autoRunEnabled, desktopControlStored } from "../automation.js";
 import { placeNewFile } from "../assets.js";
 import { anyBrowser, browsersNamed, chooseBrowser, defaultBrowser, isBrowser } from "../browsers.js";
@@ -660,6 +660,21 @@ const packRecipes = (): Array<[string, Recipe]> =>
       script: () => action.script,
     },
   ]);
+
+/**
+ * A pack reading's rows as the app gave them, for the harness and not for
+ * the model: no note, no shape, no "(nothing there)". An empty list is
+ * rows of nothing, which is not the same as a reading that failed.
+ */
+async function readRows(script: string): Promise<{ ok: true; rows: string } | { ok: false; why: string }> {
+  try {
+    const { stdout } = await run("osascript", ["-e", script], { timeout: config.shellTimeoutMs, maxBuffer: 4_000_000 });
+    return { ok: true, rows: stdout.trim() };
+  } catch (err) {
+    const message = osascriptFailure(err);
+    return { ok: false, why: (permissionHint(message) ?? message).replace(/\s+/g, " ").slice(0, 400) };
+  }
+}
 
 /** Pack readings stand where the app readings do, ahead of Notes, Finder
  *  and the accessibility ones: where the reminders reading stood when it
@@ -1364,7 +1379,11 @@ const proposeTool: BuiltinTool = {
       if (change) {
         const read = readStep(change.action, s, stepSummary, new Date());
         if (!read.ok) return read.reason;
-        steps.push(compilePackAction(change.action, read.values));
+        // A name of something the app already has (a shortcut) is held
+        // to the app's own list before it is script text.
+        const held = await heldToLists(change.pack, change.action, read.values, stepSummary, readRows);
+        if (!held.ok) return held.reason;
+        steps.push(compilePackAction(change.action, held.values));
         continue;
       }
       // The same step for an app the person turned off: said, so the

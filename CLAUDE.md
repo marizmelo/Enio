@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2118 tests, no model server needed — the model is stubbed
+npm test          # 2128 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -530,9 +530,9 @@ Enio can use them.
 **An app Enio has actions for is a pack, and a pack adds no tool.** A pack
 is a folder (`packs/`, format in `packs/README.md`, loader in `packs.ts`):
 which app, the job it serves, a switch, and a short closed list of actions,
-each a script file. Reminders is the first; the apps still typed into
-`RECIPES` and `machine.ts` are the ones not moved yet, and they move one at
-a time. Four things not to undo. A pack never becomes a tool or an MCP
+each a script file. Reminders is the first and Shortcuts the second; the
+apps still typed into `RECIPES` and `machine.ts` are the ones not moved yet,
+and they move one at a time. Four things not to undo. A pack never becomes a tool or an MCP
 server of its own: its readings join the list `mac_recipe` chooses from and
 its changes are step kinds of `propose_plan`, so the ceiling does not move
 when an app is added. The harness writes the script: text is quoted and a
@@ -550,6 +550,29 @@ the same before anything about it is improved. Only the packs in the
 checkout are loaded: a pack somebody else wrote is a script that runs as
 the person and "reads" on it is a claim, so that door stays shut until the
 saved-script rule is built for it (DECISIONS.md).
+
+**A name the app already has is copied from the app's list, never
+composed.** Running a shortcut is a step whose one value is the shortcut's
+name, and that is not the model's to write: an argument that says `from`
+names a reading of its own pack, and before the step is compiled the
+harness runs that reading and takes the name from its rows (`heldToLists`
+in `packs.ts`). The same name, however cased or quoted, becomes the app's
+own spelling; any other is refused with the names to copy from, and
+nothing is proposed. Three things not to undo. Never a near match: the
+step ends in something running, and "Dark Mode" is one word from "Dark
+Mode On" and from "Dark Mode Off" (the saved-script lesson, below). A list
+that cannot be read is a refusal and not the guess let through: the run
+needs the access the reading does, so a plan proposed past it is a card
+that fails when approved. And a shortcut is run only as a plan a person
+approves, whatever it is called and however harmless it looks: what a
+shortcut does is not known from here, so there is no reading that runs
+one, no grammar that proposes one with no model round, and it is not a
+step of an automation. Shortcuts has no guide: one has to be replayed with
+and without before it ships (`packs/README.md`), and nothing about this
+pack has been run on the model. That includes what adding it moved: the
+list `mac_recipe` chooses from is one line longer and `propose_plan` has
+one more step kind, for every operator turn, and neither was replayed.
+Listing was run once on the owner's Mac; running one was not.
 
 **Enio's own are apps; Notes, Mail and Chrome are computer apps.** An app
 is a folder of the person's (`<dataDir>/apps/<id>/`: `app.json`,

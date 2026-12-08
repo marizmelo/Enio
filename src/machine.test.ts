@@ -32,6 +32,19 @@ const REMINDERS = {
     { name: "reminder", does: "changes" as const, can: "set a reminder", checked: "run once" },
   ],
 };
+/** The Shortcuts pack the same way: listing was seen to work, running was not. */
+const SHORTCUTS = {
+  id: "shortcuts",
+  name: "Shortcuts",
+  job: "shortcuts" as const,
+  app: { macos: ["Shortcuts.app"] },
+  on: true,
+  asks: null,
+  actions: [
+    { name: "list_shortcuts", does: "reads" as const, can: "list your shortcuts by name", checked: "run once" },
+    { name: "shortcut", does: "changes" as const, can: "run one of your shortcuts by name", checked: null },
+  ],
+};
 const MAC_APPS = ["notes-app", "calendar-app", "reminders-app", "mail-app", "contacts-app", "shortcuts-app", "safari", "chrome"];
 /** A Mac with desktop control on and nothing connected. */
 const mac = (over: Partial<Facts> = {}): Facts => ({
@@ -50,7 +63,7 @@ const mac = (over: Partial<Facts> = {}): Facts => ({
   accounts: [],
   mailFrom: null,
   editor: NO_EDITOR,
-  packs: [REMINDERS],
+  packs: [REMINDERS, SHORTCUTS],
   ...over,
 });
 const SAM = { email: "sam@example.com", owner: "user" as const, label: "", grants: ["mail.read", "mail.send", "calendar.read", "calendar.write", "drive.read"] as never };
@@ -62,6 +75,16 @@ test("a Mac with nothing connected: the apps are found, and what Enio can do wit
   const p = machineProfile(mac());
   assert.deepEqual(p.system, { platform: "macos-arm64", label: "macOS (Apple Silicon)", version: "macOS 26.1" });
   assert.deepEqual(p.jobs.map((j) => j.id), ["notes", "calendar", "todos", "mail", "contacts", "files", "browser", "editor", "screen", "shortcuts"]);
+
+  // Shortcuts is read from its pack: what was seen to work is said plainly,
+  // and running one, which nobody has seen, says so.
+  assert.deepEqual(home(job(p, "shortcuts"), "shortcuts-app").can, [
+    "list your shortcuts by name",
+    "run one of your shortcuts by name, as a plan you approve (not yet checked to work)",
+  ]);
+  assert.equal(home(job(p, "shortcuts"), "shortcuts-app").pack, "shortcuts");
+  // With no pack for it there is no row, and nothing is claimed.
+  assert.ok(!machineProfile(mac({ packs: [REMINDERS] })).jobs.some((j) => j.id === "shortcuts"));
 
   // Two homes for a note, and the question that follows from there being two.
   const notes = job(p, "notes");
@@ -106,7 +129,9 @@ test("desktop control off: the apps are read, nothing is proposed, and a note ha
   assert.equal(notes.unsaid, "A note with no place said goes to Enio's own notes.");
   assert.equal(job(p, "calendar").unsaid, "Nothing here can change a calendar.");
   assert.equal(home(job(p, "screen"), "screen").needs, "Desktop control is off, so Enio cannot look at the screen.");
-  assert.deepEqual(home(job(p, "shortcuts"), "shortcuts-app").can, []);
+  // Listing is a reading and stays; running one is a plan, and is gone.
+  assert.deepEqual(home(job(p, "shortcuts"), "shortcuts-app").can, ["list your shortcuts by name"]);
+  assert.equal(home(job(p, "shortcuts"), "shortcuts-app").needs, "Desktop control is off, so Enio cannot propose changes here.");
   // No page-driving browser: said, with what is still done.
   assert.equal(home(job(p, "browser"), "enio-browser").needs, "The page-driving browser is not installed, so pages are fetched and read only.");
 });

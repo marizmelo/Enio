@@ -104,6 +104,7 @@ when a person approves it.
 |---|---|
 | `noun` | What one of these is called, for a refusal ("the reminder's time could not be read"). |
 | `args` | Up to four. The first is text and is the step's own key. `type` is `text`, `date` or `number`; one date at most. `key` is what the model writes it under on a plan step, and may not be a key a step already has. |
+| `from` | On an argument, optional: the name of a reading of this pack that returns one name a line. The text must then be one of those names. See "A name the app already has". |
 | `example` | A step as the model should write it. Shown in the plan tool's schema. |
 | `plan`, `step` | The plan's sentence and the step's, as templates. |
 | `grammar` | Optional. A harness grammar that reads a whole message as this action with no model round. The action must declare exactly the arguments the grammar gives. |
@@ -111,6 +112,29 @@ when a person approves it.
 
 A date is read by the harness wherever the model put it, in its own key or in
 the text, and one it cannot read is refused. A repeating one is refused too.
+
+## A name the app already has
+
+Some text is not the person's to make up or the model's to compose: the name
+of a shortcut is whatever the Shortcuts app calls it. An argument says so
+with `from`:
+
+```json
+{ "name": "name", "type": "text", "key": "shortcut", "from": "list_shortcuts", "description": "…" }
+```
+
+Before the step is compiled the harness runs that reading and looks for the
+name the model wrote among its rows. The same name passes, however it was
+cased or quoted, and what goes into the script is the app's own spelling. Any
+other is refused with the names to copy from, and nothing is proposed. So is
+a list that could not be read: the run needs the same access the reading
+does.
+
+Never a near match. A step made this way ends in something running, and
+"Dark Mode" is one word from both "Dark Mode On" and "Dark Mode Off".
+
+The reading named has no `shape`, and an action that has a `grammar` cannot
+use `from`: a grammar's plan is proposed with no reading run first.
 
 ## A script
 
