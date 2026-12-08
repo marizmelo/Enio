@@ -236,11 +236,35 @@ export function listAccounts(): Account[] {
   return read().accounts.map(publicView);
 }
 
+/** A label that says only whose the account is. The label is how a request
+ *  names an account ("check Enio's inbox"), so the first account most people
+ *  mark as the agent's is labelled "Enio's", and every notice about it then
+ *  read "Enio's own account Enio's (…)". The owner words already say it.
+ *  Closed, and only for an owner that is set: with none, the label is the
+ *  one thing that says whose it may be. */
+const OWNER_WORDS: Record<AccountOwner, RegExp> = {
+  agent: /^(?:enio)?$/,
+  // Not "personal": beside an account called "work" it is what tells the
+  // two apart.
+  user: /^(?:my|mine|me|your|yours)?$/,
+};
+function labelSaysOwner(label: string, owner: AccountOwner | undefined): boolean {
+  if (!owner) return false;
+  const bare = label
+    .toLowerCase()
+    .replace(/[’']s\b/g, "")
+    .replace(/\b(?:the|own|account|one)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  return OWNER_WORDS[owner].test(bare);
+}
+
 /** How an account is named in a reply or a notice: who it belongs to, then
  *  the label or address. The owner word is the whole point — "your inbox"
  *  about the agent's own account is the sentence this exists to prevent. */
 export function describeAccount(a: Pick<Account, "email" | "owner" | "label">): string {
-  const name = a.label ? `${a.label} (${a.email})` : a.email;
+  const label = a.label && !labelSaysOwner(a.label, a.owner) ? a.label : "";
+  const name = label ? `${label} (${a.email})` : a.email;
   if (a.owner === "agent") return `Enio's own account ${name}`;
   if (a.owner === "user") return `your account ${name}`;
   return `account ${name} (owner not set — mark it in Connections)`;

@@ -67,18 +67,20 @@ import {
   connectedAccountWith,
 } from "./accounts.js";
 import { extractSources, isWebTool } from "./sources.js";
-import { setMemorySources } from "./tools/memory.js";
+import { setMemorySession, setMemorySources } from "./tools/memory.js";
 import { coverageBlock } from "./memory/coverage.js";
 import { extractPdfText, looksLikePdf } from "./pdf.js";
 import { activeProject, attachmentMissing } from "./project.js";
 import { editorRequest, effectiveEditor, openInEditor, type EditorRequest } from "./computer-apps.js";
 import { appOpenRequest, claimsRowWritten, enterReply, pickApp, tellsApp, whichAppQuestion } from "./app-pick.js";
 import { KEEPER } from "./apps/keeper.js";
+import { appsThatRun } from "./apps/owner.js";
+import { ranReply, runAsk, type RanStep } from "./apps/run-ask.js";
 import { namedIn } from "./apps/cross-index.js";
 import { collectionOf, type InstalledApp } from "./apps/manifest.js";
 import { getRow } from "./apps/records.js";
 import { describeApp, forApp, formsAsCalls, namedNote, openRowNote, recordScope, setRecordScope } from "./tools/records.js";
-import { conversationMounts } from "./conversation-attachments.js";
+import { conversationMounts, setConversationSession } from "./conversation-attachments.js";
 import { neutralizeControlTokens } from "./sanitize.js";
 import { namesWithoutEvidence, unsupportedSpecifics, withdrawsForNames } from "./grounding.js";
 
@@ -367,6 +369,11 @@ export interface TurnHandlers {
   /** Context carried after any folding, so a client can show how full it is. */
   onContext?(usage: { tokens: number; budget: number }): void;
   onRoute?(specialist: string): void;
+  /** The app of Enio's own this turn was in, when it was in one: what a
+   *  client shows as who answered. The route still says which agent ran,
+   *  and that is one agent for every app; the person asked an app. Stated
+   *  by the harness, like the route. */
+  onApp?(app: { id: string; name: string }): void;
   /** A part of the app to open, by a closed name (panels.ts): a user act the
    *  harness performs for the client, never a tool the model holds. */
   onPanel?(panel: string, view?: string): void;
@@ -425,6 +432,14 @@ export interface TurnOverrides {
   app?: string | null;
   /** The row open in that window, which is what "change her stage" means. */
   appRow?: { collection: string; id: string } | null;
+  /** A step of an automation that is in an app (pipelines.ts): the step's
+   *  own instruction, which a form it fills in is held to as a person's
+   *  message is; what flowed into it from the steps before, which counts
+   *  as heard; and whether it tells the app something or asks it
+   *  something. Harness-set, and what makes it possible for the run to
+   *  save the form (apps/step-write.ts): a form filled in with nobody's
+   *  words behind it is held to nothing. */
+  step?: { said: string; heard: string; told: boolean };
 }
 
 /**
@@ -1638,10 +1653,13 @@ function harnessTurn(o: {
   specialist?: string;
   widget?: Widget;
   panel?: [string, string?];
+  /** The app the turn was in, for the reply's label (onApp). */
+  app?: { id: string; name: string };
 }): TurnResult {
   const specialist = o.specialist ?? "generalist";
   const startedAt = Date.now();
   o.handlers.onRoute?.(specialist);
+  if (o.app) o.handlers.onApp?.(o.app);
   if (o.panel) o.handlers.onPanel?.(o.panel[0], o.panel[1]);
   if (o.widget) o.handlers.onWidget?.(o.widget);
   o.handlers.onContent?.(o.reply);
@@ -1660,12 +1678,85 @@ function harnessTurn(o: {
       durationMs: 0,
       iterations: 0,
       model: currentModelId(),
-      steps: [{ seq: 0, kind: "harness", name: o.name, args: JSON.stringify(o.args), output: o.reply, error: null, durationMs: 0 }],
+      steps: [
+        { seq: 0, kind: "harness", name: o.name, args: JSON.stringify(o.args), output: o.reply, error: null, durationMs: 0 },
+        ...(o.app ? [inAppStep(1, o.app)] : []),
+      ],
     });
   } catch {
     /* Tracing must never break a turn. */
   }
   return { reply: o.reply, messages: o.history, toolsUsed: [], specialist, question: o.userInput };
+}
+
+/** Which app a turn was in, on the trace: what lets a reopened
+ *  conversation label the reply with the app as the live one was (the
+ *  basis chip travels the same way). Bookkeeping, not work. */
+function inAppStep(seq: number, app: { id: string; name: string }): StepRecord {
+  return { seq, kind: "harness", name: "in_app", args: JSON.stringify({ id: app.id, name: app.name }), output: "", error: null, durationMs: 0 };
+}
+
+/**
+ * "Run Good Morning", typed: the app's automation is run and the turn ends
+ * on the harness's account of it (run-ask.ts has why this is a grammar and
+ * what it leaves alone).
+ *
+ * It is the page's Run now, said in words, so nothing has to have run
+ * before and the schedule is not touched. run_pipeline asks for one
+ * successful run first because there a model picked the automation; here a
+ * person named the app. The steps run as they do from the page, each an
+ * ordinary turn under every gate, and what they said is put into the
+ * thread as they said it. The executor is imported when it is needed:
+ * it imports this module.
+ */
+async function runAppAsked(o: {
+  app: { id: string; name: string; pipeline: string };
+  userInput: string;
+  history: Message[];
+  registry: Registry;
+  sessionId: string;
+  handlers: TurnHandlers;
+}): Promise<TurnResult> {
+  const { getPipeline, pipelineIsRunning, runPipeline } = await import("./pipelines.js");
+  const pipeline = getPipeline(o.app.pipeline);
+  const ran: RanStep[] = [];
+  let status: Parameters<typeof ranReply>[1] = "gone";
+  let why = "";
+  if (pipeline && pipelineIsRunning(pipeline.id)) status = "busy";
+  else if (pipeline) {
+    o.handlers.onNotice?.(`Running ${o.app.name}…`);
+    try {
+      const run = await runPipeline(
+        pipeline,
+        o.registry,
+        (event) => {
+          if (event.type === "node_finished") ran.push({ status: "finished", reply: event.reply });
+          else if (event.type === "node_failed") ran.push({ status: "failed", reply: "", error: event.error });
+          else if (event.type === "node_skipped") ran.push({ status: "skipped", reply: "" });
+        },
+        o.sessionId,
+      );
+      status = run.status;
+    } catch (err) {
+      status = "failed";
+      why = (err as Error).message;
+    } finally {
+      // The run made a session of its own current. The conversation is the
+      // one a later tool of this request, and its attachments, belong to.
+      setMemorySession(o.sessionId);
+      setConversationSession(o.sessionId);
+    }
+  }
+  return harnessTurn({
+    userInput: o.userInput,
+    history: o.history,
+    sessionId: o.sessionId,
+    handlers: o.handlers,
+    reply: ranReply(o.app.name, status, ran, why),
+    name: "app_run",
+    args: { app: o.app.id, pipeline: o.app.pipeline, status },
+    app: { id: o.app.id, name: o.app.name },
+  });
 }
 
 export async function runTurn(
@@ -1743,7 +1834,7 @@ export function asksAgain(text: string): boolean {
  *  other harness step is a note written, a plan proposed, a message left
  *  waiting, a file saved. A name missing here reads as work, which is the
  *  safe way to be wrong: the retry is then left to the model, as before. */
-const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected"]);
+const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected", "in_app"]);
 
 /**
  * The request a typed "try again" is about, and where it sits in the
@@ -2032,6 +2123,29 @@ async function runTurnInner(
       /* Tracing must never break a turn. */
     }
     return { reply, messages: history, toolsUsed: [], specialist: "generalist", question: userInput };
+  }
+
+  // "Run Good Morning", when an app of that name owns an automation
+  // (run-ask.ts): the whole message has to be that request, so anything
+  // else falls through to be routed as before. Read inside an app too,
+  // where "run it now" means this one; not for an @mention, which is the
+  // person choosing an agent, nor in a step or with nobody there.
+  if (!overrides.assembled && !overrides.unattended && (!overrides.specialist || overrides.app)) {
+    let runs: ReturnType<typeof appsThatRun> = [];
+    try {
+      runs = appsThatRun();
+    } catch {
+      // Not knowing which apps run costs the shortcut, never the turn.
+    }
+    // Read twice: the second time against the names of the automations no
+    // app owns, which are only worth listing once the words are a request.
+    if (runAsk(userInput, runs, overrides.app ?? null)) {
+      const { listPipelines } = await import("./pipelines.js");
+      const theirs = listPipelines().filter((p) => !runs.some((a) => a.pipeline === p.id)).map((p) => p.name);
+      const asked = runAsk(userInput, runs, overrides.app ?? null, theirs);
+      const owned = asked ? runs.find((a) => a.id === asked.id) : null;
+      if (owned) return runAppAsked({ app: owned, userInput, history, registry, sessionId, handlers });
+    }
   }
 
   // "Open contacts", when Enio has an app called that (app-pick.ts). The
@@ -2582,7 +2696,20 @@ async function runTurnInner(
   // What was said in the last few turns counts as said for a form filled
   // in now: "add him to my contacts" after two messages about Bruno.
   const heardBefore = history.slice(-6).map((h) => (typeof h.content === "string" ? h.content : "")).join("\n").slice(-4000);
-  setRecordScope(turnApp ? { app: turnApp, sessionId, request: overrides.assembled ? null : userInput, open: openRow ? { ref: openRow.collection, id: openRow.id } : null, heard: heardBefore } : null);
+  // A step in an app has words of its own, the step's (overrides.step):
+  // its form is held to those and to what flowed in, never to a thread.
+  const inStep = overrides.assembled ? (overrides.step ?? null) : null;
+  setRecordScope(
+    turnApp
+      ? {
+          app: turnApp,
+          sessionId,
+          request: overrides.assembled ? (inStep?.said ?? null) : userInput,
+          open: openRow ? { ref: openRow.collection, id: openRow.id } : null,
+          heard: inStep ? inStep.heard : heardBefore,
+        }
+      : null,
+  );
   // The rows this message names, looked up across the app and the modules
   // it uses and said on the message itself: "Ana" becomes the person the
   // app has, with what it knows of them. A lookup by name is the harness's
@@ -2594,7 +2721,9 @@ async function runTurnInner(
   if (turnApp) {
     try {
       const found = namedIn(userInput, turnApp);
-      appTold = !overrides.assembled && tellsApp(userInput, found.map((n) => n.title));
+      // For a step the executor has read which it is, off the step's own
+      // words and not off what flowed into it.
+      appTold = overrides.assembled ? Boolean(inStep?.told) : tellsApp(userInput, found.map((n) => n.title));
       const named = found.filter((n) => n.row.id !== openRow?.id);
       const openNote = openRow ? openRowNote(turnApp, openRow) : "";
       appRowsNote = [openNote, namedNote(turnApp, named, new Date(), !appTold)].filter(Boolean).join("\n");
@@ -2609,6 +2738,7 @@ async function runTurnInner(
     }
     // Most of the reading is of how the message opens, and needs no index.
     if (!appTold && !overrides.assembled) appTold = tellsApp(userInput);
+    if (inStep?.told) appTold = true;
   }
   // "Try again" on a plan: the request comes back as it was first written,
   // and asked the same thing the model is likely to propose the same plan.
@@ -2700,6 +2830,7 @@ async function runTurnInner(
     }
     if (overrides.assembled) roleSystem += `\n\n${STEP_RULES}`;
     handlers.onRoute?.(specialist.name);
+    if (turnApp) handlers.onApp?.({ id: turnApp.id, name: turnApp.manifest.name });
   }
 
   // Order matters: role, then how the user wants things done, then what is
@@ -3696,7 +3827,9 @@ async function runTurnInner(
     specialistName === KEEPER &&
     Boolean(turnApp) &&
     !harnessFinal &&
-    ((appTold && !toolRanThisTurn && (!/\?\s*$/.test(reply.trim()) || claimsRowWritten(reply, true))) || claimsRowWritten(reply));
+    // Not for a step that called nothing: the executor runs it once more
+    // as a clean turn and judges it on what it filled in (pipelines.ts).
+    ((appTold && !overrides.assembled && !toolRanThisTurn && (!/\?\s*$/.test(reply.trim()) || claimsRowWritten(reply, true))) || claimsRowWritten(reply));
   // The mail agent denying knowledge of the account it is connected to.
   const mailAccount = specialistName === "mail" ? connectedMailAccount("read") : null;
   const deniesMailAccount = Boolean(mailAccount) && deniesMailAccess(reply);
@@ -4751,6 +4884,7 @@ async function runTurnInner(
     error: null,
     durationMs: 0,
   });
+  if (turnApp) steps.push(inAppStep(steps.length, { id: turnApp.id, name: turnApp.manifest.name }));
   // The mood, settled: rules may still upgrade the classifier's label, and a
   // reply that never completed a sentence gets labelled now. Recorded as a
   // harness step, so a restored conversation carries it like basis.

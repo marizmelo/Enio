@@ -30,6 +30,8 @@ import { listAccounts as listGoogleAccounts } from "@/lib/accounts";
 import { CanvasPanel } from "@/components/CanvasPanel";
 import { BootScreen } from "@/components/BootScreen";
 import { startMeetingRecorder } from "@/lib/meeting-recorder";
+import { createMeetingControl } from "@/lib/meeting-control";
+import { X } from "lucide-react";
 import {
   cancelMeeting,
   meetingState as fetchMeetingState,
@@ -51,8 +53,9 @@ import { MemoryDialog } from "@/components/MemoryDialog";
 import { NotesDialog } from "@/components/NotesDialog";
 import { AppsDialog } from "@/components/AppsDialog";
 import { AppSurface } from "@/components/AppSurface";
-import { AppTabs, paneProps } from "@/components/AppTabs";
+import { AppTabs, paneProps, tabId } from "@/components/AppTabs";
 import { useNarrow } from "@/lib/narrow";
+import { chatClosedFor, chatMark, rememberChatClosed } from "@/lib/app-chat";
 import { cn } from "@/lib/utils";
 import { AppIcon } from "@/components/AppIcon";
 import { pendingForms } from "@/lib/apps";
@@ -210,8 +213,11 @@ export function App() {
   // download (a meeting outlives any one request). The recorder handle
   // lives in a ref because it is imperative machinery, not render state.
   const [meeting, setMeeting] = useState(null);
-  const meetingRecorderRef = useRef(null);
   const meetingHandledRef = useRef(null);
+  // What a press on the record button does, and the recorder behind it
+  // (lib/meeting-control.js). Made once: it is what remembers that a start
+  // is still landing when the next press comes.
+  const meetingControlRef = useRef(null);
   // The pinned canvas: a file the agent wrote (or the user opened) shown
   // beside the thread. Renderer-session state, like widgets -- a restored
   // conversation does not reopen it. rev bumps when the agent rewrites the
@@ -238,9 +244,13 @@ export function App() {
   // The app saying a row opened or closed. A row closing behind the
   // conversation does not pull the person out of it.
   const onAppPane = useCallback((pane) => setAppPane((now) => (pane === "list" && now === "chat" ? now : pane)), []);
+  // The conversation put away beside the app (lib/app-chat.js). This is
+  // what holds for the app that is open; what is remembered for the next
+  // time is written only by the person's own press.
+  const [chatShut, setChatShut] = useState(false);
   // The canvas's own save, while it holds typing that is not on disk.
   const canvasSave = useRef(null);
-  const enterApp = useCallback(async (id, view = null, row = null) => {
+  const enterApp = useCallback(async (id, view = null, row = null, fromChat = false) => {
     if (!id) return;
     // The canvas is put away while an app has the window, and a panel put
     // away forgets what was typed into it. So what was typed is saved
@@ -249,6 +259,11 @@ export function App() {
     if (canvasSave.current && (await canvasSave.current()) === false) return;
     appRowRef.current = null;
     setAppPane("list");
+    // Asked for in the conversation ("open contacts", a card's button), the
+    // app opens beside it whatever was left last time: the conversation
+    // going away under the sentence that was just typed into it reads as
+    // the window breaking. What is remembered is not touched.
+    setChatShut(fromChat ? false : chatClosedFor(id));
     setAppOpen({ id, view, row, nonce: Date.now() });
   }, []);
   const [attachError, setAttachError] = useState("");
@@ -459,7 +474,7 @@ export function App() {
       avatar: () => setAvatarMode((m) => (m === "off" ? "pip" : m)),
       // "open contacts" in chat, or the link in that reply: the view is the
       // app's id. With none, the list of apps.
-      app: () => (view ? enterApp(view) : setAppsOpen(true)),
+      app: () => (view ? enterApp(view, null, null, true) : setAppsOpen(true)),
       apps: () => setAppsOpen(true),
     }[panel];
     open?.();
@@ -469,7 +484,7 @@ export function App() {
   useEffect(() => {
     const onApp = (e) => {
       const d = e.detail;
-      if (d?.app) enterApp(d.app, d.view ?? null, d.row?.id ? d.row : null);
+      if (d?.app) enterApp(d.app, d.view ?? null, d.row?.id ? d.row : null, true);
     };
     window.addEventListener("enio:open-app", onApp);
     return () => window.removeEventListener("enio:open-app", onApp);
@@ -563,41 +578,35 @@ export function App() {
   /** Start/stop are USER acts -- the whole meeting pipeline is harness-owned
    *  from here on, which is what makes a model fabricating "I stopped the
    *  recording, here is the summary" structurally impossible. */
-  const toggleMeeting = useCallback(async () => {
-    if (meetingRecorderRef.current) {
-      meetingRecorderRef.current.stop();
-      meetingRecorderRef.current = null;
-      try {
-        setMeeting(await stopMeetingApi());
-      } catch (err) {
-        setAttachError(String(err?.message ?? err));
-      }
-      return;
-    }
-    try {
-      const state = await startMeetingApi();
-      setMeeting(state);
-      meetingHandledRef.current = null;
-      meetingRecorderRef.current = await startMeetingRecorder({
-        onSegment: (wav, seq) => void sendSegment(wav, seq),
-      });
-    } catch (err) {
-      // getUserMedia refusal or a server 409/503 -- either way the honest
-      // move is to tell the server the meeting is off.
-      await cancelMeeting().catch(() => {});
-      setMeeting(null);
-      setAttachError(String(err?.message ?? err));
-    }
-  }, []);
+  if (!meetingControlRef.current) {
+    meetingControlRef.current = createMeetingControl({
+      api: { start: startMeetingApi, stop: stopMeetingApi, cancel: cancelMeeting, state: fetchMeetingState, sendSegment },
+      startRecorder: startMeetingRecorder,
+      onState: setMeeting,
+      onError: setAttachError,
+    });
+  }
+  const toggleMeeting = useCallback(() => meetingControlRef.current.press(), []);
 
   // Poll while anything is in flight; on done, open the file in the canvas
   // exactly once (re-polls of a finished state must not re-open it).
   useEffect(() => {
     if (!meeting || ["done", "failed", "cancelled"].includes(meeting.status)) return;
     const timer = setInterval(async () => {
-      const state = await fetchMeetingState().catch(() => null);
+      // A request that failed says nothing. "No meeting" is an answer, and
+      // one the control has to hear: it is what an agent that was restarted
+      // says, and the microphone must not stay open for a meeting nobody
+      // holds.
+      const control = meetingControlRef.current;
+      const asOf = control.moves();
+      let state;
+      try {
+        state = await fetchMeetingState();
+      } catch {
+        return;
+      }
+      control.sync(state, asOf);
       if (!state) return;
-      setMeeting(state);
       if (state.status === "done" && state.file && meetingHandledRef.current !== state.id) {
         meetingHandledRef.current = state.id;
         setSessionFiles((prev) => [...new Set([...prev, state.file])]);
@@ -666,6 +675,7 @@ export function App() {
       tools: m.tools ?? [],
       calls: m.calls ?? [],
       agent: m.agent ?? null,
+      app: m.app ?? null,
       sources: m.sources ?? [],
       artifacts: m.artifacts ?? [],
       // Provenance and the face's label, as the server restored them. The
@@ -795,6 +805,9 @@ export function App() {
   // scope" state, because a conversation half in its project answered with
   // the wrong files and nothing visibly wrong.
   const openConversation = useCallback(async (conv) => {
+    // Picked from the history with the conversation put away beside an app:
+    // it is shown, or the press did nothing anyone could see.
+    setChatShut(false);
     stopSpeaking();
     direct({ type: "reset" });
     teardownVoiceRef.current();
@@ -858,6 +871,7 @@ export function App() {
   }, []);
 
   const newChat = useCallback(async () => {
+    setChatShut(false);
     stopSpeaking();
     direct({ type: "reset" });
     teardownVoiceRef.current();
@@ -922,6 +936,9 @@ export function App() {
       const widgets = [];
       const artifacts = [];
       let agent = null;
+      // The app the turn was in, when it was in one: what the reply is
+      // labelled with in place of the agent.
+      let inApp = null;
       let thinking = 0;
       // Text streamed but not yet handed to the voice.
       let unspoken = "";
@@ -960,6 +977,8 @@ export function App() {
           } else if (event.type === "route") {
             agent = event.route;
             direct({ type: "route", agent: event.route });
+          } else if (event.type === "app") {
+            inApp = event.app;
           } else if (event.type === "artifact") {
             for (const item of event.items ?? []) {
               if (!item.path) continue;
@@ -1061,6 +1080,7 @@ export function App() {
               widgets: [...widgets],
               artifacts: [...artifacts],
               agent,
+              app: inApp,
               sources: sources.map((s) => ({ ...s })),
               thinking,
               notices: [...notices],
@@ -1238,6 +1258,70 @@ export function App() {
   const appTabs = inApp && narrow;
   // A row's tab with no row behind it is the list.
   const pane = appPane === "row" && appRowTab === null ? "list" : appPane;
+  // Put away only where there are two columns. In the tabs the conversation
+  // is already one press from the front, and a tab that could also be
+  // closed is two answers to one question.
+  const chatHidden = inApp && !appTabs && chatShut;
+  const chatInView = !inApp || (appTabs ? pane === "chat" : !chatShut);
+  // Something arrived while the conversation was not in view: a reply
+  // still being written when it was put away, a run that finished. Said by
+  // a dot on the way back in, never by opening it: the person closed it.
+  const mark = chatMark(messages);
+  const lastIsReply = messages[messages.length - 1]?.role === "assistant";
+  const seenMark = useRef(mark);
+  const [chatUnread, setChatUnread] = useState(false);
+  useEffect(() => {
+    if (chatInView) {
+      seenMark.current = mark;
+      setChatUnread(false);
+    } else if (mark !== seenMark.current && lastIsReply) {
+      setChatUnread(true);
+    }
+  }, [chatInView, mark, lastIsReply]);
+  // Where the keyboard goes after the conversation is brought to the front
+  // or put away. A column that is not drawn cannot hold it, and a keyboard
+  // left on nothing starts again from the top of the window.
+  const keyboardTo = useRef(null);
+  const paneBeforeChat = useRef("list");
+  useEffect(() => {
+    if (pane !== "chat") paneBeforeChat.current = pane;
+  }, [pane]);
+  const toggleChat = useCallback(() => {
+    if (!appOpen) return;
+    const leaving = chatInView;
+    // The whole column, by the panel's own mark: the message box is not
+    // inside the thread's box, and it is where the keyboard usually is.
+    const heldByChat = Boolean(document.activeElement?.closest?.('[data-panel-id="chat"]'));
+    if (narrow) {
+      const next = leaving ? paneBeforeChat.current : "chat";
+      setAppPane(next);
+      keyboardTo.current = leaving ? (heldByChat ? tabId(next) : null) : "chat";
+      return;
+    }
+    setChatShut(leaving);
+    rememberChatClosed(appOpen.id, leaving);
+    keyboardTo.current = leaving ? (heldByChat ? "app-chat-toggle" : null) : "chat";
+  }, [appOpen, chatInView, narrow]);
+  useEffect(() => {
+    const to = keyboardTo.current;
+    keyboardTo.current = null;
+    if (!to) return;
+    if (to === "chat") composerRef.current?.focus?.();
+    else document.getElementById(to)?.focus();
+  }, [chatInView, pane]);
+  useEffect(() => {
+    if (!inApp) return undefined;
+    const onKey = (e) => {
+      if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "j") return;
+      // A dialog over the window has the keyboard: what is under it stays
+      // as it is until the dialog is answered.
+      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return;
+      e.preventDefault();
+      toggleChat();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [inApp, isMac, toggleChat]);
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -1445,7 +1529,7 @@ export function App() {
           are and the one not in front is hidden, not unmounted, so the open
           row, the search and the thread's place all survive a switch, and
           dragging the window across the line loses nothing. */}
-      {appTabs && <AppTabs app={inAppInfo} row={appRowTab} pane={pane} onPane={setAppPane} onLeave={() => setAppOpen(null)} />}
+      {appTabs && <AppTabs app={inAppInfo} row={appRowTab} pane={pane} onPane={setAppPane} onLeave={() => setAppOpen(null)} unread={chatUnread} />}
       {/* Not keyed on being in an app: a new key is a new chat column, and
           entering or leaving an app then showed the thread from its top,
           took Undo off a card just saved and dropped what was typed into a
@@ -1471,9 +1555,12 @@ export function App() {
               showing={pane === "row" ? "row" : "list"}
               onPane={onAppPane}
               onRowTab={setAppRowTab}
+              chatOpen={!chatHidden}
+              chatUnread={chatUnread}
+              onToggleChat={toggleChat}
             />
           </ResizablePanel>
-          <ResizableHandle withHandle className={cn(appTabs && "hidden")} />
+          <ResizableHandle withHandle className={cn((appTabs || chatHidden) && "hidden")} />
         </>
       )}
       {!canvasFull && (
@@ -1484,9 +1571,12 @@ export function App() {
         // 30 and not less: at the narrowest window that still splits, less
         // is a column the composer's own buttons do not fit in.
         minSize={inApp ? 30 : 35}
-        className={cn("flex min-w-0 flex-col", appTabs && pane !== "chat" && "hidden")}
+        // Put away is hidden, never unmounted: a form waiting in the thread
+        // keeps what was typed into it, the message box keeps its draft,
+        // and a reply being written goes on being written.
+        className={cn("flex min-w-0 flex-col", ((appTabs && pane !== "chat") || chatHidden) && "hidden")}
       >
-      <div className="relative flex min-h-0 flex-1 flex-col" {...paneProps("chat", appTabs)}>
+      <div className="relative flex min-h-0 flex-1 flex-col" data-testid="chat-column" {...paneProps("chat", appTabs)}>
       <main ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto">
         {!backendReady ? (
           // Booting used to render the launcher greyed and silent -- which
@@ -1619,8 +1709,22 @@ export function App() {
         <PermissionNotice backendReady={backendReady} />
       </div>
 
+      {/* Said until it is dismissed or the next press of what raised it:
+          a line that could only be cleared by attaching a file stood under
+          the thread long after what it said had stopped being true. */}
       {attachError && (
-        <p className="shrink-0 px-4 pb-1 text-xs text-destructive">{attachError}</p>
+        <p className="flex shrink-0 items-start gap-2 px-4 pb-1 text-xs text-destructive" role="alert" data-testid="notice-line">
+          <span className="min-w-0 flex-1">{attachError}</span>
+          <button
+            className="grid size-4 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground pointer-coarse:size-10"
+            onClick={() => setAttachError("")}
+            title="Dismiss"
+            aria-label="Dismiss"
+            data-testid="notice-dismiss"
+          >
+            <X className="size-3" />
+          </button>
+        </p>
       )}
       {/* Standing conversation attachments: present for the whole thread, so
           they live above the composer rather than inside one message. */}

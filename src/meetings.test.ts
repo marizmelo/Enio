@@ -76,6 +76,30 @@ test("a second start is refused while one is active", () => {
   meetings.cancelMeeting();
 });
 
+test("a start while the last meeting is written up says so, and leaves that meeting alone", async () => {
+  // "Stop it first" was said here too, of a meeting that stop refuses, and
+  // the window answered the refusal by cancelling it.
+  let release: () => void = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  meetings.startMeeting(undefined, {
+    transcribe: async () => {
+      await held;
+      return { text: "Short but real." };
+    },
+    installed,
+  });
+  meetings.addSegment(wav, 0);
+  meetings.stopMeeting();
+  assert.equal(meetings.meetingState()!.status, "transcribing");
+  assert.throws(() => meetings.startMeeting(undefined, { installed }), /still being written up/);
+  assert.throws(() => meetings.startMeeting(undefined, { installed }), (err: Error) => !/Stop it first/.test(err.message));
+  assert.equal(meetings.meetingState()!.status, "transcribing", "the refusal changed nothing");
+  release();
+  const state = await finished();
+  assert.equal(state!.status, "done");
+  assert.match(readFileSync(join(process.env.ENIO_WORKSPACE!, state!.file!), "utf8"), /Short but real\./);
+});
+
 test("whisper missing refuses with the install hint", () => {
   assert.throws(
     () => meetings.startMeeting(undefined, { installed: () => false }),

@@ -2,8 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deletePipeline, getPipeline, hasSuccessfulRun, listPipelines, listRuns, savePipeline, type Pipeline } from "../pipelines.js";
 import { addTask, getTask, removeTask, updateTask, validateSchedule } from "../tasks.js";
+import { APP_STEP } from "../abilities.js";
 import type { Does } from "./drafts.js";
-import { appsDir } from "./manifest.js";
+import { appById, appsDir } from "./manifest.js";
 
 /**
  * An app owns an automation, and that is all "an app that does something"
@@ -75,15 +76,44 @@ function freeName(wanted: string): string {
 }
 
 /**
+ * Whether what an app does is about what it keeps: one of its own nouns is
+ * in the instruction. The names of its things, of its views and of the app,
+ * and the words it is asked for by, looked up and never judged. "Tell me
+ * which plants to water" says plants; "say good morning in a random
+ * language" says nothing a greeting app holds. Wrong toward a plain
+ * instruction costs a step that cannot see the rows, which is what every
+ * such step was before this; wrong the other way costs a step that fails
+ * saying the app was not looked in. Either is changed on the step, under
+ * Automations.
+ */
+export function aboutItsRows(appId: string, prompt: string): boolean {
+  const app = appById(appId);
+  if (!app || app.manifest.collections.length === 0) return false;
+  const nouns = [
+    app.manifest.name,
+    ...(app.manifest.words ?? []),
+    ...app.collections.flatMap((c) => [c.label, c.singular, c.plural]),
+    ...app.views.map((v) => v.label),
+  ]
+    .map((n) => String(n ?? "").trim().toLowerCase())
+    .filter((n) => n.length >= 3);
+  const said = prompt.toLowerCase();
+  return nouns.some((n) => new RegExp(`(?<![\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "u").test(said));
+}
+
+/**
  * Makes the automation for an app that has just been added, and says in the
- * app's folder that it is the app's. One step, a plain instruction, the
- * same node `enio automation add` writes. Throws what savePipeline throws.
+ * app's folder that it is the app's. One step: a step in the app when what
+ * it does is about what it keeps (aboutItsRows), and otherwise a plain
+ * instruction, the node `enio automation add` writes. Either is inside
+ * what an app's automation may hold (APP_SCOPE in pipelines.ts). Throws
+ * what savePipeline throws.
  */
 export function ownAutomation(appId: string, appName: string, does: Does): Owned {
   const pipeline = savePipeline({
     name: freeName(appName),
     description: `What the app ${appName} does.`,
-    nodes: [{ id: "n1", abilityId: "prompt", prompt: does.prompt }],
+    nodes: [{ id: "n1", abilityId: aboutItsRows(appId, does.prompt) ? APP_STEP : "prompt", prompt: does.prompt }],
     edges: [],
   });
   const owned: Owned = { pipeline: pipeline.id, cron: does.cron };

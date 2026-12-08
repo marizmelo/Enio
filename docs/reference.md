@@ -109,7 +109,7 @@ A tool held by no agent is not offered on a routed turn. Tools from an MCP serve
 
 Read from `src/abilities.ts`.
 
-A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply.
+A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply. Three steps ask no agent: the harness shows a view, deletes a named row, and runs what an app does.
 
 What flows between steps is one of: `text`, `file`, `document`, `image`, `email_draft`, `url`, `plan`.
 
@@ -161,6 +161,18 @@ What flows between steps is one of: `text`, `file`, `document`, `image`, `email_
 | Step | Id | Agent | Takes | Gives | Its work is | Notes |
 |---|---|---|---|---|---|---|
 | Remember | `remember` | `librarian` | text | text | one of `remember`, `set_preference` |  |
+
+### Your apps
+
+| Step | Id | Agent | Takes | Gives | Its work is | Notes |
+|---|---|---|---|---|---|---|
+| Use an app | `app` | `keeper` | text | text | one of `add_record`, `change_record` when it tells the app something; and one of `show_view`, `find_records` when it asks the app something | not a launcher tile |
+| Show a view | `app-view` | none | text | text | done by the harness | not a launcher tile; picked by a person, never composed |
+| Find rows | `app-find` | `keeper` | text | text | one of `show_view`, `find_records` | not a launcher tile; picked by a person, never composed |
+| Add a row | `app-add` | `keeper` | text | text | `add_record` | not a launcher tile; picked by a person, never composed |
+| Change a row | `app-change` | `keeper` | text | text | `change_record` | not a launcher tile; picked by a person, never composed |
+| Delete a row | `app-delete` | none | text | text | done by the harness | not a launcher tile; picked by a person, never composed |
+| Run an app | `app-run` | none | text | text | done by the harness | not a launcher tile; picked by a person, never composed |
 
 ## Notifications
 
@@ -299,6 +311,7 @@ Read from `CLAUDE.md`.
 
 - The body each HTTP path takes and answers with. The paths are grouped above; their shapes are in the source file named beside each group.
 - The events of a streamed turn and of an automation run (RunEvent in src/pipelines.ts, Widget in src/types.ts).
+- The requests the harness reads off the words and answers with no model: opening a part of the window, how to connect something, where a note goes, a reminder, running an app by name. Each is a grammar in a file of its own (src/panels.ts, src/setup-help.ts, src/note-home.ts, src/reminders.ts, src/apps/run-ask.ts) and there is no one list of them.
 - The `enio` commands of the terminal (src/index.ts; `enio help` lists them).
 - The cloud providers a hand-off can use (API_TARGETS in src/cloud.ts).
 - Environment variables, which are in [Configuration](configuration.md).

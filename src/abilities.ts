@@ -2,6 +2,8 @@ import { config } from "./config.js";
 import { desktopEnabled } from "./tools/desktop.js";
 import { loadSkills } from "./skills.js";
 import { SPECIALISTS } from "./specialists.js";
+import { KEEPER } from "./apps/keeper.js";
+import { appsThatRun } from "./apps/owner.js";
 import type { Registry } from "./tools/index.js";
 
 /**
@@ -53,6 +55,7 @@ export const ABILITY_CATEGORIES = [
   { id: "mail", title: "Mail and calendar" },
   { id: "computer", title: "This computer" },
   { id: "remember", title: "Remember" },
+  { id: "apps", title: "Your apps" },
 ] as const;
 export type AbilityCategory = (typeof ABILITY_CATEGORIES)[number]["id"];
 
@@ -81,7 +84,7 @@ export interface AbilitySetup {
  * week is done by a reading, one that says "add lunch with Ana" is not.
  */
 export interface StepWork {
-  when: "always" | "asked" | "message" | "addition" | "change" | "opening" | "not-opening";
+  when: "always" | "asked" | "message" | "addition" | "change" | "opening" | "not-opening" | "told" | "not-told";
   tools: string[];
   /** What is true when none of them ran, as the failure says it. */
   undone: string;
@@ -95,8 +98,50 @@ export interface StepWork {
  * change, and a line in the prompt does not hold at this size, so a step
  * that asks only to be told something is not handed the tools that write.
  */
+/**
+ * The step that is in one of the person's own apps (apps/). Named here
+ * because the executor treats it apart from every other: it is the one
+ * step that has a place, the app it is in, and the one step an app's own
+ * automation may hold beside a plain instruction (APP_SCOPE in
+ * pipelines.ts).
+ */
+export const APP_STEP = "app";
+
+/**
+ * The app steps a person picks by what they do, where APP_STEP reads it
+ * off the step's words. Each is one thing an app can do: draw one of its
+ * views, find rows, add one, change one, delete one, and run what the app
+ * does by itself. The kind is the person's choice from a closed list, so
+ * nothing about a step of these is guessed from its wording: an Add step
+ * is handed the one tool that fills in a new row, and so on.
+ *
+ * Three ask no model at all (HARNESS_STEPS). Which view to draw is a menu
+ * on the step and drawing it is a query the harness runs; which row to
+ * delete is a name the step's own words write out; and running what an
+ * app does is that automation's steps, run here in order.
+ *
+ * The composer is offered none of them (composerHidden): to a classifier
+ * six near-identical steps are one step it picks among at random, and
+ * APP_STEP is the one it is shown.
+ */
+export const APP_VIEW = "app-view";
+export const APP_FIND = "app-find";
+export const APP_ADD = "app-add";
+export const APP_CHANGE = "app-change";
+export const APP_DELETE = "app-delete";
+export const APP_RUN = "app-run";
+
+/** The steps that are in an app: each has `app` on its node, and is what
+ *  an app's own automation may hold beside a plain instruction. */
+export const IN_APP_STEPS: readonly string[] = [APP_STEP, APP_VIEW, APP_FIND, APP_ADD, APP_CHANGE, APP_DELETE];
+/** The steps that name an app at all: those, and the one that runs what an
+ *  app does, which is not in the app and is no part of an app's own. */
+export const APP_NAMING_STEPS: readonly string[] = [...IN_APP_STEPS, APP_RUN];
+/** The steps the harness does itself, with no model asked. */
+export const HARNESS_STEPS: readonly string[] = [APP_VIEW, APP_DELETE, APP_RUN];
+
 export interface StepWithholds {
-  when: "always" | "no-change-asked" | "no-open-asked";
+  when: "always" | "no-change-asked" | "no-open-asked" | "told" | "not-told";
   tools: string[];
 }
 
@@ -129,13 +174,19 @@ export interface Ability {
   /** Real ability, but not a launcher tile -- it exists for the pipeline
    *  canvas and composer (e.g. a bare instruction step). */
   launcherHidden?: boolean;
+  /** Not offered to the composer: a step a person picks from the palette
+   *  (the app steps, above). */
+  composerHidden?: boolean;
+  /** Needs an app that does something by itself (APP_RUN). */
+  requiresAppThatRuns?: boolean;
   setup?: AbilitySetup;
   /** As an automation step: what it must call to count as done. Absent for
    *  a step whose reply is its work (a bare prompt, a hand-off the harness
    *  writes from the reply). */
   work?: StepWork[];
-  /** As an automation step: tools it is not given. */
-  withholds?: StepWithholds;
+  /** As an automation step: tools it is not given. More than one entry
+   *  when what is withheld depends on what the step's words ask. */
+  withholds?: StepWithholds | StepWithholds[];
 }
 
 export const ABILITIES: Ability[] = [
@@ -597,6 +648,179 @@ export const ABILITIES: Ability[] = [
     },
   },
   {
+    // A step in one of the person's own apps. Its agent is the keeper,
+    // rebuilt for the turn around the one app the step is in, so the step
+    // reaches that app's things and what the app shares through `uses`,
+    // and nothing else (pipelines.ts, "the two kinds of automation").
+    // It is one of two steps, read off its own words (stepTellsApp): one
+    // that asks the app something looks and is not handed what fills a
+    // form in; one that tells it something fills a form in and is not
+    // handed what looks, as in a conversation ("Told something, the keeper
+    // cannot read"). The form a telling step fills in is saved by the
+    // executor, which is the only thing that may (apps/step-write.ts).
+    // Not a launcher tile: in a conversation an app is reached by the
+    // harness's own lookup (app-pick.ts), and a tile would be a second way.
+    id: APP_STEP,
+    title: "Use an app",
+    category: "apps",
+    description: "Look in one of your own apps and say what is there, or add or change one row in it.",
+    icon: "layout-grid",
+    specialist: KEEPER,
+    promptTemplate: "___",
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["find_records"],
+    launcherHidden: true,
+    work: [
+      { when: "told", tools: ["add_record", "change_record"], undone: "nothing was filled in" },
+      { when: "not-told", tools: ["show_view", "find_records"], undone: "the app was not looked in" },
+    ],
+    withholds: [
+      { when: "told", tools: ["show_view", "find_records"] },
+      { when: "not-told", tools: ["add_record", "change_record"] },
+    ],
+    setup: {
+      summary: "Needs an app of your own that keeps something.",
+      steps: ["Open Apps and add one that comes with Enio, or make one with New app.", "The step arrives with the app, with no restart."],
+      docs: "docs/apps.md",
+    },
+  },
+  {
+    // The view is a menu on the step, and drawing it is the harness's:
+    // the same query the app's own page runs, written out row by row. No
+    // model is asked, so the step cannot open another view than the one
+    // picked, or say what the view does not hold.
+    id: APP_VIEW,
+    title: "Show a view",
+    category: "apps",
+    description: "One of an app's views, as it is right now: the rows it lists, written out.",
+    icon: "table",
+    specialist: KEEPER,
+    promptTemplate: "",
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["find_records"],
+    launcherHidden: true,
+    composerHidden: true,
+    setup: {
+      summary: "Needs an app of your own that keeps something.",
+      steps: ["Open Apps and add one that comes with Enio, or make one with New app.", "The step arrives with the app, with no restart."],
+      docs: "docs/apps.md",
+    },
+  },
+  {
+    id: APP_FIND,
+    title: "Find rows",
+    category: "apps",
+    description: "Look in an app for the rows the step describes, and say what is there.",
+    icon: "search",
+    specialist: KEEPER,
+    promptTemplate: "___",
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["find_records"],
+    launcherHidden: true,
+    composerHidden: true,
+    work: [{ when: "always", tools: ["show_view", "find_records"], undone: "the app was not looked in" }],
+    withholds: { when: "always", tools: ["add_record", "change_record"] },
+    setup: {
+      summary: "Needs an app of your own that keeps something.",
+      steps: ["Open Apps and add one that comes with Enio, or make one with New app.", "The step arrives with the app, with no restart."],
+      docs: "docs/apps.md",
+    },
+  },
+  {
+    // The form the step fills in is saved by the executor, held to the
+    // step's own words (apps/step-write.ts), and only a new row: one that
+    // would change a row already there is a Change step's.
+    id: APP_ADD,
+    title: "Add a row",
+    category: "apps",
+    description: "Add one row to an app, from what the step says.",
+    icon: "plus",
+    specialist: KEEPER,
+    promptTemplate: "___",
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["find_records"],
+    launcherHidden: true,
+    composerHidden: true,
+    work: [{ when: "always", tools: ["add_record"], undone: "nothing was filled in" }],
+    withholds: { when: "always", tools: ["show_view", "find_records", "change_record"] },
+    setup: {
+      summary: "Needs an app of your own that keeps something.",
+      steps: ["Open Apps and add one that comes with Enio, or make one with New app.", "The step arrives with the app, with no restart."],
+      docs: "docs/apps.md",
+    },
+  },
+  {
+    id: APP_CHANGE,
+    title: "Change a row",
+    category: "apps",
+    description: "Change one row of an app that the step names, and only what the step says.",
+    icon: "pencil",
+    specialist: KEEPER,
+    promptTemplate: "___",
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["find_records"],
+    launcherHidden: true,
+    composerHidden: true,
+    work: [{ when: "always", tools: ["change_record"], undone: "nothing was filled in" }],
+    withholds: { when: "always", tools: ["show_view", "find_records", "add_record"] },
+    setup: {
+      summary: "Needs an app of your own that keeps something.",
+      steps: ["Open Apps and add one that comes with Enio, or make one with New app.", "The step arrives with the app, with no restart."],
+      docs: "docs/apps.md",
+    },
+  },
+  {
+    // No model, and no tool: which row goes is the one whose name the
+    // step's own words write out, looked up by the harness (pipelines.ts,
+    // deleteNamedRow). A model shown two Anas picked one.
+    id: APP_DELETE,
+    title: "Delete a row",
+    category: "apps",
+    description: "Delete the one row of an app that the step names in full.",
+    icon: "trash",
+    specialist: KEEPER,
+    promptTemplate: "___",
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["find_records"],
+    launcherHidden: true,
+    composerHidden: true,
+    setup: {
+      summary: "Needs an app of your own that keeps something.",
+      steps: ["Open Apps and add one that comes with Enio, or make one with New app.", "The step arrives with the app, with no restart."],
+      docs: "docs/apps.md",
+    },
+  },
+  {
+    // What an app does by itself, run as a step of one of Enio's
+    // automations: that automation's own steps, run here in order, each
+    // with the reach it has in the app. Not a run started from a run
+    // (inPipelineRun in pipelines.ts): nothing is handed from one model to
+    // another, and what an app's automation may hold cannot hold this.
+    id: APP_RUN,
+    title: "Run an app",
+    category: "apps",
+    description: "Run the automation one of your apps owns, now, as a step of this one.",
+    icon: "play",
+    specialist: KEEPER,
+    promptTemplate: "",
+    inputs: ["text"],
+    outputs: ["text"],
+    launcherHidden: true,
+    composerHidden: true,
+    requiresAppThatRuns: true,
+    setup: {
+      summary: "Needs an app that does something by itself.",
+      steps: ["Open Apps and make one with New app, saying what it should do and when.", "The step arrives with the app, with no restart."],
+      docs: "docs/apps.md",
+    },
+  },
+  {
     id: "create-image",
     title: "Create image",
     category: "make",
@@ -653,6 +877,7 @@ export function abilityAvailability(
   ) {
     return "setup";
   }
+  if (ability.requiresAppThatRuns && appsThatRun().length === 0) return "setup";
   return "available";
 }
 
@@ -667,6 +892,6 @@ export function abilitySkill(ability: Ability): string | null {
 /** Ability ids the pipeline composer may choose from: available only. */
 export function composableAbilityIds(registry: Registry, servers: string[]): string[] {
   return ABILITIES.filter(
-    (a) => a.id !== "chat" && abilityAvailability(a, registry, servers) === "available",
+    (a) => a.id !== "chat" && !a.composerHidden && abilityAvailability(a, registry, servers) === "available",
   ).map((a) => a.id);
 }

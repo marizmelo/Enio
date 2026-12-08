@@ -1,6 +1,6 @@
 import { AppDoes } from "@/components/AppDoes";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pencil, Plus, Search, Trash2, Undo2, X } from "lucide-react";
+import { ArrowLeft, MessageSquare, Pencil, Plus, Search, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RecordTable } from "@/components/data/RecordTable";
 import { RecordForm, missingFields } from "@/components/data/RecordForm";
@@ -9,6 +9,7 @@ import { AppIcon } from "@/components/AppIcon";
 import { paneProps } from "@/components/AppTabs";
 import { cn } from "@/lib/utils";
 import { useBoxBelow } from "@/lib/narrow";
+import { CHAT_KEY_LABEL } from "@/lib/app-chat";
 import { createRecord, deleteRecord, getApp, getRecord, mendChoices, undoChange, updateRecord, viewRows } from "@/lib/apps";
 
 /**
@@ -51,8 +52,13 @@ import { createRecord, deleteRecord, getApp, getRecord, mendChoices, undoChange,
  * the window's own kit: a sheet is modal and belongs to the whole window,
  * so it would cover the conversation and hold the keyboard, and the point of
  * an open row is that the next message is about it.
+ *
+ * The conversation beside this can be put away, and the button for it is in
+ * this header and not in the conversation's column: a control that sits in
+ * what it closes is gone when it is needed to open it again. `chatOpen` and
+ * `chatUnread` are the window's; this only draws them.
  */
-export function AppSurface({ appId, initialView = null, initialRow = null, onClose, onRowOpen, stacked = false, showing = "list", onPane, onRowTab }) {
+export function AppSurface({ appId, initialView = null, initialRow = null, onClose, onRowOpen, stacked = false, showing = "list", onPane, onRowTab, chatOpen = true, chatUnread = false, onToggleChat }) {
   const [app, setApp] = useState(null);
   const [error, setError] = useState("");
   const [viewId, setViewId] = useState(initialView);
@@ -381,6 +387,25 @@ export function AppSurface({ appId, initialView = null, initialRow = null, onClo
             <Button size="sm" className="shrink-0 gap-1" onClick={startNew} title={`New ${collection.singular}`}>
               <Plus className="size-3.5" />
               <span className="@max-md:hidden">New {collection.singular}</span>
+            </Button>
+          )}
+          {onToggleChat && (
+            <Button
+              id="app-chat-toggle"
+              data-testid="app-chat-toggle"
+              size="sm"
+              variant={chatOpen ? "secondary" : "ghost"}
+              className="relative -mr-2 shrink-0 gap-1.5"
+              onClick={onToggleChat}
+              aria-pressed={chatOpen}
+              aria-label={chatOpen ? "Hide the chat" : chatUnread ? "Show the chat, new reply" : "Show the chat"}
+              title={`${chatOpen ? "Hide the chat" : chatUnread ? "Show the chat: there is a new reply" : "Show the chat"} (${CHAT_KEY_LABEL})`}
+            >
+              <MessageSquare className="size-4" />
+              <span className="@max-lg:hidden">Chat</span>
+              {chatUnread && !chatOpen && (
+                <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-background" data-testid="app-chat-unread" aria-hidden="true" />
+              )}
             </Button>
           )}
         </header>

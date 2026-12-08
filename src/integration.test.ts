@@ -2413,7 +2413,7 @@ describe("the planner denying a calendar that is connected", () => {
       assert.match(result.reply, /My own calendar/);
       assert.ok(!/no account is connected/.test(result.reply), "the denial is gone");
       assert.ok(
-        corrections.some((c) => /Enio's own account enio \(enio@example\.com\) is connected and can read a calendar/.test(c)),
+        corrections.some((c) => /Enio's own account enio@example\.com is connected and can read a calendar/.test(c)),
         "the correction names the account",
       );
     } finally {

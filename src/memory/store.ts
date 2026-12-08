@@ -917,6 +917,9 @@ export interface StoredMessage {
   sources?: Array<{ tool: string; items: Source[] }>;
   /** Which agent answered — restored from the trace, "single" rows skipped. */
   agent?: string;
+  /** The app of Enio's own the turn was in, when it was in one: what the
+   *  reply is labelled with in place of the agent. */
+  app?: { id: string; name: string };
   /** Where the answer's substance came from, as the harness recorded it. */
   basis?: "web" | "files" | "memory" | "conversation" | "model";
   /** The mood label the harness gave the reply, for a client with a face. */
@@ -1012,6 +1015,16 @@ export function conversationMessages(sessionId: string): StoredMessage[] {
         }
       } catch {
         /* an unreadable basis leaves the reply unlabelled, never mislabelled */
+      }
+    }
+    // The app the turn was in: the live reply was labelled with it, so a
+    // reopened one is too.
+    if (step.kind === "harness" && step.name === "in_app") {
+      try {
+        const a = JSON.parse(step.args || "{}") as { id?: unknown; name?: unknown };
+        if (typeof a.id === "string" && typeof a.name === "string" && a.name) target.app = { id: a.id, name: a.name };
+      } catch {
+        /* an unreadable label leaves the reply with its agent's */
       }
     }
     // And the plan a reply offered. The card was the only way into the

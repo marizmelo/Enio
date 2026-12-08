@@ -28,8 +28,8 @@ export const paneProps = (pane, tabbed) => (tabbed ? { id: paneId(pane), role: "
  * The tab list is Radix's, for what it gives a keyboard and a screen
  * reader: arrow keys move between tabs, one tab stop for the whole list.
  */
-export function AppTabs({ app, row = null, pane, onPane, onLeave }) {
-  const trigger = (id, label, icon) => (
+export function AppTabs({ app, row = null, pane, onPane, onLeave, unread = false }) {
+  const trigger = (id, label, icon, mark = null) => (
     <TabsTrigger
       key={id}
       value={id}
@@ -42,6 +42,7 @@ export function AppTabs({ app, row = null, pane, onPane, onLeave }) {
     >
       {icon}
       <span className="truncate">{label}</span>
+      {mark}
     </TabsTrigger>
   );
   return (
@@ -60,7 +61,18 @@ export function AppTabs({ app, row = null, pane, onPane, onLeave }) {
         <TabsList className="h-auto w-full" aria-label={app?.name ?? "App"}>
           {trigger("list", app?.name ?? "App", <AppIcon name={app?.icon} className="size-4" />)}
           {row !== null && trigger("row", row || "Row", null)}
-          {trigger("chat", "Chat", <MessageSquare className="size-4" />)}
+          {trigger(
+            "chat",
+            "Chat",
+            <MessageSquare className="size-4" />,
+            // A reply that came while another tab was in front. Said to a
+            // screen reader in words: a dot is nothing to it.
+            unread && pane !== "chat" ? (
+              <span className="size-1.5 shrink-0 rounded-full bg-primary" data-testid="app-tab-chat-unread">
+                <span className="sr-only">, new reply</span>
+              </span>
+            ) : null,
+          )}
         </TabsList>
       </Tabs>
     </div>

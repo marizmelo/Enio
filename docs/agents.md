@@ -119,7 +119,8 @@ Add an [app](apps.md) and one more agent appears: the keeper, which holds
 message is for is looked up, never left to the model: the app you are
 inside, one you name, one whose own words are in the message, or you are
 asked. For that turn the four tools are described in that app's own
-collections and fields, so the agent is the app.
+collections and fields, so the agent is the app, and its reply is labelled
+with the app's name, not with `keeper`.
 
 An app therefore adds no tool and no entry for the router to tell apart,
 which is what would otherwise happen at the tenth app: ten near-identical

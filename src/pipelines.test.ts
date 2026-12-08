@@ -838,6 +838,9 @@ test("what a step has to call, and what it is not given, are read off its words"
   // Every tool a step is held to is one its agent holds: a name that
   // drifted would make the step impossible to finish.
   for (const ability of abilities.ABILITIES) {
+    // The step in an app is the keeper's, which is in no fixed list;
+    // app-step.test.ts holds its tools to the keeper's own.
+    if (abilities.APP_NAMING_STEPS.includes(ability.id)) continue;
     const held = new Set(specialists.SPECIALISTS.find((sp) => sp.name === ability.specialist)?.tools ?? []);
     // Withheld-when-unconfigured tools are still the agent's by name; two
     // are the researcher's on some installs only.
@@ -846,7 +849,7 @@ test("what a step has to call, and what it is not given, are read off its words"
         assert.ok(held.has(t) || ["web_fetch_rendered", "find_file", "take_screenshot"].includes(t), `${ability.id}: ${t} is not a tool of ${ability.specialist}`);
       }
     }
-    for (const t of ability.withholds?.tools ?? []) assert.ok(held.has(t), `${ability.id} withholds ${t}`);
+    for (const t of [ability.withholds ?? []].flat().flatMap((w) => w.tools)) assert.ok(held.has(t), `${ability.id} withholds ${t}`);
   }
 });
 

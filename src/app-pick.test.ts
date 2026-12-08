@@ -554,10 +554,15 @@ async function say(text: string, replies: Reply[], overrides: Record<string, unk
   const asked = scripted(replies);
   const widgets: Array<{ type: string } & Record<string, unknown>> = [];
   const panels: Array<[string, string | undefined]> = [];
+  // The app the reply is labelled with, and what a reopened conversation
+  // would label it with.
+  const apps: Array<{ id: string; name: string }> = [];
   const history: Array<{ role: string; content: string }> = thread.map((m) => ({ ...m }));
+  const session = store.startSession();
   try {
-    const result = await runTurn(text, history as never, registry as never, store.startSession(), { onWidget: (w) => widgets.push(w as never), onPanel: (p, v) => panels.push([p, v]) }, overrides);
-    return { asked, widgets, panels, reply: result.reply, specialist: result.specialist, tools: result.toolsUsed };
+    const result = await runTurn(text, history as never, registry as never, session, { onWidget: (w) => widgets.push(w as never), onPanel: (p, v) => panels.push([p, v]), onApp: (a) => void apps.push(a) }, overrides);
+    const reopened = store.conversationMessages(session).filter((msg) => msg.role === "assistant").at(-1)?.app ?? null;
+    return { asked, widgets, panels, apps, reopened, reply: result.reply, specialist: result.specialist, tools: result.toolsUsed };
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -570,6 +575,8 @@ describe("a turn in an app", () => {
     assert.equal(turn.asked.length, 0);
     assert.deepEqual(turn.panels, [["app", "contacts"]]);
     assert.match(turn.reply, /enio:\/\/panel\/app\/contacts/);
+    // Opening an app is the harness's doing, not the app answering.
+    assert.deepEqual([turn.apps, turn.reopened], [[], null]);
   });
 
   test("the name alone, with the Contacts app on this computer, is asked about", { skip: notMac }, async () => {
@@ -588,6 +595,10 @@ describe("a turn in an app", () => {
       { specialist: "keeper", app: "followups" },
     );
     assert.equal(turn.specialist, "keeper");
+    // The reply is the app's, live and when the conversation is reopened:
+    // one agent serves every app, and its name is not who the person asked.
+    assert.deepEqual(turn.apps, [{ id: "followups", name: "Follow-ups" }]);
+    assert.deepEqual(turn.reopened, { id: "followups", name: "Follow-ups" });
     assert.equal(turn.asked.length, 1, "the turn ends on the form: the model is not asked what happened");
     // Told something, the turn is not handed the tools that read.
     assert.deepEqual([...turn.asked[0]!.tools].sort(), ["add_record", "change_record"]);

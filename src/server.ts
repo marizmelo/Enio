@@ -57,13 +57,15 @@ import {
   listConversations,
   startSession,
 } from "./memory/store.js";
-import { ABILITIES, ABILITY_CATEGORIES, abilityAvailability } from "./abilities.js";
+import { ABILITIES, ABILITY_CATEGORIES, APP_RUN, IN_APP_STEPS, abilityAvailability } from "./abilities.js";
 import { RESTORED_LINE, notAboutTheCanvas } from "./note-home.js";
 import {
   adoptRun,
   composePipeline,
   revisePipeline,
   validatePipeline,
+  APP_SCOPE,
+  automationOwner,
   exportPipelineSkill,
   extractArtifacts,
   hasSuccessfulRun,
@@ -529,6 +531,15 @@ async function handle(
         outputs: a.outputs,
         availability: abilityAvailability(a, registry, ctx.servers),
         launcherHidden: a.launcherHidden ?? false,
+        // Whether an app's own automation may hold this step (the two
+        // kinds of automation, pipelines.ts): said here so the window
+        // keeps no list of its own.
+        inAppScope: APP_SCOPE.includes(a.id),
+        // What the step panel draws for it: an App menu (`names` an app:
+        // "in" for a step in an app, "runs" for the one that runs what an
+        // app does), and no box for words when no model reads any.
+        namesApp: a.id === APP_RUN ? "runs" : IN_APP_STEPS.includes(a.id) ? "in" : null,
+        takesWords: a.promptTemplate !== "",
         requiredFlag: a.requiredFlag ?? null,
         setup: a.setup ?? null,
       })),
@@ -1113,6 +1124,9 @@ async function handle(
         // What the Save-as-skill button (and run_pipeline eligibility) hang
         // on: has reality tested this graph at least once.
         vouched: hasSuccessfulRun(p.id),
+        // The app that owns it, or null for one of Enio's: which of the
+        // two kinds it is, and so what its steps may reach.
+        app: automationOwner(p.id),
       })),
     });
     return;
@@ -1287,7 +1301,7 @@ async function handle(
       return;
     }
     if (req.method === "GET" && !sub) {
-      sendJson(res, 200, { pipeline });
+      sendJson(res, 200, { pipeline, app: automationOwner(id!) });
       return;
     }
     if (req.method === "GET" && sub === "runs") {
@@ -1729,6 +1743,9 @@ async function handle(
           // and it was already computed and handed to the CLI, reaching every
           // client except the one most people use.
           onRoute: (specialist) => res.write(`: route ${specialist}\n\n`),
+          // The app the turn was in, beside the route and by the same rule:
+          // the harness states it. JSON, because a name has spaces.
+          onApp: (app) => res.write(`: app ${JSON.stringify(app)}\n\n`),
           onWidget: (widget) => res.write(`: widget ${JSON.stringify(widget)}\n\n`),
           // Addressed to the user, not the model — which is the whole point of
           // keeping it out of the prompt. Newlines are escaped because an SSE

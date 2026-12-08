@@ -9784,3 +9784,476 @@ methods and bodies on the page and let `cors.ts` read its list from the
 same place: worth it when somebody other than the window calls the API.
 The events of a streamed turn and of a run, the `enio` commands, and the
 cloud providers are named on the page as not there yet.
+
+### An app is an agent to the person, and the harness does the delegating (December 2026)
+
+The owner's picture: an app is an agent. It knows its schema and its
+views, can do everything the app can, can run the app's automations, and
+Enio's model need not know about the agent at all: it knows the app and
+"talks" with it.
+
+**What was already so.** A turn in an app is that: one agent (`keeper`)
+rebuilt for the turn around a single app, given its things, fields and
+guide, holding only that app's views and forms. No app adds a tool or a
+router entry, so the model never learns of an agent per app.
+
+**What was declined: two models in a row.** Read literally, "talks with
+the app" is Enio's model writing a request, an app agent answering, and
+Enio's model reporting back. Three costs, each already paid for once here.
+The first model rewords the request, and a form is held to what the person
+said (`said.ts`): against a paraphrase the check compares the wrong words.
+The second summary is where a form that was only filled in becomes "I
+saved it" (`claimsRowWritten` exists because one model already does this).
+And a hand-off compounds error and doubles the wait ("One hop only"). The
+delegating stays a lookup in the harness, and the person gets the same
+thing: they ask Enio, the app does it.
+
+**What was built.** Two gaps between the picture and the window.
+(1) A reply from a turn in an app is labelled with the app's name, where it
+said `@keeper`: a name no person had been told. The route is unchanged; the
+app rides beside it on the stream (`: app {…}`) and on the trace as an
+`in_app` step, so a reopened conversation is labelled as the live one was.
+(2) "Run Good Morning", typed, runs the app's automation. A closed grammar
+(`apps/run-ask.ts`) reads the request, the executor runs it as the page's
+Run now does, and the reply is the harness's sentence over the last step's
+own reply.
+
+**Why a grammar and not run_pipeline.** The generalist's tool could already
+run it, on three conditions: the router sends "run X" to the generalist and
+not to the coder, the model copies the automation's exact name (which is
+the app's name with a number after it when the name was taken), and the
+automation has run successfully once. The last is right for a model's pick
+and wrong for a person's: they named the app. So no model is asked.
+
+**What the grammar leaves alone, and why.** The whole message must be the
+request, since a match runs something: "run X in Spanish", a question, a
+refusal and two lines are all routed as before. Start, launch and open are
+not its verbs: they ask for a computer app. A one-word name needs "app"
+after it or to be typed inside the app, because the single words people
+give apps (Tests, Backup, Build) are the words they already run other
+things by. A name shared with an automation the person made needs "app"
+too; without it nothing is run and the model is left to it, where
+`run_pipeline` would find theirs.
+
+**Declined.** A tool for the keeper that runs the app's automation: a
+fifth thing to choose from on every app turn, to do what a grammar does
+with no choice. Running on a near match, or offering the nearest name with
+a button: a guess must not run anything, and the first saved-script match
+is the record of what a button does to a guess. Streaming the steps into
+the reply: the reply is the harness's account, and a step's stream is not
+it. Showing the app's icon on the label: the name is the claim.
+
+**Not built.** Deleting a row from chat (the form card has Save and
+Discard; a delete wants its own card and its own exact check of which row).
+The automation reading its app's rows (slice 3 of the apps plan: two step
+kinds and a record port). Stopping a run asked for in chat: nothing was wired for it, and what the
+message box's stop does to a run in flight was not looked at.
+
+**Nobody has checked** a run asked for in the real window or on the real
+model: the suite uses a stand-in, and the badge was seen in the real
+bundle against stand-in replies. The harness's "I ran X. It said: …" stays
+in the thread as text, and what the model makes of it on the next turn has
+not been looked at.
+
+### The chat beside an app can be put away (December 2026)
+
+The owner: "not always I want to chat with the app, so I need a way to
+open/close the chat window". An app had the window with its chat fixed
+beside it, at a third of the width at least, whether or not anything was
+being said.
+
+**Built.** A **Chat** button at the right of the app's header and ⌘J
+(Ctrl+J off a Mac). Put away, the conversation's column and its handle are
+hidden and the app's box is the window's width; brought back, the split is
+where it was and the keyboard is in the message box. Remembered per app in
+the window's own storage (`lib/app-chat.js`), only as a list of the apps
+whose chat is closed, so an app nobody touched and a storage that cannot
+be read are both the chat showing.
+
+**Hidden, not removed.** The column keeps the class the narrow tabs
+already use and stays mounted. Driven in the real bundle with a real
+waiting form from `add_record`: text typed into the form, a draft in the
+message box and the thread's scroll position were all the same after
+closing and opening (300 to 300). A reply held back until the column was
+closed arrived in it and was there on opening.
+
+**Declined.**
+
+- *The button in the chat's own column.* It is the natural place to close
+  from and it is gone when the chat is wanted back, so there would have to
+  be a second control somewhere else that appears only then. One button
+  that does not move.
+- *Opening the chat when a reply arrives.* The person closed it. A dot on
+  the button, and the same dot on the Chat tab in a narrow window, where a
+  reply behind the list had been silent since the tabs were built.
+- *One setting for every app.* A table being read and an app being told
+  things are different apps as often as different moments.
+- *A closed state in the narrow tabs.* The conversation is a tab there,
+  one press away and taking no room: a tab that can also be closed is two
+  answers to one question. The key goes to the Chat tab and back to the
+  tab it came from.
+- *Honouring what is remembered when the app is asked for in the
+  conversation.* "open contacts", typed, would make the conversation it
+  was typed into vanish. Opened that way the app is beside the chat for
+  that visit and what is remembered is left alone. The same for New chat
+  and for a conversation picked from the history with the chat away: each
+  would otherwise be a press with nothing to see.
+- *The panel library's own collapse.* Not tried. It keeps a column of no
+  width in the layout, and the tabs had already settled what "not in
+  front" is in this window.
+
+**Found while driving it.** The keyboard was left on nothing when the
+chat was closed by the key from the message box: the test for "the chat
+held the keyboard" looked inside the thread's box, and the message box is
+its sibling. It is looked for by the panel's own mark now. The first run
+of the script hid this, because with a form in the thread its "first
+visible text area" was the form's Notes field, which is inside that box.
+
+**How it was driven.** The built bundle in a headless browser at 1280,
+1000, 700 and 375 wide, with the app routes answered by the real route
+code over a scratch data folder in the script's own process, and replies
+from a stand-in; forty-one checks, among them: the app's box is the
+window's width and nothing is wider than the window; the row open at 1000
+stays open across closing, narrowing to tabs and widening again; Shift
+with the key and the letter alone do nothing; a dialog over the window
+keeps the key; from an open row in the tabs the key goes to the chat and
+back to the row.
+
+**Nobody has checked** it by hand in the real window, with a screen
+reader, or off a Mac (Ctrl+J was not pressed anywhere). The dot counts a
+reply by the thread's last message growing, so something that changes an
+earlier message and nothing else would not raise it; nothing does that
+today.
+
+### Two kinds of automation: an app's, and Enio's (December 2026)
+
+The owner wrote it as a definition, five lines: "App automations can
+perform actions across the app and any shared data. Enio automations can
+perform actions across Enio's API (capabilities), and across all installed
+apps."
+
+Before it, neither half was true. An app's automation was one plain
+instruction that could not see the app's rows ("tell me which plants to
+water" did not work, and the docs said so), and it could be given a web or
+mail step under Automations like any other. And no automation of any kind
+could use an app: slice 3 of the apps plan, listed as not built three
+times.
+
+**What was built.** One step, **Use an app**, and a rule about who may hold
+which steps.
+
+- *The step is the keeper, pinned to one app.* Not a step kind per app and
+  not two step kinds (the plan's "two step kinds and a record port"): a
+  turn in an app already reaches the app's things and what it `uses`, with
+  the access it declared, and "the app and any shared data" is that turn.
+  So the executor passes the app the way the window does for a message
+  typed inside it, and nothing about a turn changed.
+- *Whose automation it is decides its reach.* One an app owns holds a
+  plain instruction and a step in that app. One nobody owns holds anything,
+  and its step names an app. Ownership was already a file in the app's
+  folder; the kind is read from it each time and stored nowhere, so
+  deleting the app or the file changes the kind with nothing to migrate.
+- *Asked at the save and again at the run.* The save is a courtesy to the
+  person editing. The run is the guard, because the claim can be written
+  after the automation was saved.
+- *A plain instruction loses four tools inside an app's automation*:
+  `run_pipeline`, `weather`, `recall`, `read_image`. The first is the one
+  that mattered: it starts any automation that has run once, so an app's
+  automation could have reached everything in one step.
+- *Which app, for one of Enio's.* A menu on the step. Left unset, the
+  step's own words name it by the lookup a message gets, which is what
+  makes a composed draft usable: the composer has no `app` field and must
+  not get one (an id shown to it is an id it copies). When the words do
+  not settle it the step fails and says to pick; a question has nobody to
+  answer it.
+- *The window says the two kinds as headings*, each with one line of what
+  it reaches, and in an app's automation the steps outside its reach are
+  listed dimmed with the word "enio", for the reason a step that needs
+  setting up is listed: left off, Web search would look like something
+  Enio lacks.
+
+**The step writes one row, and the harness saves it.** The first version
+of this entry stopped at reading: "perform actions" includes adding and
+changing rows, the form rule promised exact checks for a write with nobody
+pressing Save, and none existed. A form is held to the person's words
+(`said.ts`) and a step had nobody's: `request` was null for an assembled
+turn, so every check would have been skipped and whatever the model filled
+in would have been the row. The two tools were withheld and a step that
+told the app something failed in a sentence. The owner's answer to "should
+I build it with those checks" was yes, and this is what was built.
+
+- *The step's own instruction is what was said.* The turn is given the
+  instruction, and what flowed into the step, as the words a form is held
+  to. Nothing about the tools changed: they fill in the same form by the
+  same checks as in a conversation. A step is told-or-asked by the grammar
+  a turn uses (`tellsApp`), with one more shape taken out: a step that
+  opens "make a list of…" is a reading.
+- *The executor presses Save* (`apps/step-write.ts`), on the form the
+  step's turn left, and only when that form carries the step's instruction
+  as its request. A form with no request was held to nothing.
+- *Stricter than a card in three ways*, because nobody reads it. A choice
+  whose words are in neither the instruction nor what flowed in is left
+  out, and fails the step when the row needs it: on a card "talked" read
+  as a call is seen and corrected. A row short of something it needs is
+  not written: "still needed" has nobody to answer it. And one step, one
+  row.
+- *A question is a failed step.* "Which Ana?" and a name nobody has end
+  the step with "Nothing was written." and the question, with no second
+  try: asked again the model has the same two Anas. A row that is there
+  already, or already says what the step says, is a finished step in the
+  tool's own sentence, so a schedule that adds the same row every morning
+  does not fail every morning after the first.
+- *The account is the row's.* The step's reply is assembled from the row
+  as written (its fields, or each change as old → new), and carries the
+  handle of the row's own Undo. The editor offers it under the step's last
+  output. A run is taken back by a person, newest first, one row at a
+  time.
+
+**Declined.**
+
+- *A tool that writes the row when it is called from a step.* The same
+  two tools with a second behaviour is a path from a tool to a row, and
+  the day a turn is wrongly marked as a step it is a row with no card.
+  The save is one function with one caller, and a test walks the sources
+  for that.
+- *Counting a choice the model read off the words.* The grammar that
+  holds a line of text cannot hold "talked" to "Call", and the model's
+  reading of it is exactly the judgement a card exists to show somebody.
+- *A step with a form left waiting* for the person to find. There is no
+  place a person would find it: put away when the step ends.
+- *Several rows from one step*, "add everyone in this list". It is the
+  first thing anybody will want, and it is a loop over a model's reading
+  of a list with nobody reading the rows. One row a step until that has
+  been measured; two steps are two rows.
+- *Deleting a row from a run.* Declined here, and then asked for by the
+  owner the same day as part of "data (crud operations)": the next entry.
+
+- *A stored `kind` on the automation.* Two sources for one fact, and the
+  folder is the app.
+- *Leaving an app's automation free to use any step*, with the definition
+  as a description only. Then "app automation" is a label on a list, and
+  the first one with a mail step is an Enio automation that is deleted
+  with an app.
+- *Letting an app's plain step keep `weather`.* A greeting with the
+  weather is a fair thing to want from an app. It is also the network, and
+  the line was "the app and any shared data". It is an Enio automation
+  with the app as a step.
+- *Making every existing owned automation a step in its app.* A step in an
+  app has to look in it to count as done; "say good morning" would fail
+  every morning. On Add the step is in the app only when the instruction
+  says one of the app's nouns, and an automation made before this is left
+  as it was, to be changed on the step.
+- *Running a step with no app set on the app the composer guessed.* There
+  is no such guess to run: the lookup is the harness's, or the step fails.
+
+**Checked.** `app-step.test.ts`, against a scripted model. Reading: the
+step reads the app it is set to and no other, is handed the tools that
+look or the tools that fill in and never both, fails when it looked
+nowhere. Scope: an app's automation is refused a web step at the save and
+at the run, its plain step is not handed the four tools, and its step is
+in its own app with Contacts reachable through it. Writing: a new row is
+saved and the account is the row's; what nobody said is not in the row;
+what flowed in counts; a choice nobody said is left out or fails the step;
+a change touches only what the step says; a row already there is not
+written twice; a row short of what it needs is not written; a question
+fails the step and is not asked twice; a form held to nothing is never
+saved. The guards were taken out of the built copy one at a time and the
+tests failed, with one exception said below.
+
+**Nobody has checked** any of it on a real model. Every test scripts the
+calls the model makes. So it is not known whether the 4B, given a step's
+instruction and `STEP_RULES`, fills a form in at all, what it puts in one
+from text that flowed in from a step before (a page, an inbox), or how
+often a fair instruction fails on the choice rule. A step whose
+instruction does not open with a telling ("Every Friday, Tom's last
+contact is today") is read as a question and looks instead of writing;
+how often people write steps that way is not known either. What the
+composer does with one more ability to choose (`scripts/flow-bench.mjs`)
+was not replayed. The putting away of a form at the end of a step is held
+by no test: taken out, nothing failed, because each refusal already puts
+its forms away. A date that only the inflow names is not counted as said
+for a date field; whether that is the right side to err on has not been
+tried on anything. An automation an app owned before this, given a web or
+mail step under Automations, now fails when it runs and says why: there
+may be one.
+
+**Checked in the window.** The real bundle in a plain browser, against a
+second agent with a scratch data folder, at 1280 wide; not in the Electron
+window and not narrow. For the first half: the two headings, the steps
+dimmed in an app's automation with only Prompt and Use an app left to add,
+the fixed line on its step, and the App menu on a step of Enio's, changed
+and saved and read back from the agent. For the writing half the scratch
+agent was given a stand-in model that answers every request offering
+`add_record` with one call (Tom Reed, Hooli), and "Add Tom Reed from
+Hooli." was run from the editor three times. The step went green and its
+last output was the harness's account; the request showed the step had
+been handed `add_record` and `change_record` and neither tool that looks.
+Undo, pressed after a reload from the stored run, took the row out of
+Contacts (read back from the agent) and said so. Run again and then a
+person added by hand: Undo answered "Not taken back. Something else
+changed since; that is no longer the newest change." and went away. Run a
+third time: "Tom Reed is already in Contacts; nothing was added.", a
+finished step with no Undo. One thing was found this way and changed: the
+Undo was first drawn under the output, in a box three lines tall that
+scrolls, and could not be seen; it is beside the heading. Not driven: a
+change to a row, a refusal ("Nothing was written."), an app's own
+automation writing from the app's page, and the notification of a
+scheduled run.
+
+
+### App steps, picked by what they do (December 2026)
+
+The owner, after the step that reads and writes by its wording: "can we
+include app steps? data (crud operations), views (show views), run
+automations, etc". One step that guesses from its words what it is for was
+the wrong shape for an editor: a person building an automation knows
+whether they want a view shown or a row added, and a menu of kinds is the
+closed list this project keeps reaching for.
+
+**What was built.** Six steps beside **Use an app**, under "Your apps".
+
+- *Show a view.* The app and the view are menus on the step, and the
+  harness writes the view out. No model: there is no judgement in it, and
+  a model asked to open a view can open another or describe one.
+- *Find rows, Add a row, Change a row.* The keeper, handed the tools of
+  that kind and no others, so told-or-asked is the person's choice and not
+  a grammar's. An Add step saves a new row only.
+- *Delete a row.* The harness, by the name the step writes out. Declined
+  one entry up for the reason no turn deletes a row; built because it was
+  asked for, and held to what would make a wrong delete hard: the whole
+  name, in the step's own words, one row, nothing pointing at it, and the
+  row's own Undo.
+- *Run an app.* What an app does by itself, as a step of an automation of
+  Enio's: that automation's steps, run by the same loop, under the app.
+
+**Declined.**
+
+- *One step with a "Does" menu* instead of six steps. Fewer entries, and
+  the kind hidden until the step is opened; the owner asked for steps.
+- *Showing the composer all seven.* It picks from a closed list by
+  classification, and six entries that differ by a verb are one entry it
+  picks among at random. It keeps the one that reads its words.
+- *A model for the view step, or the keeper's `show_view` text as its
+  output.* That text ends "Nothing matches; say so." and "The user sees
+  them all in the table under your reply", which is the keeper's and is
+  false of a run.
+- *A delete tool for the keeper.* A fifth tool on every keeper turn for
+  one kind of step, and a model choosing which row goes: shown two Anas it
+  picked one.
+- *Letting what flowed in name the row to delete*, which is what makes a
+  delete step useful after a search ("delete the contact you found"). It
+  is also a web page or an email choosing a row. A delete step today is
+  for a row known when the automation is written; the useful version
+  needs a way to say which upstream text is a row's name, and that has not
+  been designed.
+- *Deleting a row other rows point at*, as the window lets a person do.
+  There the conversations under a person are on screen when it is done.
+- *Running an app's automation as a run of its own from inside a run.*
+  `runPipeline` holds the session, the asset run and the stop flag for the
+  process, and a run started from a run is what `inPipelineRun` refuses.
+  Running the app's steps in the same loop needs none of that undone. The
+  cost is that the run is in the outer automation's log and not on the
+  app's page.
+- *Handing the app's first step what flowed into the outer one.* What an
+  app does is what it does on its schedule.
+- *Any automation as a step of another* ("run automations" read widely).
+  That is `run_pipeline` again with a menu on it, and a graph of graphs to
+  check for loops. An app's automation cannot hold the step, so this stops
+  at one level by construction. If it is wanted for Enio's own
+  automations it is a design of its own.
+
+**Checked.** `app-step.test.ts`, scripted model: each kind is handed its
+tools and no others; a view is written out with no request to a model and
+fails when no view, a view the app lost, or no app is set; Add refuses a
+name already there under other values and changes nothing; Delete deletes
+the one row written out and it is put back by Undo, and deletes nothing
+for a first name, a description, two names, a name only in what flowed in,
+or a row with conversations pointing at it, asked from Contacts and from
+Follow-ups; a name inside a longer name written out is not a second row;
+Run an app runs the app's steps with the four tools withheld from its
+plain step, fails by the app's name when a step of the app's does, and
+is refused inside what an app does, at the save, at the run and when run
+through the step. Eight guards were taken out of the built copy one at a
+time and each failed a test. In the window (the bundle in a plain browser,
+a scratch agent, a stand-in model, 1280 wide): the seven steps listed, a
+view step with no box for words, its View menu waiting for the app, the
+view written out; a delete typed, run and taken back; the Run an app menu
+listing only the app that does something, and its failure shown under the
+app's name. One thing changed for what was seen: the step was titled "Run
+what an app does" and was cut off in the list and on the canvas.
+
+**Nobody has checked** any of it on a real model: an Add step worded as a
+question, with one tool, has only ever met a script. Not driven in the
+window: Find, Add and Change by kind, a step in an app's own automation,
+the Electron window, anything narrow. A delete step in a schedule deletes
+once and then fails every time after, "names none"; whether that should be
+a finished step, as a row already there is for Add, was left as a failure
+because a delete that silently did nothing seemed the worse reading. The
+view step writes at most fifty rows and says how many more there are.
+
+### The record button, pressed in the middle of something (December 2026)
+
+The owner's report, with a screenshot of "A meeting is already being
+recorded. Stop it first." under the conversation: "if I interrupt too fast
+mic still in use and I can't get this message away".
+
+**What was wrong**, read from the code and then measured:
+
+- *A second press while the first was starting.* Described in CLAUDE.md
+  ("Things that have bitten before"). The microphone opened after the
+  meeting had been cancelled, and the button said nothing was recording.
+- *A press while the last meeting was written up* cancelled it. The
+  agent's refusal said "Stop it first" of a meeting that stop refuses.
+- *The last audio lost to its own stop.* The window handed the last piece
+  to a send it did not wait for and asked for the stop on the next line.
+  Against the real route code over a scratch folder, thirty tries each,
+  the last piece was refused: asked by Node's client, 30, 30 and 30 for 5,
+  20 and 45 seconds of audio; asked by the browser the window is made of,
+  1, 27 and 28. So a meeting of half a minute was mostly written up as
+  silence, and a longer one mostly lost its end. A guess at why it went
+  unseen: the live probe the code mentions produced 114 characters, a few
+  seconds of speech, which is the length at which the send wins.
+- *An agent that was restarted* answers that it holds no meeting, and the
+  window's poll treated that answer as a failed request: "recording" for
+  good, microphone open.
+- *The red line* was cleared only by attaching a file or changing
+  conversation.
+
+**Built.** `lib/meeting-control.js`: a press goes by where things stand
+(idle, starting, recording, stopping). A press during a start is a stop,
+and what has landed of the start is undone when it lands. A refused start
+cancels nothing and shows what the agent holds. Stop waits for the sends
+in flight, fifteen seconds at most. The poll hands every real answer to
+the control, "no meeting" included, with a count of the presses made when
+it was asked for, so an answer older than a press is not shown. The agent
+has a second sentence for a meeting being written up. The line has an X,
+and a press clears it.
+
+**Declined.**
+
+- *Ignoring presses while a start lands* (a button that says "Starting…").
+  The button already says "Stop recording" by then, and a press on that
+  must never leave a microphone open. The cost is that a double click
+  starts and takes back: nothing is recorded, the button says so, and a
+  third press is an ordinary start.
+- *Writing a file for a start that was taken back.* Nothing was heard.
+- *The agent accepting audio after stop.* It would close the race for any
+  client, and the agent cannot know that a piece is still on its way: it
+  would have to wait for one that may not exist. One client, which now
+  waits.
+- *Opening the chat or a dialog to say a meeting is being written up.* The
+  button's tip says it before the press and the line after.
+
+**How it was checked.** Eleven tests on the control with stand-ins whose
+answers are held; each of four parts of the fix was taken out in turn and
+a test failed. The built bundle in a headless browser with a stand-in
+microphone held shut by the script, the real meeting code over a scratch
+folder: seventeen checks, among them that the track handed out is ended,
+that the agent was asked for one start and one cancel, and that the last
+audio reached the agent before the stop.
+
+**Nobody has checked** it with a real microphone, the macOS indicator, or
+the permission prompt on screen, which is where a start takes longest. A
+second window is not handled: two windows would each hold a recorder for
+one meeting.
+

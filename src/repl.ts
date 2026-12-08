@@ -203,6 +203,9 @@ export async function repl(opts: { showThinking: boolean; resume?: string }): Pr
         onRoute(specialist) {
           stdout.write(dim(`  → ${specialist}\n`));
         },
+        onApp(app) {
+          stdout.write(dim(`  → ${app.name}\n`));
+        },
         onReasoning(delta) {
           if (!showThinking) return;
           if (!inThinking) {

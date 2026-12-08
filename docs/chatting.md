@@ -233,7 +233,8 @@ the prompt is what used to invite the model to invent the contents.
 **Every reply says who answered and what it read.** The chip above a reply
 — `@researcher`, `@coder` — is the agent the router picked, stated by the
 harness rather than by the reply, so it stays true even when the text does
-not. The sources under a reply now include files as well as pages: a turn
+not. A reply from one of your [apps](apps.md) carries the app's name there
+instead, without the `@`. The sources under a reply now include files as well as pages: a turn
 that read `thesis/chapter2.md` lists it, click opens it in the viewer. Both
 exist for the same reason as the MCP badge — at this model size the sentence
 cannot be trusted to say where its content came from, so the frame says it.

@@ -1907,6 +1907,39 @@ test("an app that keeps nothing is added with the automation it owns, scheduled 
   answer = null;
   tasks.removeTask("theirs-daily");
 
+  // Asked for by name in the conversation, it runs as Run now does: the
+  // harness reads the request, runs the app's own automation and writes
+  // what it said into the thread. The person has an automation of the same
+  // name, so the app is run only when "app" is said.
+  const { runTurn } = await import("./agent.js");
+  const chat = store.startSession();
+  const labels: Array<{ id: string; name: string }> = [];
+  const shown: string[] = [];
+  const runsBefore = pipelines.listRuns(own.pipeline).length;
+  const theirsBefore = pipelines.listRuns(theirs.id).length;
+  answer = () => local("Buongiorno!\n(Italian)");
+  const history: Array<{ role: string; content: string }> = [];
+  const turn = await runTurn("Run the Good morning app now", history as never, registry, chat, {
+    onApp: (app) => void labels.push(app),
+    onContent: (text) => void shown.push(text),
+  });
+  assert.equal(turn.reply, "I ran Good morning. It said:\n\nBuongiorno!\n(Italian)");
+  assert.equal(shown.join(""), turn.reply, "only the harness's account is shown: a step's stream is not the reply");
+  assert.deepEqual(labels, [{ id, name: "Good morning" }], "the reply is the app's");
+  assert.equal(pipelines.listRuns(own.pipeline).length, runsBefore + 1);
+  assert.equal(pipelines.listRuns(theirs.id).length, theirsBefore, "the person's own automation of that name did not run");
+  assert.equal(tasks.getTask(`auto-${own.pipeline}`)?.enabled, true, "a run asked for changes nothing about the schedule");
+  assert.deepEqual(history.map((h) => h.role), ["user", "assistant"]);
+  // Reopened, the reply is still labelled with the app.
+  const reopened = store.conversationMessages(chat).filter((msg) => msg.role === "assistant");
+  assert.deepEqual(reopened.at(-1)?.app, { id, name: "Good morning" });
+  // A run that did not work is said not to have, in the same place.
+  answer = () => new Response("no", { status: 500 });
+  const brokeHere = await runTurn("run the Good morning app", [], registry, chat, {});
+  assert.match(brokeHere.reply, /^I ran Good morning and it did not work/);
+  assert.ok(!/It said/.test(brokeHere.reply));
+  answer = null;
+
   // Off again from the same place, with what was picked kept, and on again.
   const off = await call("DELETE", `/apps/${id}/automation/schedule`);
   assert.equal(off.status, 200, JSON.stringify(off.json));

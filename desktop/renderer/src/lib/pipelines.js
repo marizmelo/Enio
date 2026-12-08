@@ -26,7 +26,9 @@ async function call(path, init = {}) {
 }
 
 export const listPipelines = () => call("/pipelines").then((d) => d.pipelines);
-export const getPipeline = (id) => call(`/pipelines/${id}`).then((d) => d.pipeline);
+// With the app that owns it, or null for one of Enio's: which of the two
+// kinds of automation it is, and so what its steps may reach.
+export const getPipeline = (id) => call(`/pipelines/${id}`).then((d) => ({ ...d.pipeline, app: d.app ?? null }));
 export const savePipeline = (fields) =>
   call(fields.id ? `/pipelines/${fields.id}` : "/pipelines", {
     method: "POST",

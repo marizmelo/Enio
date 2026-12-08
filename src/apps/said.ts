@@ -134,6 +134,19 @@ function contentOf(text: string): string[] {
   return wordsOf(text).filter((w) => w.length >= 3 && !FILLER.has(w));
 }
 
+/**
+ * Whether every word of a value is among the words of a text: "Call" in
+ * "log a call with Ana", "In person" in "met her in person". For a choice
+ * on a form nobody will read before it is saved (apps/step-write.ts). On
+ * a card a choice is a reading the person sees ("talked" as a call); with
+ * no card it has to have been said.
+ */
+export function wordsSaid(value: string, text: string): boolean {
+  const stems = new Set(wordsOf(text).map(stem));
+  const words = wordsOf(value);
+  return words.length > 0 && words.every((w) => stems.has(stem(w)));
+}
+
 export interface Unsaid {
   /** Fields left out: nobody said them. */
   dropped: string[];
