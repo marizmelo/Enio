@@ -394,7 +394,8 @@ the message box.
 An app gives up room in steps, and nothing is lost at any of them:
 
 - A table too narrow for its columns lists each row under its name
-  instead of scrolling sideways.
+  instead of scrolling sideways. Which fields are listed under the name
+  is yours to pick ([Arranging an app](#arranging-an-app)).
 - Narrower again, the row you open slides over the list as a sheet. The
   list is still there behind it: close the sheet with its **X**, with
   Escape, or by clicking beside it.
@@ -474,6 +475,73 @@ other, that one. Otherwise it asks, with the apps as buttons.
 
 "Open contacts" on a Mac could mean Enio's Contacts or the Contacts app on
 the computer, so it asks which.
+
+## Arranging an app
+
+An app shows what it says it shows, until you arrange it. In the Apps
+list, the sliders on an app's row (**Arrange Reading list**) open a page
+with the controls on one side and the app's own rows on the other, drawn
+as the app will draw them. An app with several views has a tab for each.
+
+- **Shown as.** What the view is drawn as: a **Table**, a **List** (the
+  rows one under the other, each with a few fields under its name),
+  **Cards** (a card for each row, side by side where there is room), or a
+  **Board** (a column for each choice of one field, with each row as a card
+  under the choice it holds). A board needs a choice field to go by, so the
+  button is off for a view of things that have none; with more than one,
+  **Grouped by** picks which. A choice no row holds is still a column, and
+  rows with no choice are under a last column, **No Status**. Whatever the
+  kind, the rows and their order are the view's own.
+- **Columns.** What the table shows, left to right. Drag a line in the
+  list, drag a heading in the table beside it, or use the arrows on a
+  line. The **X** takes a column out of the table, and the buttons under
+  the list add any other field of the view. Up to eight, and at least one.
+  Cards say the same columns, top to bottom, with the first as the card's
+  name.
+- **In a narrow list.** Where there is no room for a table, each row is
+  its first column with a few fields under it. Tick which, up to four. A
+  list says the same under each name at any width, and so does a card on a
+  board.
+- **A row's page.** The order of the fields when a row is open, on the
+  page and on its form. The eye puts a field out of the way: it is still
+  there, under **N more fields**. A field that is needed to save cannot be
+  put out of the way.
+
+So a shelf number or an ID can be a column in the table and stay off the
+row's page, or the other way round.
+
+Beside the controls are the looks at the result, from the app's first
+rows: the view as you picked it, for a table the same rows as a narrow
+list, and the page of the first row. In a narrow window the looks are
+under the controls.
+
+A card opens its row, as a line of a table does. A card on a board cannot
+be dragged to another column: that would change the row, and a row is
+changed on its own form.
+
+Every change is kept as you make it; **Done** or the back arrow returns to
+the list. **Reset to how the app comes** takes back the view's kind,
+columns and list, and the row's page. The page belongs to what the view lists, so
+every view of the same thing shares it. An app that is open behind the
+Apps list is redrawn as you go.
+
+Arranging changes the window and nothing else:
+
+- No row is touched, and a field taken out of sight keeps its values.
+- There is nothing to review or approve, and it is not a change to the
+  app: it works on Contacts and Follow-ups, and on an app the pencil is
+  switched off for.
+- What Enio reads when you ask about a view is the view as the app
+  declares it. A column you took out of the table can still be answered
+  from, and a view in a reply is a table drawn the app's way, not yours,
+  whatever you picked for the window.
+- If the app later loses a field, the arrangement passes over it, and
+  picks it up again if the field is put back. A board whose field is gone
+  is a table until then.
+- An app that keeps nothing has no views, and no sliders.
+
+To add a field, rename one, or change which rows a view keeps, see
+[Changing an app](#changing-an-app).
 
 ## Changing an app
 
@@ -618,6 +686,7 @@ One folder per app, in `~/.enio/apps/`:
 | `SKILL.md` | The guide the agent reads when a turn is in this app |
 | `data.db` | The rows, a SQLite file |
 | `design.json` | In an app made in the window: what you said in the editor. Enio writes the two files at the top from it |
+| `layout.json` | How you arranged the app's window: what a view is drawn as, columns, the narrow list, a row's page. Not there until you arrange something, and deleting it puts the window back to how the app comes |
 | `.versions/` | The app as it was before each change you approved, one numbered folder each. Nothing prunes them: putting a field back and Undo last change read from here |
 
 Copy the folder to back an app up or move it to another machine. A folder
@@ -690,7 +759,16 @@ uses Contacts the same way when you tick **A person from your Contacts**.
   app keeps and nothing else.
 - **Bringing people in** from the Contacts app on your Mac or a connected
   account. Enio's Contacts is its own list.
-- **Board, chart and calendar views.** Views are tables.
+- **Chart and calendar views**, and a gallery of pictures. A view is a
+  table, a list, cards or a board, picked when you arrange the app.
+- **Moving a card on a board.** A board shows which choice each row holds;
+  dragging a card to another column does nothing. Open the row and change
+  the choice there.
+- **A board by anything but a choice field**: not by a person, a date or a
+  tick.
+- **Arranging from chat, the terminal or the app's own page**, and
+  arranging which rows a view keeps or how it is sorted. Arrange is in the
+  Apps list, and it picks a view's kind and orders columns and fields.
 - **Mail using your Contacts.** The mail agent does not look names up there
   yet.
 

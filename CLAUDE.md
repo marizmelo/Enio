@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2132 tests, no model server needed — the model is stubbed
+npm test          # 2166 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -714,6 +714,58 @@ box. `app-chat.test.ts` holds only what is remembered (anything that
 cannot be read is the chat showing); the rest is checked by driving the
 bundle (DECISIONS.md has what was driven).
 
+**A person arranges the window; the app and what the model reads of it do
+not move.** Arrange, on an app's row in the Apps list, picks what a view is
+drawn as (a table, a list, cards, or a board grouped by one choice field),
+picks and orders a view's columns, what a narrow list says under a row's
+name, and the order of a row's page with fields put out of the way. It is kept in `layout.json`
+beside the app (`src/apps/layout.ts`) and never in `app.json`. Five things
+not to undo. `show_view` and `find_records` run the view as the app
+declares it: the keeper was measured on those tables, and a column dragged
+out of sight to tidy a window was not taken from an answer.
+`app-layout.test.ts` holds the two readings byte for byte with and without
+a layout; only the route the window draws from calls `arrangedTable`.
+Nothing here is a change to the app: no review, no version, no row
+touched, and `cannotChange` is not asked, so an app that came with Enio is
+arranged although it cannot be changed. Do not move it into the design to
+save a file: what the compiler writes for apps already made would move
+with it. The layout is fitted to the app as it is on every read and the
+file is left alone (`fitLayout`), so a field that was removed is passed
+over and is back in its place when Put back returns it; a fit written back
+would forget it. A needed field is never put out of the way, at the fit
+and again in the window (`pageFields`): a form that asks for a field it
+does not draw cannot be finished. And a row is still sent whole: the page
+is ordered by the window, and nothing is cut from what an edit posts back,
+for the reason a removed field's values stay in the row. No tool, turn,
+automation or schedule reads or writes a layout. It is a page of the Apps
+dialog (`AppArrange.jsx`) and not a button on the app's own page, where it
+was first built and the owner moved it the same day: the app's page is for
+its rows. So the page brings its own look at the rows, and each look is
+the component the app draws with (`RecordTable`, `RecordDetail`), never a
+second drawing of a table that could disagree with the first. An app open
+behind the dialog is told by `enio:app-arranged`, which takes the layout
+and reads the view again; it is not `enio:app-changed`, because the app is
+as it was and an open form must not be refitted for a moved column. Every
+move a drag makes an arrow makes too, because a drag here is the browser's
+own, which a keyboard cannot start. A kind is the window's as well, and
+these hold for it. The manifest's `type` stays "table" for
+every view, which is what the keeper is shown and what a reply's card
+draws: a kind written into `app.json` would be a change to the app, with a
+review, for something that changes no row and no answer. The kinds are a
+closed list held twice, `VIEW_KINDS` in `apps/layout.ts` and in the
+window's `lib/app-layout.js`, and `app-layout.test.ts` holds the two to
+each other; one reader draws them (`RecordView.jsx`), on the app's page
+and beside the Arrange controls, and a kind it does not know is a table. A
+board is kept only with a shown choice-of-one field to go by (`by`); with
+that field gone it is a table until Put back, and the file is left alone.
+The field's cell rides in each row without becoming a column, and which
+row goes under which option is the window's (`groupRows`), with the rows
+that hold no option under a last column so the board counts what the view
+counts. And a card on a board is not dragged to another column: that
+writes a row, and a person's write of a row is its form. Driven in the
+bundle in a plain browser at the four widths, on a made-up app; not in the
+Electron window, not by touch, and not on an app with a worked-out column.
+
 **An app's folder is the truth; the cross-app index is derived.**
 `index.db` holds row titles for finding a name in a message, is written on
 each save, and is rebuilt from the app files whenever its stamp is out of
@@ -1206,6 +1258,7 @@ src/
   apps/owner.ts   which app an automation belongs to, and what a scheduled run of it tells the person
   apps/run-ask.ts "run <app>" read off the words, and what the conversation is told about the run
   apps/step-write.ts  the row a step of an automation writes or deletes: saved by the harness, or why not
+  apps/layout.ts  how a person arranged an app's window: columns, the narrow list, a row's page; never read by a model
   memory/         db, embeddings, extraction, store, traces, learning
   tools/          one file per tool group
 ui/               React inspector (esbuild, no dev server)

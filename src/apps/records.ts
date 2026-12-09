@@ -696,6 +696,16 @@ function defaultColumns(collection: Collection): string[] {
   return [...(title ? [title] : []), ...rest].slice(0, 5);
 }
 
+/** The columns a view shows when nobody arranged it: its own, or with
+ *  none declared what its collection leads with and then what the view
+ *  works out. One place, so that the window's arranging (layout.ts)
+ *  starts from what was on screen. */
+export function defaultColumnIds(app: InstalledApp, view: Pick<View, "collection" | "columns" | "computed">): string[] {
+  const collection = collectionOf(app, view.collection);
+  if (view.columns.length > 0 || !collection) return [...view.columns];
+  return [...defaultColumns(collection), ...view.computed.map((c) => c.id)];
+}
+
 /**
  * The rows of a view, or of a search: filtered, with the view's computed
  * columns worked out, ordered, cut to the limit, and every value turned
@@ -767,7 +777,7 @@ export function runQuery(app: InstalledApp, view: Pick<View, "collection" | "col
   const limit = extra.limit ?? view.limit;
   if (limit) rows = rows.slice(0, limit);
 
-  const ids = view.columns.length > 0 ? view.columns : [...defaultColumns(collection), ...view.computed.map((c) => c.id)];
+  const ids = defaultColumnIds(app, view);
   const columns = ids.map((id) => {
     const field = fields.get(id);
     const computed = view.computed.find((c) => c.id === id);

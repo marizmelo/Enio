@@ -43,8 +43,27 @@ export const getApp = (id) => call(`/apps/${enc(id)}`).then((d) => d.app);
 export const addApp = (id) => call("/apps/install", json("POST", { id }));
 export const removeApp = (id) => call(`/apps/${enc(id)}`, { method: "DELETE" });
 
+/** The rows of a view as the window draws them: under the columns the
+ *  person arranged, when they arranged any. With the table come `list`
+ *  (what a narrow list says under a row's name, or null for every column
+ *  after the first), `choices` (everything the view could show as a
+ *  column) and `arranged` (whether the columns are the person's). */
 export const viewRows = (app, view, search = "") =>
-  call(`/apps/${enc(app)}/views/${enc(view)}${search ? `?search=${enc(search)}` : ""}`).then((d) => d.table);
+  call(`/apps/${enc(app)}/views/${enc(view)}${search ? `?search=${enc(search)}` : ""}`).then((d) => ({
+    ...d.table,
+    list: d.list ?? null,
+    choices: d.choices ?? [],
+    arranged: Boolean(d.arranged),
+    // What the view is drawn as, and for a board what it is grouped by. An
+    // agent older than this window says neither, and then it is a table.
+    as: d.as ?? "table",
+    board: d.board ?? null,
+    groups: d.groups ?? [],
+  }));
+/** Keeps how the window of an app is arranged, whole, and answers with it
+ *  as kept: what the app no longer has is not in the answer. It changes no
+ *  row and nothing about the app (src/apps/layout.ts). */
+export const saveLayout = (app, layout) => call(`/apps/${enc(app)}/layout`, json("PUT", { layout })).then((d) => d.layout);
 export const collectionRows = (app, collection, search = "") =>
   call(`/apps/${enc(app)}/records?collection=${enc(collection)}${search ? `&search=${enc(search)}` : ""}`).then((d) => d.table);
 
@@ -197,3 +216,8 @@ export const rowsChanged = (app) => window.dispatchEvent(new CustomEvent("enio:a
  *  `rowsChanged` because the answer is different: rows are read again, a
  *  definition is asked for again and what is on screen fitted to it. */
 export const appChanged = (app) => window.dispatchEvent(new CustomEvent("enio:app-changed", { detail: { app } }));
+/** Tell every open view of an app that its window was arranged (Apps →
+ *  Arrange). Not `appChanged`: the app is as it was, so a form card has
+ *  nothing to ask again and an open row nothing to be fitted to. Only how
+ *  the view and a row's page are drawn moved. */
+export const appArranged = (app) => window.dispatchEvent(new CustomEvent("enio:app-arranged", { detail: { app } }));

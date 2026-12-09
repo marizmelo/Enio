@@ -10497,3 +10497,162 @@ untouched. Nothing was run on the model. The owner's row was not put
 back: it holds the banana under the pizza's calories, and its own change
 log holds what it was.
 
+### Arranging a view is the window's, kept beside the app (December 2026)
+
+The owner, on an app they had made: there is "no way to change the data
+structure in a view", and asked for a view editor, with drag and drop:
+which fields a view shows, where, and in a table which columns come
+first. Their example was that an ID is mostly not wanted on a row's page
+and is wanted in a table.
+
+Three things were put to them, and they chose each.
+
+**Where it is kept: beside the app, as a layout of the window.** The other
+way was to make it a change to the app: a view's columns are already part
+of `app.json`, the editor already ticks views, and `change.ts` already
+reviews a changed column. Declined, and for what it would cost rather than
+for the work. A view's columns are what `show_view` hands the keeper, so
+dragging a column out of a table to tidy it would take it from every
+answer, and the keeper's numbers were measured on the tables as declared.
+A change to the app goes through review and Approve and writes a version,
+which is the right weight for removing a field and the wrong one for
+moving a column two places. And it would be closed to exactly the apps
+most people have: an app that came with Enio cannot be changed, nor one
+whose file was edited by hand, nor one an earlier Enio made. So the
+arrangement is `layout.json` in the app's folder (`src/apps/layout.ts`):
+per view its columns and its narrow list, per thing the order of its page
+and what is put out of the way. Nothing the model reads moves (a test
+holds `show_view` and `find_records` byte for byte with and without one),
+nothing the compiler writes moves, and it travels with the folder.
+
+**Where it is done: in the Apps list, after a first version in place.**
+The owner first chose "in place": a button beside the app's search, with
+the panel where an open row is, so that arranging is judged against real
+rows. It was built that way, as a mode of the open row (the sheet and the
+tab came free), and the owner's answer on seeing it was to move it: "move
+the editor to the apps section not the app itself". So it is the sliders
+on an app's row in the Apps list, beside Change and Delete, and a page of
+that dialog (`AppArrange.jsx`). What in place had given for nothing had to
+be brought along: the page draws the view from the app's first rows with
+headings that can be dragged, the same rows as a narrow list, and the page
+of the first row, each with the component the app itself draws with. A
+picture of a table made for the editor was not considered: it would be a
+second drawing that could disagree with the first. An app open behind the
+dialog is told after each move is kept (`enio:app-arranged`) and redraws,
+with an open row or a half-filled form left as it is. Nothing of the first
+version is left on the app's page; it only draws by the layout.
+
+**What is arranged: a view's kind, its columns, the narrow list, a row's
+page.** New kinds of view were asked for in the same answer as the rest
+and left out of the first version, on the argument that a kind of view is
+the app's: the keeper is shown views, a board needs a field to be grouped
+by, and so it is a change to the schema and the design. The owner asked
+again once that version was built ("give me the ability to change the type of views for
+the data"), and the argument did not hold up. What was asked for is how
+the rows are drawn, and that is the window's for the reason a column's
+place is: it changes no row and no answer. So a kind is one more key of a
+view's layout (`as`, and `by` for a board), the manifest's `type` stays
+"table", and `show_view` and `find_records` are byte for byte what they
+were under every kind, which a test holds. Putting it in the schema was
+declined: it would move what the compiler writes for apps already made,
+put a review in front of something with nothing to review, and leave an
+app that came with Enio unable to have a board at all.
+
+The kinds are table, list, cards and board, a closed list held by the
+agent and by the window with a test between them. Choices inside that:
+
+- A list is the table's own narrow form at any width, not a new drawing,
+  so the list a person picked and the one a narrow window gives cannot
+  differ.
+- A board goes by one shown choice-of-one field. Not a choice of many (a
+  row under two columns is a row drawn twice), and not a person, a date or
+  a tick, which each need a rule for what the columns are. A board with no
+  such field is not kept; with its field removed it is a table and the
+  file is left alone, so Put back brings the board back.
+- The agent sends the rows once, in the view's order, with the field's
+  cell in each; which row goes under which option is worked out in the
+  window (`groupRows`). An option no row holds is a column. Rows that hold
+  no option are under a last column, there only when it has a row: left
+  out, the board would show fewer rows than the view's count says.
+- A card on a board is not dragged to another column. That writes a row,
+  and every write of a row by a person is a form they save. It is the
+  obvious next thing to ask for, and it is a design of its own: the write,
+  its Undo, and what a keyboard does instead of the drag.
+- Wide, a board scrolls sideways inside its own box; in a box too narrow
+  for two columns they lie one under the other. A column 256 wide in a box
+  300 wide is one column in sight and no sign of the rest.
+- Board is switched off with the reason in words on the panel where the
+  view's things have no choice field, and is still a stop for Tab.
+- Not built: chart, calendar, a gallery of pictures, a kind picked on the
+  app's own page, a kind per width.
+
+Smaller choices, each of which was a wrong answer first on paper:
+
+- The layout is fitted to the app on every read and the file is not
+  rewritten by the fit. Written back, a field removed and then put back
+  would have lost its place in between.
+- An empty list of columns is no arrangement at all (the view's own
+  columns), because a table of nothing is not a view. An empty narrow list
+  is a choice and is kept: nothing under the name.
+- A needed field is not put out of the way. The form draws what the page
+  draws, and a form that refuses to save for a field it does not show is a
+  dead end.
+- A row's page belongs to the thing, not the view: the same book opened
+  from two views is one page. Reset therefore takes the page back too, and
+  the button says "how the app comes" and not "this view".
+- An app with no view has no sliders: one that only does something has
+  nothing to arrange, and a button that opens an empty page is worse than
+  none.
+- Wide, the controls and the looks scroll apart, so a column moved at the
+  bottom of the list is seen at the top of the table. Narrow, the looks
+  are under the controls and have to be scrolled to. The other order put
+  three previews between a person and the first control.
+- The window draws a move before the agent answers and sends the whole
+  layout each time; while one is being kept the next waits and a newer one
+  replaces it, so an older answer cannot land over a newer arrangement.
+- Dragging is the browser's own, with no library added. A keyboard cannot
+  start one and a finger does not, so each line has an arrow up and an
+  arrow down, and the keyboard follows the line that moved.
+
+**Checked.** `app-layout.test.ts`, 34 tests: the fit, the file, the table
+as arranged against the table as declared, the model's two readings, the
+app changing under a layout, the routes, and the window's own arithmetic;
+for kinds, what is kept and what is passed over, the cell a board goes by,
+the field leaving and coming back, the two readings under every kind, and
+the grouping.
+In the window: the real bundle in a plain browser against a second agent
+on a scratch data folder with no model, at 1280, 1000, 700 and 375 wide.
+The first version, in place: a column taken out, moved by its arrow, by
+dragging a heading and by dragging a line, each read back from the agent;
+the narrow list ticked and drawn; fields ordered and two put out of the
+way, then seen on the row's page and on its form under "2 more fields";
+the needed field's eye off, with its reason; Reset; Escape. The version
+that ships, from the Apps list: the sliders on the row and none on the
+app's page; a heading dragged in the look and a column taken out, read
+back from the agent and seen in the app open behind the dialog; a field
+put out of the way and seen as "1 more field" in the look at a row's page;
+the second view's tab, with its own columns and the shared page; Reset;
+Done, with the keyboard back on the sliders; two columns at 1280 and 1000,
+one at 700 and 375, with nothing scrolling sideways. Kinds, the same way:
+each of the four picked and seen in the look and then on the app's own
+page, redrawn behind the dialog; a row opened from a board's card by Enter
+and by a click, and from a line of a list, with the open one marked; the
+board three columns across at 1280 and 1000, scrolling inside its own box
+at 700 and stacked at 375; cards three across at 1280, two at 1000 and
+700, one at 375; a search that matches nothing on a board (its columns at
+nought and "Nothing matches."); Grouped by switched between two fields;
+Board off, with its reason, on an app with no choice field; the dialog at
+375 with nothing past its edge.
+
+**Not checked.** The Electron window. Touch. An app with a worked-out
+column (Follow-ups' "Last spoke"): `columnChoices` offers it and a test
+orders one, but nobody dragged it. Contacts and Follow-ups themselves. A
+save that fails: the window is written to go back to what the agent has
+and say so, and that path was not made to happen. The drags in the browser
+were events sent by script; one drag with the pointer was tried through
+the driving tool and moved nothing, which is the tool not starting a
+native drag and was not seen to be anything else. For kinds: a board of
+many rows or many options, a view whose rows are cut by a limit, and a
+board in a reply's card, which is not drawn there at all. Tab was not
+walked through a board by hand; the rows were focused by script.
+
