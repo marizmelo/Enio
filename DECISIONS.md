@@ -10331,3 +10331,96 @@ comes back as the step and not as clicks, and what one more reading and
 one more step kind did to the operator's other turns. Reminders' own
 replays are the ones to run again first.
 
+### Strata: a 125B model on a consumer machine, read about and not run (December 2026)
+
+[Strata](https://github.com/Niko1221/Strata) is a local inference engine
+(C++, MIT, built with parts of llama.cpp) for one model, Qwen3.8-Flash-Next,
+a 125-billion-parameter mixture of experts. Each token needs a few of the
+model's experts, so the engine keeps the busiest where the GPU can reach
+them, the rest in RAM or on the SSD, and has a small draft head guess ahead
+for the model to check. It serves an OpenAI-compatible API on
+`127.0.0.1:8080/v1`. It began on NVIDIA and AMD cards under Windows and
+Linux; upstream has since added a Metal engine for Apple Silicon
+(`docs/MAC.md`), and [strata-mlx](https://github.com/yibie/strata-mlx) is
+an unofficial MLX engine that reads the same files.
+
+**Asked:** is it relevant to Enio.
+
+**Answer: as a server Enio could be pointed at on a larger machine, yes.
+On the owner's Mac, no. As the floor, never.**
+
+- **It does not fit this Mac.** An M4 with 24 GB and 18 GB of disk free.
+  The smallest of the original packs is a 66 GB download with a 37.6 GB
+  file the GPU maps, recommended from 96 GB (one third-party pack is a
+  single 58.5 GB file, recommended from 64 GB). Below that the experts are
+  read from the SSD as the model answers, and the smallest Macs anybody
+  has reported are 32 GB: upstream measured an M4 mini, and the owner of a
+  32 GB MacBook Air reported 6 to 29 tokens a second through strata-mlx
+  depending on how much it kept in memory. Nobody has reported 24 GB.
+- **It is not a candidate for the default.** Everything here has to work
+  on the 4B, and a model that needs 43 to 50 GB resident at its smallest
+  is a different machine, not a bigger setting. It does not stand in for the small Qwen4 the
+  default is waiting on.
+- **Nothing to build to try it.** `ENIO_BASE_URL` and `ENIO_MODEL` already
+  reach any OpenAI-compatible server, and Strata's docs say tool calls
+  stream. That is the Ollama-MLX answer again: it sits behind the same
+  API.
+
+**What trying it would run into,** from reading Strata's docs against
+Enio's code, none of it seen:
+
+- *One request at a time, one conversation cached.* The router and the
+  agent it picks send different prompts, so each would be read from the
+  start. At the speeds the README gives for a prompt that is seconds for a
+  request of Enio's size, and it is the cost "The minute left the system
+  message" already describes, larger.
+- *Thinking.* Strata takes off, low, medium or high as the request's
+  reasoning effort. Enio turns thinking off for its classifications with
+  `chat_template_kwargs`, which is the Mac runtime's own field. Whether
+  Strata reads it is not known, and the Qwen3.5 9B above is what a model
+  that thinks before every routing decision costs: 29 to 43 seconds each.
+- *The context budget would be a guess.* A model name with "qwen3" in it
+  gets the 12,000 that was never measured for the 4B either, and any other
+  name gets 8,000.
+- *Sampling is one global pair,* as it was for the 9B.
+
+**Declined.**
+
+- *Borrowing how it is fast.* Moving experts between GPU, RAM and SSD is
+  for a mixture of experts too large for the card, and the 4B is neither.
+  Guess and check Enio already has, as a 0.6B draft model beside the 4B
+  (`ENIO_SPECULATIVE`), and it is off by default because it was measured
+  to change the answers and not only their speed. Strata's README says
+  its own gives the same answer; that is its claim for its model and its
+  draft head, and it does not reopen the setting here.
+- *Loosening anything because a model this size would cope.* The tool
+  ceiling, the closed lists and the one hop are sized for the floor. A
+  larger model behind the same harness is a measurement, not a reason.
+- *A row for it in `docs/models.md`.* That list is of models Enio's own
+  runtime downloads and serves. This one is served by another program,
+  and nothing about it was run.
+
+**What would change the answer:** a Mac with far more memory (one user
+reported 20 to 25 tokens a second on a 48 GB Mac mini), or the Linux
+machine with a 12 GB card and 32 GB of RAM. Then it is the 9B's method
+with one more model: `scripts/engine-bench.mjs`, `scripts/route-bench.mjs`
+and `scripts/app-bench.mjs` under `ENIO_BASE_URL` and `ENIO_MODEL`, with
+thinking settled first, and the replies read.
+
+**How this was reached.** By reading, on one afternoon: the README of the
+fork the owner linked (`mach10x/strata`, forked on 2 October and older
+than the Mac work, which is why the first answer said it could not run on
+a Mac), upstream's `docs/MAC.md`, and the README of strata-mlx. Every
+speed and size above is theirs or a user's, from one machine each. Nothing
+was downloaded, installed or run, and Enio was never pointed at it.
+
+**Not the same thing:** Klavis's Strata, an MCP server of the same name
+that puts a few router tools in front of many servers and has the model
+narrow from a category to an action. It is aimed at what the tool ceiling
+is aimed at, and it gets there by asking the model for three or four
+calls of its own judgement before any work is done, where Enio makes each
+of those a choice from a short list the harness holds. Its published
+gains are the vendor's, on large models. Not connected, and not tried: it
+would matter only for reaching many outside services at once, and would
+need replaying on the 4B first.
+
