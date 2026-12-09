@@ -10424,3 +10424,76 @@ gains are the vendor's, on large models. Not connected, and not tried: it
 would matter only for reaching many outside services at once, and would
 need replaying on the 4B first.
 
+### A title picks a row only when the person said it (December 2026)
+
+The owner made a calorie tracker, typed one entry in by hand, said the
+next in the conversation, and saw one row. The second had been saved over
+the first. The row was called "1" (what was typed under "items I ate");
+told "I ate a banana and 20g of peanut butter", the model called
+`add_record` with the food under ingredients and "1" under "items I ate".
+A new row whose title is already there is a change to that row, so the
+card was a change, "ingredients: Pizza → banana, 20g of peanut butter",
+and six seconds after it appeared it was saved.
+
+That rule is for "Tom Reed moved to Hooli": a second Tom Reed would be two
+of him. It held the title to nothing. The check on what a form may hold
+(`said.ts`) ran after it, on the new-row path only, and would not have
+caught this in any case: it reads a line of text by the share of its
+words that were said, counts words of three letters and more, and "1" has
+none, which it calls all said.
+
+**Chose:** the title counts for picking a row only when it is the
+person's (`titleIsTheirs` in `tools/records.ts`). A title that is text is
+a name, and is held as a reference to a row is (`warranted`): written out
+in the request, or some of its words there and nobody else's, or said in
+the turns before when the request names nobody. A title of another kind
+(a day, an address, a number) is a value, and is held as a value is: one
+of the days named, or written in what was said. Anything else falls
+through to the new-row path, and the card says "a new food entry".
+
+**Declined.**
+
+- *Running the said check first and matching on what is left.* For a name
+  that is the wrong rule in both directions. "Tom Reed" for "Tom moved to
+  Hooli" is half said, would be left out, and the change the person asked
+  for would be a new person with no name. And "1" passes it.
+- *Mending the share for a line with no word to count.* It is the other
+  half of this failure: the new entry's card still shows "items I ate: 1",
+  which nobody said. It is a change to `said.ts`, which is replayed on the
+  model before it is touched, and the owner was using the model server.
+  The card is a new row and is read before it is saved; left for its own
+  change.
+- *Leaving the title off the form when it was the model's.* Where
+  `said.ts` would keep it there is no second opinion to act on, and a
+  form short of its name on the strength of a rule written for something
+  else is a new failure.
+- *Holding `change_record` to the same.* Called by the model with a row
+  nobody named, it is still taken unless two rows could be meant. That is
+  how it was measured, and "change it" after two messages about a row is
+  the usual case. Not looked into here.
+- *Dropping the rule.* The cases it was written for are right and are in
+  the tests beside the new ones.
+
+**What it changes besides.** A thing called by a day: "I ran five
+kilometres", with today's date filled in by the model, was a change to
+whatever today's row already held, and is a new row. Said with "today" it
+is a change to today's row as before. Two rows of one title can now come
+of this, and a later change to one of them is asked "which one?".
+
+**Not this, and still true of the owner's app.** Entries called by what
+was eaten means a second banana on another day is a change to the first
+when the person says "banana", as the bench had already shown for a habit
+tracker ("add a check-in for meditate today" was a change to meditate). A
+log is entries with no name, and what a thing is called by cannot be
+changed once an app has rows.
+
+**How it was checked.** Four tests in `app-pick.test.ts`, written first:
+the two for the failure failed before the change, and the two for what
+must stay (a named row whole, by part of its name, and from the turn
+before; no request at all) passed before and after. The model's recorded
+call from the owner's turn, replayed against a copy of the owner's app:
+"I filled in a new food entry for Calorie Tracker", and the row there
+untouched. Nothing was run on the model. The owner's row was not put
+back: it holds the banana under the pizza's calories, and its own change
+log holds what it was.
+

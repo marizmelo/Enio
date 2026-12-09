@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2128 tests, no model server needed — the model is stubbed
+npm test          # 2132 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -626,7 +626,9 @@ sentence. A reference has to be named by the request (`warranted` in
 `tools/records.ts`): shown both Anas, the model passed one of them for
 "Ana", so two is a question with a button each, and nobody is said so with
 an offer to add them. A new row whose title is one already there is a
-change to that row. The rows the harness looks up for a turn do not count
+change to that row, when the title is the person's: one the model made up
+picks no row (`titleIsTheirs`), and what came with it is a new row. The
+rows the harness looks up for a turn do not count
 as said, and the related rows of a named person are shown only for a
 question: shown while logging, their old summary was copied into the new
 one.
@@ -2018,6 +2020,24 @@ for staleness.
   one. Undo twice was also not redo when the change had added a thing and
   a field that belongs to it: such a field comes back as a new field, as
   the thing does.
+- An entry typed in by hand was written over by the next thing said in
+  the conversation. The owner's calorie tracker had one row, called "1".
+  Told "I ate a banana and 20g of peanut butter", the model put the food
+  under ingredients and wrote "1" as what was eaten; a new row whose
+  title is already there is a change to that row, so the card read
+  "ingredients: Pizza → banana, 20g of peanut butter" and was saved. The
+  rule was written for "Tom Reed moved to Hooli", where the person named
+  the row. Here the model did, and `said.ts` would not have stopped it
+  either: it reads a name by its share of the words, and "1" has no word
+  to count. A title picks a row only when the request names it
+  (`titleIsTheirs` in `tools/records.ts`): a name as a reference is
+  named, a day or an address as any value is said. So "I ran five
+  kilometres" with today's date filled in is a new row too, where it was
+  a change to whatever today's row held. Not fixed: the "1" is still on
+  the new entry's card, because a line with no word of three letters is
+  counted as said. That is `said.ts`, and it is changed with the bench
+  replayed. Not replayed for this either: the tests call the tool with
+  the model's own recorded call.
 - The record button was pressed twice quickly and the microphone stayed
   open with nothing recording. A start is two waits (the agent says a
   meeting began, then the microphone opens) and the button reads "Stop

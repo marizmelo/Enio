@@ -1046,3 +1046,99 @@ describe("two collections of one app with the same labels", () => {
     assert.deepEqual(shown(), ["publishers"]);
   });
 });
+
+describe("a new row is a change to a row there only when the person named that row", () => {
+  // The owner's own app, as its design compiled: entries called by what
+  // was eaten, with the ingredients beside it.
+  before(() =>
+    make({
+      id: "calories",
+      name: "Calorie Tracker",
+      description: "Keeps your entries.",
+      collections: [
+        {
+          id: "entries",
+          label: "Entries",
+          singular: "food entry",
+          plural: "entries",
+          titleField: "items_i_ate",
+          fields: [
+            { id: "ingredients", label: "ingredients", type: "longText" },
+            { id: "calories", label: "calories", type: "number" },
+            { id: "items_i_ate", label: "items I ate", type: "text", required: true },
+          ],
+        },
+        {
+          id: "days",
+          label: "Days",
+          singular: "day",
+          plural: "days",
+          titleField: "date",
+          fields: [
+            { id: "date", label: "Date", type: "date", required: true },
+            { id: "did", label: "Did", type: "longText" },
+          ],
+        },
+      ],
+    }),
+  );
+  after(() => unmake("calories"));
+  const told = async (request: string, values: Record<string, unknown>, collection = "entries", heard = "") => {
+    t.setRecordScope({ app: app("calories"), sessionId: "s-named", request, open: null, heard });
+    const out = await call("add_record", { collection, values });
+    t.setRecordScope(null);
+    for (const p of r.pendingProposals(app("calories"))) r.settleProposal(app("calories"), p.id, { discard: true });
+    return out;
+  };
+
+  test("a title the model made up does not pick the row it happens to match", async () => {
+    // What happened: one entry typed in by hand, then "I ate a banana…"
+    // in the conversation. The model wrote "1" as what was eaten, the one
+    // row was called "1", and the card was a change that put the banana
+    // over the pizza. It was saved.
+    const pizza = add("calories", "entries", { items_i_ate: "1", ingredients: "Pizza", calories: 500 });
+    const out = await told("I ate a banana and 20g of peanut butter", { ingredients: "banana, 20g of peanut butter", calories: "", items_i_ate: "1" });
+    assert.equal(out.widget?.type, "form", out.text);
+    assert.equal(out.widget.recordId, null, "a new entry, and not a change to the one there");
+    assert.match(out.text, /^I filled in a new food entry for Calorie Tracker\. /);
+    assert.doesNotMatch(out.text, /Pizza/);
+    assert.equal(out.widget.values.ingredients, "banana, 20g of peanut butter");
+    assert.deepEqual(r.getRow(app("calories"), "entries", pizza.id)!.data, { items_i_ate: "1", ingredients: "Pizza", calories: 500 });
+  });
+
+  test("a row the person named is still changed, whole or by the words of it they said", async () => {
+    const toast = add("calories", "entries", { items_i_ate: "Avocado toast", ingredients: "bread, avocado", calories: 320 });
+    const whole = await told("the avocado toast was 410 calories", { items_i_ate: "Avocado toast", calories: 410 });
+    assert.equal(whole.widget?.recordId, toast.id, whole.text);
+    assert.deepEqual(whole.widget.changed, ["calories"]);
+    // Part of the name, and nobody else's: the model was shown the row
+    // and wrote its title out.
+    const part = await told("the toast was 410 calories", { items_i_ate: "Avocado toast", calories: 410 });
+    assert.equal(part.widget?.recordId, toast.id, part.text);
+    // Said the turn before, and nobody named now.
+    const before = await told("it was 410 calories", { items_i_ate: "Avocado toast", calories: 410 }, "entries", "I had avocado toast for lunch");
+    assert.equal(before.widget?.recordId, toast.id, before.text);
+  });
+
+  test("a day nobody named does not pick the row for that day", async () => {
+    // The tool reads the clock itself, so "today" here is the real one.
+    const at = new Date();
+    const today = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+    const day = add("calories", "days", { date: today, did: "Lifted weights" });
+    const unnamed = await told("I ran five kilometres", { date: today, did: "ran five kilometres" }, "days");
+    assert.equal(unnamed.widget?.type, "form", unnamed.text);
+    assert.equal(unnamed.widget.recordId, null, "the day was the model's, so the row for it is not what this is about");
+    assert.equal(r.getRow(app("calories"), "days", day.id)!.data.did, "Lifted weights");
+    const named = await told("today I ran five kilometres", { date: today, did: "ran five kilometres" }, "days");
+    assert.equal(named.widget?.recordId, day.id, named.text);
+  });
+
+  test("with no request to hold it to, a title already there is a change as before", async () => {
+    const one = r.listRows(app("calories"), "entries").find((row) => row.data.items_i_ate === "1")!;
+    t.setRecordScope({ app: app("calories"), sessionId: "s-named", request: null, open: null });
+    const out = await call("add_record", { collection: "entries", values: { items_i_ate: "1", ingredients: "Soup" } });
+    t.setRecordScope(null);
+    assert.equal(out.widget?.recordId, one.id, out.text);
+    for (const p of r.pendingProposals(app("calories"))) r.settleProposal(app("calories"), p.id, { discard: true });
+  });
+});
