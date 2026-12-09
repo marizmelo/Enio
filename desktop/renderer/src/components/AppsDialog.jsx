@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Pencil, Plus, SlidersHorizontal, Trash2, Undo2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/AppIcon";
 import { cn } from "@/lib/utils";
 import { AppEditor } from "@/components/AppEditor";
+import { AppArrange } from "@/components/AppArrange";
 import { addApp, deleteRemoved, discardDraft, listApps, listDrafts, newDraft, putBackApp, removeApp, startChange, undoAppChange } from "@/lib/apps";
 import { ago } from "@/lib/when";
 
@@ -72,6 +73,12 @@ const removedWhen = (text) => {
  * reason is the button's title, and the button can still be pressed (a
  * finger has no title to read, and neither has the keyboard), which puts
  * the reason on the row.
+ *
+ * Arranging one is here too (the sliders on its row, AppArrange.jsx), and
+ * it is not Change: it orders what the app's window shows and touches
+ * neither the app nor a row, so it has no working copy, no review and
+ * nothing to wait on when it is left, and it is offered for an app that
+ * cannot be changed.
  */
 export function AppsDialog({ open, onOpenChange, onOpenApp, onChanged }) {
   const [apps, setApps] = useState([]);
@@ -89,8 +96,10 @@ export function AppsDialog({ open, onOpenChange, onOpenApp, onChanged }) {
   const [why, setWhy] = useState(null);
   // What the last approved change did, said once on the list it returns to.
   const [said, setSaid] = useState("");
-  // "list", or "edit" with the draft the editor is on.
+  // "list", "edit" with the draft the editor is on, or "arrange" with the
+  // app whose window is being arranged ({ id, name }).
   const [mode, setMode] = useState("list");
+  const [arranging, setArranging] = useState(null);
   const [draftId, setDraftId] = useState(null);
   // In "edit": the app the draft is a working copy of ({ id, name }), or
   // null for an app being made; and the review to open on, when the working
@@ -156,6 +165,7 @@ export function AppsDialog({ open, onOpenChange, onOpenApp, onChanged }) {
     setWhy(null);
     setSaid("");
     setMode("list");
+    setArranging(null);
     setDraftId(null);
     setChanging(null);
     setStartWith(null);
@@ -227,10 +237,20 @@ export function AppsDialog({ open, onOpenChange, onOpenApp, onChanged }) {
    *  reading it clears the line. */
   const toList = (why) => {
     setMode("list");
+    setArranging(null);
     setDraftId(null);
     setChanging(null);
     setStartWith(null);
     reload().then(() => typeof why === "string" && why && setError(why));
+  };
+  /** Back from arranging. Nothing waits on it (every move was kept as it
+   *  was made), and the keyboard goes back to the button that was pressed:
+   *  left alone it is on the dialog, which is nowhere. */
+  const doneArranging = () => {
+    const id = arranging?.id;
+    setMode("list");
+    setArranging(null);
+    reload().then(() => requestAnimationFrame(() => id && document.querySelector(`[data-testid="arrange-${CSS.escape(id)}"]`)?.focus()));
   };
   const leave = async (then) => {
     if (mode !== "edit" || forced.current || waiting.current) {
@@ -299,12 +319,29 @@ export function AppsDialog({ open, onOpenChange, onOpenApp, onChanged }) {
       <DialogContent
         // The editor keeps its height, so its footer does not move as the
         // page above it grows.
-        className={cn("flex max-h-[85dvh] max-w-[calc(100%-2rem)] flex-col max-sm:p-4 sm:max-w-2xl", mode === "edit" && "h-[85dvh]")}
+        // Arranging is wider: it is the controls and, beside them, the
+        // app's own rows drawn as they will be.
+        className={cn("flex max-h-[85dvh] max-w-[calc(100%-2rem)] flex-col max-sm:p-4 sm:max-w-2xl", mode !== "list" && "h-[85dvh]", mode === "arrange" && "sm:max-w-5xl")}
         // A press that misses the editor is not a wish to leave it.
         onInteractOutside={(e) => mode === "edit" && e.preventDefault()}
         data-testid="apps-dialog"
       >
-        {mode === "edit" ? (
+        {mode === "arrange" && arranging ? (
+          <>
+            <DialogHeader>
+              <div className="flex items-center gap-1 max-sm:justify-center">
+                <Button size="icon" variant="ghost" className="-ml-2 size-8 pointer-coarse:size-10" title="Back to apps" aria-label="Back to apps" onClick={doneArranging}>
+                  <ArrowLeft className="size-4" />
+                </Button>
+                <DialogTitle className="min-w-0 truncate">Arrange {arranging.name}</DialogTitle>
+              </div>
+              <DialogDescription className="max-sm:sr-only">
+                What each view is drawn as, what it shows and in what order, and how a row's page is laid out. It arranges the window: {arranging.name} and its rows stay as they are.
+              </DialogDescription>
+            </DialogHeader>
+            <AppArrange key={arranging.id} appId={arranging.id} onDone={doneArranging} />
+          </>
+        ) : mode === "edit" ? (
           <>
             <DialogHeader>
               <div className="flex items-center gap-1 max-sm:justify-center">
@@ -467,6 +504,27 @@ export function AppsDialog({ open, onOpenChange, onOpenApp, onChanged }) {
                         >
                           Open
                         </Button>
+                        {/* Only an app with a view has anything to arrange;
+                            one that keeps nothing has none. */}
+                        {(app.views?.length ?? 0) > 0 && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-8 aria-disabled:opacity-50 pointer-coarse:size-10"
+                            title={`Arrange ${app.name}: what its views show, and a row's page`}
+                            aria-label={`Arrange ${app.name}`}
+                            onClick={() => {
+                              if (busy) return;
+                              setSaid("");
+                              setArranging({ id: app.id, name: app.name });
+                              setMode("arrange");
+                            }}
+                            data-testid={`arrange-${app.id}`}
+                            {...off}
+                          >
+                            <SlidersHorizontal className="size-3.5" />
+                          </Button>
+                        )}
                         {knows &&
                           (app.canChange ? (
                             <Button

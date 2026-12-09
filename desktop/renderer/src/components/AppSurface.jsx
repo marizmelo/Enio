@@ -2,7 +2,7 @@ import { AppDoes } from "@/components/AppDoes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, MessageSquare, Pencil, Plus, Search, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { RecordTable } from "@/components/data/RecordTable";
+import { RecordView } from "@/components/data/RecordView";
 import { RecordForm, missingFields } from "@/components/data/RecordForm";
 import { RecordDetail } from "@/components/data/RecordDetail";
 import { AppIcon } from "@/components/AppIcon";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { useBoxBelow } from "@/lib/narrow";
 import { CHAT_KEY_LABEL } from "@/lib/app-chat";
 import { createRecord, deleteRecord, getApp, getRecord, mendChoices, undoChange, updateRecord, viewRows } from "@/lib/apps";
+import { pageFields } from "@/lib/app-layout";
 
 /**
  * One of the person's own apps, entered: its views down the side, the rows
@@ -22,6 +23,13 @@ import { createRecord, deleteRecord, getApp, getRecord, mendChoices, undoChange,
  * collections and its views; the table, the form and the detail are the
  * same three components for every app, generated from those. That is what
  * lets an app be a folder with no code in it.
+ *
+ * What a person may do is arrange it: which fields a view shows as
+ * columns and in what order, whether it is a table, a list, cards or a
+ * board, what a narrow list says under a row's name, and the order of a
+ * row's page. That is done from the Apps list (Arrange
+ * on the app's row, AppArrange.jsx) and not here; this page only draws by
+ * it (`app.layout`, src/apps/layout.ts) and is told when it moved.
  *
  * Every write is a press in this window: the agent's tools only ever fill
  * a form in. After one, the newest change can be taken back, until the app
@@ -66,6 +74,9 @@ export function AppSurface({ appId, initialView = null, initialRow = null, onClo
   const [table, setTable] = useState(null);
   // null, or { mode: "detail" | "edit" | "new", collection, id?, row?, values }
   const [open, setOpen] = useState(null);
+  // On a row's page and its form: whether the fields put out of the way
+  // are shown, for the row that is open now.
+  const [moreFields, setMoreFields] = useState(false);
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState(null);
   const [confirming, setConfirming] = useState(false);
@@ -280,6 +291,7 @@ export function AppSurface({ appId, initialView = null, initialRow = null, onClo
   // the conversation: only from nowhere, or from somewhere in this app.
   const rowInFront = Boolean(open) && (stacked ? showing === "row" : boxNarrow);
   const openKey = open ? (open.mode === "new" ? "new" : open.id) : null;
+  useEffect(() => setMoreFields(false), [openKey]);
   const openMode = open?.mode ?? null;
   useEffect(() => {
     const sheet = sheetRef.current;
@@ -338,6 +350,32 @@ export function AppSurface({ appId, initialView = null, initialRow = null, onClo
       await load();
     });
 
+  // Arranged from the Apps list while this is open: the layout is read
+  // again and the view drawn by it. Only the layout is taken, so a row
+  // that is open, or a form being filled in, is left exactly as it is.
+  const loadNow = useRef(load);
+  loadNow.current = load;
+  useEffect(() => {
+    let live = true;
+    const onArranged = async (e) => {
+      if (e.detail?.app !== appId) return;
+      try {
+        const a = await getApp(appId);
+        if (!live) return;
+        setApp((was) => (was ? { ...was, layout: a.layout } : was));
+        loadNow.current();
+      } catch {
+        // Not read: the page stays as it was drawn, and the next time it
+        // is opened it is drawn by what was kept.
+      }
+    };
+    window.addEventListener("enio:app-arranged", onArranged);
+    return () => {
+      live = false;
+      window.removeEventListener("enio:app-arranged", onArranged);
+    };
+  }, [appId]);
+
   if (error && !app) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-sm">
@@ -370,6 +408,12 @@ export function AppSurface({ appId, initialView = null, initialRow = null, onClo
   const dismissSheet = () => {
     if (open?.mode === "detail") closeRow();
   };
+
+  const layout = app.layout ?? null;
+  // The page of the row that is open, as the person ordered it: what the
+  // detail and the form both draw from.
+  const openPage = openCollection ? (layout?.pages?.[openCollection.id] ?? null) : null;
+  const formFields = openCollection ? pageFields(openCollection.fields, openPage) : { shown: [], tucked: [] };
 
   return (
     <div ref={boxRef} className="@container flex h-full min-h-0 flex-col" data-testid="app-surface">
@@ -505,9 +549,10 @@ export function AppSurface({ appId, initialView = null, initialRow = null, onClo
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 {table && (
-                  <RecordTable
-                    columns={table.columns}
-                    rows={table.rows}
+                  // As the person picked for this view: a table, a list,
+                  // cards or a board. Picked in the Apps list, drawn here.
+                  <RecordView
+                    table={table}
                     selectedId={open?.id ?? null}
                     onSelect={(row) => openRow(table.collection, row.id)}
                     empty={search ? "Nothing matches." : view?.description ? `Nothing here. ${view.description}` : "Nothing here yet."}
@@ -578,16 +623,32 @@ export function AppSurface({ appId, initialView = null, initialRow = null, onClo
                 )}
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
                   {open.mode === "detail" ? (
-                    <RecordDetail row={open.row} onOpenRelated={openRow} />
+                    <RecordDetail row={open.row} onOpenRelated={openRow} page={openPage} />
                   ) : (
-                    <RecordForm
-                      app={appId}
-                      fields={openCollection.fields}
-                      values={open.values}
-                      titles={open.row?.titles ?? {}}
-                      disabled={busy}
-                      onChange={(values) => setOpen({ ...open, values })}
-                    />
+                    <>
+                      <RecordForm
+                        app={appId}
+                        // In the person's order. What they put out of the
+                        // way is under a line of its own, and its values
+                        // are in the form whether it is drawn or not.
+                        fields={moreFields ? [...formFields.shown, ...formFields.tucked] : formFields.shown}
+                        values={open.values}
+                        titles={open.row?.titles ?? {}}
+                        disabled={busy}
+                        onChange={(values) => setOpen({ ...open, values })}
+                      />
+                      {formFields.tucked.length > 0 && (
+                        <button
+                          type="button"
+                          className="mt-3 rounded text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline pointer-coarse:min-h-10"
+                          aria-expanded={moreFields}
+                          data-testid="form-more"
+                          onClick={() => setMoreFields((v) => !v)}
+                        >
+                          {moreFields ? "Show fewer" : `${formFields.tucked.length} more ${formFields.tucked.length === 1 ? "field" : "fields"}`}
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
                 {open.mode !== "detail" && (

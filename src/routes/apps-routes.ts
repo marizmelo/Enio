@@ -8,6 +8,7 @@ import { approveChange, mendInterrupted, previewChange, startUndo, type ApproveR
 import { DRAFT_ID, NOT_OVER_A_CHANGE, addDraft, changeOf, createDraft, discardDraft, getDraft, listChanges, listDrafts, putBack, putBackField, deleteRemoved, removedDirOf, removedApps, saveDescription, saveDoes, saveDraft, startChange, viewDraft } from "../apps/drafts.js";
 import { automationOf, deleteOwned, ownAutomation, ownedAt, scheduleOwned, unscheduleOwned } from "../apps/automation.js";
 import { appById, collectionOf, forgetLoadedApps, homeName, homeOf, installApp, installedApps, loadApps, removeApp, shippedApps, type InstalledApp } from "../apps/manifest.js";
+import { arrangedTable, readLayout, writeLayout } from "../apps/layout.js";
 import {
   checkValues,
   closeAppData,
@@ -125,6 +126,9 @@ const appView = (app: InstalledApp) => ({
       })),
   })),
   views: app.views.map((v) => ({ id: v.id, label: v.label, description: v.description ?? null, collection: v.collection, type: v.type })),
+  // How the person arranged its window, fitted to the app as it is now.
+  // The window's own, kept beside the app: nothing a model reads (layout.ts).
+  layout: readLayout(app),
   words: app.manifest.words,
   guide: app.guide,
 });
@@ -1055,8 +1059,44 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     const view = app.views.find((v) => v.id === parts[2]);
     if (!view) return fail(res, 404, `${app.manifest.name} has no such view.`);
     const search = url.searchParams.get("search") ?? "";
-    sendJson(res, 200, { view: { id: view.id, label: view.label, collection: view.collection }, table: runQuery(app, view, { search }) });
+    // Under the columns the person arranged, when they arranged any, and
+    // as the kind they picked. Only here: show_view reads the view as the
+    // app declares it, a table.
+    const drawn = arrangedTable(app, view, { search });
+    sendJson(res, 200, {
+      view: { id: view.id, label: view.label, collection: view.collection },
+      table: drawn.table,
+      list: drawn.list,
+      choices: drawn.choices,
+      arranged: drawn.arranged,
+      as: drawn.as,
+      board: drawn.board,
+      groups: drawn.groups,
+    });
     return true;
+  }
+
+  // How the window is arranged: a person's drag in the app's own page, kept
+  // at once. It changes no row and nothing about the app, so there is no
+  // review and no version; what was sent is fitted to the app and answered
+  // back as kept, which is how the window learns what was passed over.
+  if (parts[1] === "layout" && parts.length === 2) {
+    if (req.method === "GET") {
+      sendJson(res, 200, { layout: readLayout(app) });
+      return true;
+    }
+    if (req.method === "PUT") {
+      const body = await sentBody(req);
+      if (!body) return fail(res, 400, "That arrangement could not be read, so nothing was kept.");
+      try {
+        sendJson(res, 200, { layout: writeLayout(app, body.layout) });
+      } catch (err) {
+        console.error(`[apps] the layout of ${app.id} could not be written:`, err);
+        return fail(res, 500, "The arrangement could not be kept. The window is as it was.");
+      }
+      return true;
+    }
+    return false;
   }
 
   if (parts[1] === "records") {
