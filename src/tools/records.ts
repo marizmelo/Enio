@@ -305,6 +305,32 @@ function warranted(app: InstalledApp, field: Extract<Field, { type: "reference" 
   return spoken(heard).includes(` ${title} `) ? { ok: true } : { unsaid: true };
 }
 
+/**
+ * Whether the title a new row came with is the person's, where a row
+ * there already has it. A row the model picked is not one the person
+ * picked. Told "I ate a banana and 20g of peanut butter" in an app whose
+ * one entry was called "1", the model wrote "1" as what was eaten: the
+ * new entry became a change to that row, the card put the banana over
+ * the pizza, and it was saved. So a name has to be named by the request,
+ * as a reference is (warranted), and a title that is a value (a day, an
+ * address, a number) has to have been said, as any value is (said.ts):
+ * "I ran five kilometres" with today's date filled in was a change to
+ * whatever today's row already held.
+ *
+ * Not said.ts for a name: that reads a name by its share of the words,
+ * "1" has no word to count, and "Tom Reed" for "Tom moved to Hooli" is
+ * half said and is still Tom. With no request there is nothing to hold
+ * it to, and the title counts as before.
+ */
+function titleIsTheirs(app: InstalledApp, collection: Collection, titleField: Field, row: Row, value: unknown, request: string | null, heard: string, now: Date): boolean {
+  if (!request) return true;
+  if (titleField.type === "text") {
+    const asRef = { id: "record", label: collection.singular, type: "reference" as const, collection: collection.id, many: false, required: true, hidden: false };
+    return !("unsaid" in warranted(app, asRef, row.id, request, heard));
+  }
+  return !unsaid(collection, { [titleField.id]: value }, request, heard, now, true).dropped.includes(titleField.id);
+}
+
 /** Every reference in the values, held to the request (warranted). One
  *  that could be several rows becomes a question; one nobody named is
  *  left out. */
@@ -876,11 +902,13 @@ async function addRecord(args: Record<string, unknown>): Promise<ToolOutput> {
   // number or day is told apart by that as a person is by a name, and
   // "ana@acme.example moved to the paid plan" was filled in as a second
   // subscriber while the rule read only text. Not for long text: two
-  // conversations may well have the same summary.
+  // conversations may well have the same summary. And only when the
+  // title is the person's (titleIsTheirs): one the model made up names
+  // no row, and what it came with is a new row to be read on its card.
   const titleField = collection.fields.find((f) => f.id === collection.titleField);
   const called = titleField && titleField.type !== "longText" ? String(checked.data[titleField.id] ?? "").trim().toLowerCase() : "";
   const there = called ? listRows(app, collection.id).find((row) => titleOf(collection, row).trim().toLowerCase() === called) : null;
-  if (there && titleField) {
+  if (there && titleField && titleIsTheirs(app, collection, titleField, there, checked.data[titleField.id], scope.request, scope.heard ?? "", now)) {
     const rest = Object.fromEntries(Object.entries(checked.data).filter(([k, v]) => k !== titleField.id && JSON.stringify(there.data[k] ?? null) !== JSON.stringify(v)));
     if (Object.keys(rest).length === 0) {
       const text = `${titleOf(collection, there)} is already in ${homeName(app, collection.id)}; ${NOTHING_ADDED}`;
