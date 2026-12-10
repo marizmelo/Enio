@@ -33,6 +33,7 @@ and old variables still work.
 | `ENIO_BACKEND` | `maple` on Apple Silicon, `ollama` everywhere else. `maple` means Enio's own MLX server, whichever model you picked, not the Maple model. Also `apple` (Apple Intelligence, macOS 26+), `lmstudio`, `llamacpp`, and `custom` for any other OpenAI-compatible server (set `ENIO_BASE_URL` and `ENIO_MODEL`) |
 | `ENIO_BASE_URL` | the backend's default endpoint. When that port is held by another program, enio's own server moves to the next free one and remembers it in `~/.enio/model.json`; setting this variable pins the address instead |
 | `ENIO_MODEL` | overrides the saved model choice for one run |
+| `ENIO_LLAMA_SERVER` | the `llama-server` program on your `PATH`, then Homebrew's usual places. Only used for a model in the list that llama.cpp serves (see [Models](models.md#a-model-llamacpp-serves)); name a path to use another build. A path that is not there counts as not installed |
 | `ENIO_MODEL_LABEL` | what the model is called in the prompt |
 | `ENIO_TEMP` | `1.0` — classifiers override this to 0 themselves |
 | `ENIO_TOP_P` | `0.95` |

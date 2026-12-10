@@ -916,6 +916,75 @@ describe("code narrated instead of written", () => {
     assert.equal(narratesCodeInsteadOfWriting("no code here"), false);
   });
 
+  test("a file shown as fixed, in a turn that wrote nothing, is the failure whatever its size", async () => {
+    const { filesShownAsDone, narratesCodeInsteadOfWriting } = await import("./agent.js");
+    // The owner's: "for some reason CSS is not loading anymore".
+    const css = "@tailwind base;\n@tailwind components;\n\nbody {\n  margin: 0;\n}";
+    const reply = [
+      "The issue is that the `index.css` file was missing from the app.",
+      "### ✅ Fixed `index.css` (now properly included in the app):",
+      "```css\n" + css + "\n```",
+      "### ✅ Instructions:\n1. Replace the old `index.css` in the app folder.\n2. Run:\n```bash\ncd app\nnpm install\nnpm run dev\n```",
+    ].join("\n\n");
+    assert.equal(narratesCodeInsteadOfWriting(reply), false, "one file and a command is under the count");
+    assert.deepEqual(filesShownAsDone(reply), [{ file: "index.css", body: css }]);
+    // Saying what to do is an answer.
+    for (const lead of ["- Ensure `index.html` has a root:", "`main.jsx` should be updated to:", "In `vite.config.js` you can set the port:", "Once `main.jsx` is fixed it looks like this:"]) {
+      assert.deepEqual(filesShownAsDone(lead + "\n```js\nconst a = 1;\nconst b = 2;\n```"), [], lead);
+    }
+    // No file named, a one-line value, or a command: not this.
+    assert.deepEqual(filesShownAsDone("Fixed it:\n```js\nconst a = 1;\nconst b = 2;\n```"), []);
+    assert.deepEqual(filesShownAsDone("Updated `index.html`:\n```html\n<div id=\"root\"></div>\n```"), []);
+    assert.deepEqual(filesShownAsDone("Updated `run.sh`:\n```bash\nnpm install\nnpm run dev\n```"), []);
+  });
+
+  test("a whole file in a reply is read with its path, and only when the path is all its first line says", async () => {
+    const { filesNamedInReply } = await import("./agent.js");
+    const reply = [
+      "```jsx\n// assets/2026-x/app/src/App.jsx\nimport React from 'react';\n\nexport default function App() {}\n```",
+      "- and the styles:\n  ```css\n  /* app/src/index.css */\n  body {\n    margin: 0;\n  }\n  ```",
+      "```html\n<!-- app/index.html -->\n<div id=\"root\"></div>\n```",
+      "```py\n# tools/run.py\nprint(1)\n```",
+    ].join("\n\n");
+    assert.deepEqual(filesNamedInReply(reply), [
+      { path: "assets/2026-x/app/src/App.jsx", content: "import React from 'react';\n\nexport default function App() {}\n" },
+      { path: "app/src/index.css", content: "body {\n  margin: 0;\n}\n" },
+      { path: "app/index.html", content: "<div id=\"root\"></div>\n" },
+      { path: "tools/run.py", content: "print(1)\n" },
+    ]);
+    // Not a place: a bare name, a path out, a comment that says more, a command, the same path twice.
+    for (const block of [
+      "```js\n// vite.config.js\nexport default {}\n```",
+      "```js\n// ../../etc/hosts.txt\nx\n```",
+      "```js\n// see src/App.jsx for the rest\nconst a = 1;\n```",
+      "```bash\n# scripts/run.sh\nnpm run dev\n```",
+      "```js\n// src/a.js\nlet a;\n```\n```js\n// src/a.js\nlet b;\n```",
+      "```js\n// src/empty.js\n```",
+    ]) assert.deepEqual(filesNamedInReply(block), [], block);
+  });
+
+  test("steps with a command each are an answer, however many", async () => {
+    const { narratesCodeInsteadOfWriting } = await import("./agent.js");
+    // The owner's: "do I need to recompile, or is it hot reload?"
+    const steps = [
+      "No recompilation or server restart is needed.",
+      "1. **Ensure you're in the correct folder:**\n   ```bash\n   cd assets/2026-12-09-1936-react-todo-app/react-todo-app\n   ```",
+      "2. **Start the dev server:**\n   ```bash\n   npm run dev\n   ```",
+      "3. **Open the browser and go to:**\n   ```\n   http://localhost:3000\n   ```",
+      "- Double-check `main.jsx`:\n  ```js\n  ReactDOM.createRoot(document.getElementById('root')).render(<App />);\n  ```",
+      "- Ensure `index.html` has a root:\n  ```html\n  <div id=\"root\"></div>\n  ```",
+    ].join("\n\n");
+    assert.equal(narratesCodeInsteadOfWriting(steps), false);
+    // A third fence that is a file's makes it files again.
+    assert.equal(narratesCodeInsteadOfWriting(steps + "\n```css\n.a{}\n```"), true);
+    // A script poured into the reply is still caught, by its length.
+    const script = "```bash\n" + Array.from({ length: 45 }, (_, i) => `echo ${i}`).join("\n") + "\n```";
+    assert.equal(narratesCodeInsteadOfWriting(script), true);
+    // Three untagged blocks of several lines each are files nobody named.
+    const bare = ["```\n<div>\n</div>\n```", "```\n.a{}\n.b{}\n```", "```\nlet x;\nlet y;\n```"].join("\n");
+    assert.equal(narratesCodeInsteadOfWriting(bare), true);
+  });
+
   test("an unterminated fence is the same failure", async () => {
     const { narratesCodeInsteadOfWriting } = await import("./agent.js");
     // The shape seen in the wild: asked to fill the file open in the canvas,

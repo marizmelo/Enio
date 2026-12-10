@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, type Dirent } from "node:fs";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { config } from "./config.js";
 import { activeProject, listProjects } from "./project.js";
@@ -315,6 +315,120 @@ export function existingAssetFile(raw: string): string | null {
   return null;
 }
 
+const isFolder = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether a file of that name, in what this conversation made, already
+ * holds this text. Asked of a reply that shows a file as fixed: when the
+ * file on disk says the same, the reply is telling what was done and not
+ * standing in for it. Compared with white space taken out, because a
+ * reply re-indents what it quotes. Anything that cannot be read is "no",
+ * which sends the turn back to write, the side this errs on.
+ */
+export function holdsAlready(name: string, body: string, folder?: string): boolean {
+  const made = folder ? { cwd: folder } : commandFolder();
+  if (!made || "error" in made) return false;
+  const squeeze = (s: string): string => s.replace(/\s+/g, "");
+  const wanted = squeeze(body);
+  if (wanted.length < 8) return false;
+  const base = name.split("/").at(-1)!;
+  let looked = 0;
+  const walk = (dir: string, depth: number): boolean => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const entry of entries) {
+      if (++looked > 4000) return false;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 6 && entry.name !== "node_modules" && !entry.name.startsWith(".") && walk(path, depth + 1)) return true;
+      } else if (entry.isFile() && entry.name === base) {
+        try {
+          if (statSync(path).size < 400_000 && squeeze(readFileSync(path, "utf8")).includes(wanted)) return true;
+        } catch {
+          /* unreadable is not a match */
+        }
+      }
+    }
+    return false;
+  };
+  return walk(made.cwd, 0);
+}
+
+/**
+ * Where a command runs when no project is open: in what this conversation
+ * made. Null when it has made nothing, and outside a turn, which is the
+ * workspace as it always was.
+ *
+ * A file with no stated home goes into the turn's folder in the store, and
+ * a command went on running at the workspace root. So the coder wrote an
+ * app and could never build it: `npm --prefix react-todo-app install`
+ * looked for a package.json the store held, `cd` is not on the allowlist,
+ * and `in` meant a project's folder. It ended on "I did not verify the
+ * build" every time, with nothing wrong in what it had written. The rule is
+ * the one a bare file name already follows (existingAssetFile): this
+ * turn's folder, else the newest thing this conversation made. Not stepped
+ * into a folder the model wrapped its files in: the paths in a command are
+ * then the paths it wrote, and `named` is how it goes one level down.
+ *
+ * `named` is a folder inside one of those, or a store path a tool printed.
+ * Never a path out of the store: a name that is not there is an error,
+ * where a path would quietly run somewhere else (commandCwd's rule).
+ */
+export function commandFolder(named = ""): { cwd: string } | { error: string } | null {
+  if (!scope) return null;
+  const made: string[] = [];
+  if (scope.folder && isFolder(scope.folder)) made.push(scope.folder);
+  const conversation = scope.meta.conversationId;
+  if (conversation) {
+    for (const origin of storeOrigins()) {
+      if (origin.conversationId !== conversation || origin.links) continue;
+      const dir = join(assetsRoot(), origin.id);
+      if (!made.includes(dir) && isFolder(dir)) made.push(dir);
+    }
+  }
+  const wanted = named.trim().replace(/^\.\//, "").replace(/\/+$/, "");
+  if (!wanted || wanted === ".") return made.length > 0 ? { cwd: made[0]! } : null;
+
+  const segments = wanted.split(/[\\/]+/).filter(Boolean);
+  if (segments[0] === ASSETS_DIR) {
+    try {
+      const target = storePath(segments);
+      if (target && target !== assetsRoot() && isFolder(target)) return { cwd: target };
+    } catch {
+      /* said below */
+    }
+    return { error: `No folder ${wanted} in the assets folder.` };
+  }
+  if (made.length === 0) return null;
+  for (const dir of made) {
+    const target = resolve(dir, wanted);
+    if (target !== dir && within(dir, target) && isFolder(target)) return { cwd: target };
+  }
+  const here = made[0]!;
+  let inside: string[] = [];
+  try {
+    inside = readdirSync(here).filter((n) => !n.startsWith(".") && n !== "node_modules" && isFolder(join(here, n)));
+  } catch {
+    /* none to name */
+  }
+  return {
+    error:
+      `No folder "${wanted}" in what this conversation made. Commands run in ${addressable(here)}` +
+      (inside.length > 0 ? `, which holds the folders: ${inside.slice(0, 8).join(", ")}` : ", which holds no folders") +
+      `. Leave "in" out to run there.`,
+  };
+}
+
 /**
  * Where a new file with this relative path goes: inside the asset this turn
  * or run is making. Chooses the folder's name on first use and creates
@@ -334,7 +448,27 @@ export function plannedAssetFile(raw: string): string {
 /** A file was just written. If it is inside an asset folder that has no
  *  origin yet, this is the moment the asset exists. */
 export function assetFileWritten(target: string): void {
-  if (!scope?.folder || !within(scope.folder, target)) return;
+  if (!scope) return;
+  // A folder in the store the model named itself. Asked to "try that
+  // again", it wrote every file as "assets/2026-12-09-1936-react-todo-app/…",
+  // a dated name of its own making in the form the tools print. A store
+  // path is accepted as written, so the files landed in a folder with no
+  // origin: an app on disk that the Assets list, which is read from the
+  // origins, never showed. A folder a turn creates in the store is that
+  // turn's asset whoever chose its name, so it gets its origin here, and
+  // becomes the turn's folder when the turn has none yet, so that a bare
+  // name or a command written next finds it. A folder that already has an
+  // origin is somebody's, and is left as it is.
+  if (!scope.folder || !within(scope.folder, target)) {
+    const root = assetsRoot();
+    if (target === root || !within(root, target)) return;
+    const dir = join(root, relative(root, target).split(sep)[0]!);
+    if (dir === target || existsSync(join(dir, SIDECAR))) return;
+    if (!scope.folder) scope.folder = dir;
+    writeOrigin(dir, originFor(dir));
+    originCache = null;
+    return;
+  }
   if (!existsSync(join(scope.folder, SIDECAR))) {
     writeOrigin(scope.folder, originFor(scope.folder));
     originCache = null;
@@ -409,7 +543,7 @@ function storeOrigins(): AssetOrigin[] {
   return origins;
 }
 
-export type AssetKind = "document" | "image" | "app" | "email" | "files" | "linked";
+export type AssetKind = "document" | "image" | "app" | "code" | "email" | "files" | "linked";
 
 export interface AssetView {
   id: string;
@@ -507,9 +641,39 @@ function entryPage(files: string[]): string | null {
   return html.find((f) => /(^|\/)index\.html?$/i.test(f)) ?? (html.length === 1 ? html[0]! : null);
 }
 
+/** A file that says its folder is built or run with a toolchain. A closed
+ *  list of names, read off the folder; nothing here is a judgement. */
+const TOOLCHAIN =
+  /(^|\/)(package\.json|deno\.json|pyproject\.toml|requirements\.txt|Pipfile|Cargo\.toml|go\.mod|Gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?|Makefile)$/;
+
+/** The page asks for a script as a module from a file beside it. A browser
+ *  refuses that for a page opened from disk, so the page is blank there. */
+function loadsModuleFile(page: string): boolean {
+  const tags = head(page, 65_536).match(/<script\b[^>]*>/gi) ?? [];
+  return tags.some((t) => /\btype\s*=\s*["']?module\b/i.test(t) && /\bsrc\s*=/i.test(t));
+}
+
 function describe(files: string[]): { kind: AssetKind; title: string | null; description: string; entry: string | null } {
   if (files.length === 0) return { kind: "files", title: null, description: "", entry: null };
   const page = entryPage(files);
+  // A project, not a page. "Build me a todo app" came back as a Vite and
+  // React folder, its index.html was taken for an app's page, and a click
+  // opened that file in the browser: a blank tab, because the page is the
+  // dev server's template and loads /src/main.jsx. What says so is on disk
+  // (a toolchain's file, or a module script the browser will not load from
+  // a file), so it is read and not guessed. Such a thing is opened where it
+  // can be run: its folder, in the code editor.
+  const toolchain = files.find((f) => TOOLCHAIN.test(f)) ?? null;
+  if (toolchain || (page && loadsModuleFile(page))) {
+    const title = page ? (/<title[^>]*>([^<]{1,120})<\/title>/i.exec(head(page))?.[1]?.trim() ?? null) : null;
+    const names = files.map((f) => basename(f));
+    return {
+      kind: "code",
+      title,
+      description: `A project to run from its folder. ${files.length} file${files.length === 1 ? "" : "s"}: ${names.slice(0, 6).join(", ")}${names.length > 6 ? "…" : ""}`,
+      entry: files.find((f) => /(^|\/)readme(\.(md|markdown|txt))?$/i.test(f)) ?? page ?? toolchain ?? files[0]!,
+    };
+  }
   if (page) {
     const title = /<title[^>]*>([^<]{1,120})<\/title>/i.exec(head(page))?.[1]?.trim() ?? null;
     const names = files.map((f) => basename(f));
@@ -545,6 +709,40 @@ function describe(files: string[]): { kind: AssetKind; title: string | null; des
     description: `${files.length} file${files.length === 1 ? "" : "s"}: ${names.slice(0, 6).join(", ")}${names.length > 6 ? "…" : ""}`,
     entry: files.find((f) => DOCUMENT.test(f)) ?? first,
   };
+}
+
+/**
+ * The folder a code editor should open along with this file, or null for
+ * the file alone.
+ *
+ * An app of five files is one asset, and opened one file at a time the
+ * editor showed a lone tab with no tree beside it: nothing to browse, no
+ * terminal in the right place. So a file of an asset that holds more than
+ * one opens with the asset's folder. A folder the model wrapped everything
+ * in ("react-todo-app/" as the only thing in the asset) is stepped into,
+ * because that is where package.json is and where a command is run. A
+ * document on its own stays a file: a dated folder round one note explains
+ * nothing in an editor.
+ */
+export function editorFolder(abs: string): string | null {
+  const root = assetsRoot();
+  const full = resolve(abs);
+  if (full === root || !within(root, full)) return null;
+  let dir = join(root, relative(root, full).split(sep)[0]!);
+  try {
+    if (!statSync(full).isFile()) return null;
+    if (walk(dir).filter((p) => basename(p) !== POINTER).length < 2) return null;
+    for (;;) {
+      const names = readdirSync(dir).filter((n) => !n.startsWith("."));
+      if (names.length !== 1) break;
+      const only = join(dir, names[0]!);
+      if (!statSync(only).isDirectory() || !within(only, full)) break;
+      dir = only;
+    }
+  } catch {
+    return null;
+  }
+  return dir;
 }
 
 /** Folder name without its date: the readable half. */

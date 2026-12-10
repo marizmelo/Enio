@@ -102,6 +102,18 @@ test("a file that was read becomes a source; a failed read does not", () => {
   ]) {
     assert.deepEqual(extractSources("read_file", { path: "whatever.pdf" }, failure), []);
   }
+  // read_file on a folder is a listing too, whatever the folder is called:
+  // "Source: ." under a reply was the workspace's own listing.
+  for (const listing of [
+    ".:\n.DS_Store (10244 bytes)\nassets/\n  2026-12-09-1917-react-todo-app/\nnotes.md (12 bytes)",
+    "assets/2026-12-09-1917-react-todo-app:\nreact-todo-app/\n  package.json",
+    "out is empty.",
+  ]) {
+    assert.deepEqual(extractSources("read_file", { path: "." }, listing), []);
+  }
+  // A file whose first line ends in a colon is still a file: its text is numbered.
+  assert.equal(extractSources("read_file", { path: "a.yml" }, "   1 | services:\n   2 |   web:").length, 1);
+  assert.equal(extractSources("read_file", { path: "a.pdf" }, "a.pdf (PDF, 2 pages), extracted text:\n\nHello").length, 1);
   // Listing tools name files without reading them; they stay silent.
   assert.deepEqual(extractSources("list_dir", { path: "." }, "notes.md\nreport.pdf"), []);
   // edit_file hands over no content, so it cites nothing.

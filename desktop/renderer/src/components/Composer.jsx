@@ -37,6 +37,8 @@ export const Composer = forwardRef(function Composer({
   onStop,
   disabled,
   streaming,
+  // As many messages are waiting as may: the next is kept in the box.
+  queueFull = false,
   capabilities = {},
   sessionFiles = [],
   conversationId = null,
@@ -67,13 +69,16 @@ export const Composer = forwardRef(function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [value]);
 
-  // Take focus back whenever the box becomes usable again: once the backends
-  // report ready, and after each answer finishes. The textarea is disabled
-  // while streaming, and a disabled element cannot hold focus -- so without
-  // this, every turn ends with the caret nowhere and the next message needs a
-  // click first.
+  // Take the keyboard when the box becomes usable and after each answer,
+  // but only when nothing else holds it. The box used to be switched off
+  // for the length of a reply and lost the caret, so every turn ended with
+  // it nowhere. It stays on now (a message sent meanwhile waits its turn),
+  // and a reply that ends while somebody types in the terminal or a form
+  // must not pull the keyboard out from under them.
   useEffect(() => {
-    if (!streaming && !disabled) ref.current?.focus();
+    if (streaming || disabled) return;
+    const held = document.activeElement;
+    if (!held || held === document.body) ref.current?.focus();
   }, [streaming, disabled]);
 
   const [recording, setRecording] = useState(false);
@@ -86,8 +91,12 @@ export const Composer = forwardRef(function Composer({
   // Available while dictating too, even before any text has arrived: pressing
   // it is how you finish a sentence, so requiring text first would mean
   // stopping the recording just to enable the button that stops the recording.
-  const canSend =
-    !disabled && !streaming && (recording || transcribing || value.trim().length > 0);
+  // While a reply is being written a message can still be sent: it waits
+  // its turn (lib/message-queue.js). Dictation is the one thing that does
+  // not start then, so only typed text counts.
+  const canSend = streaming
+    ? !disabled && !queueFull && value.trim().length > 0
+    : !disabled && (recording || transcribing || value.trim().length > 0);
 
   // Files attached during this session. capabilities.files is fetched once at
   // startup, so anything pasted or picked since then is not in it -- without
@@ -114,7 +123,7 @@ export const Composer = forwardRef(function Composer({
   // textarea the whole time, so cmdk never receives a keystroke and its own
   // arrow-key navigation would be dead. Enter takes the top match instead,
   // which is what the list is showing anyway.
-  const slash = streaming ? null : slashQuery(value);
+  const slash = slashQuery(value);
   const slashMatches =
     slash === null
       ? []
@@ -125,7 +134,7 @@ export const Composer = forwardRef(function Composer({
   // Agents lead the @ palette. They are the smallest set and the one a user
   // reaches for deliberately -- files are usually picked from the menu, where
   // there is room to show a long path.
-  const at = streaming ? null : mentionQuery(value);
+  const at = mentionQuery(value);
   const mentionGroups = [];
   if (at !== null) {
     const agents = (capabilities.agents ?? [])
@@ -377,8 +386,7 @@ export const Composer = forwardRef(function Composer({
         ref={ref}
         rows={1}
         value={value}
-        disabled={streaming}
-        placeholder={placeholder}
+        placeholder={streaming ? "Message Enio: it is sent when this reply is done" : placeholder}
         className="max-h-[200px] min-h-[40px] resize-none"
         onPaste={handlePaste}
         onDrop={handleDrop}
@@ -526,9 +534,22 @@ export const Composer = forwardRef(function Composer({
       )}
 
       {streaming ? (
-        <TipButton tip="Stop generating" variant="secondary" onClick={onStop}>
-          <Square className="size-4" />
-        </TipButton>
+        <>
+          {value.trim().length > 0 && (
+            <TipButton
+              tip={queueFull ? "Ten messages are waiting already" : "Send when this reply is done"}
+              variant="default"
+              onClick={submit}
+              disabled={!canSend}
+              data-testid="queue-send"
+            >
+              <ArrowUp className="size-4" />
+            </TipButton>
+          )}
+          <TipButton tip="Stop generating" variant="secondary" onClick={onStop}>
+            <Square className="size-4" />
+          </TipButton>
+        </>
       ) : (
         <TipButton tip="Send" variant="default" onClick={submit} disabled={!canSend}>
           <ArrowUp className="size-4" />

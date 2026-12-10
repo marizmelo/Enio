@@ -145,6 +145,46 @@ contextBridge.exposeInMainWorld("maple", {
     return ipcRenderer.invoke("import-file", sourcePath, conversationId);
   },
 
+  /**
+   * The terminal panel: a shell of the person's own, in the main process.
+   * Open answers { id, cwd, shell } or { error }.
+   */
+  terminalOpen(opts) {
+    return ipcRenderer.invoke("terminal-open", opts);
+  },
+  terminalInput(id, data) {
+    ipcRenderer.send("terminal-input", id, data);
+  },
+  terminalResize(id, cols, rows) {
+    ipcRenderer.send("terminal-resize", id, cols, rows);
+  },
+  terminalClose(id) {
+    return ipcRenderer.invoke("terminal-close", id);
+  },
+  /** What runs in each terminal: [{ id, running, ports, serving }]. */
+  terminalState() {
+    return ipcRenderer.invoke("terminal-state");
+  },
+  /** Output and endings for every open terminal; returns the way to stop listening. */
+  onTerminal(onData, onExit) {
+    const data = (_event, payload) => onData(payload);
+    const exit = (_event, payload) => onExit(payload);
+    ipcRenderer.on("terminal-data", data);
+    ipcRenderer.on("terminal-exit", exit);
+    return () => {
+      ipcRenderer.removeListener("terminal-data", data);
+      ipcRenderer.removeListener("terminal-exit", exit);
+    };
+  },
+
+  /** "system", "light" or "dark": how the window is drawn. */
+  getAppearance() {
+    return ipcRenderer.invoke("get-appearance");
+  },
+  setAppearance(value) {
+    return ipcRenderer.invoke("set-appearance", value);
+  },
+
   /** Put text on the system clipboard. */
   copyText(text) {
     return ipcRenderer.invoke("copy-text", text);

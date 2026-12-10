@@ -9,8 +9,8 @@
   "scripts": {
     "build": "node build.mjs",
     "lint": "eslint renderer/src",
-    "start": "node scripts/name-dev-bundle.mjs && npm run build && electron .",
-    "dist": "npm run build && electron-builder --mac --arm64",
+    "start": "node scripts/name-dev-bundle.mjs && node scripts/pty-helper.mjs && npm run build && electron .",
+    "dist": "node scripts/pty-helper.mjs && npm run build && electron-builder --mac --arm64",
     "icon": "electron scripts/make-icon.mjs"
   },
   "devDependencies": {
@@ -37,6 +37,9 @@
       "main.js",
       "package.json",
       "preload.js",
+      "appearance.js",
+      "terminal.js",
+      "terminal-watch.js",
       "renderer/**/*"
     ],
     "mac": {
@@ -56,14 +59,20 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Enio listens when you dictate a message or talk with it. What you say is transcribed on this Mac and never leaves it."
       }
-    }
+    },
+    "asarUnpack": [
+      "node_modules/node-pty/**"
+    ]
   },
   "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "@xyflow/react": "^12.11.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "lucide-react": "^1.30.0",
+    "node-pty": "^1.1.0",
     "radix-ui": "^1.6.7",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

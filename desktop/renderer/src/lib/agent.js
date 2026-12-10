@@ -1,3 +1,5 @@
+import { servingNow } from "./terminal.js";
+
 /**
  * HTTP client for the agent endpoint. This is the only place the renderer
  * talks to the network -- main.js manages backend processes and never touches
@@ -159,6 +161,9 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       // The app the person is inside, and the row open in it: the turn is
       // that app's, and "change her role" means the row on screen.
       ...(inApp?.id ? { app: inApp.id, ...(inApp.row ? { app_row: inApp.row } : {}) } : {}),
+      // What is listening in the person's own terminal, so that a turn does
+      // not start a second server beside one already up (tools/shell.ts).
+      ...(servingNow().length > 0 ? { terminal: servingNow() } : {}),
     }),
     signal,
   });

@@ -38,6 +38,29 @@ export interface CatalogueModel {
    *  download -- mixture-of-experts models touch only their active experts.
    *  Dense models omit it and the download size is the answer. */
   activeBytes?: number;
+  /** Which of Enio's runtimes serves it. Missing means MLX (mlx_lm.server);
+   *  "llamacpp" means llama-server, found on the machine and never fetched
+   *  (llama-runtime.ts). A fact about the entry and not about the id: the
+   *  same repo can hold builds for both. */
+  runtime?: "llamacpp";
+  /** The files fetched, when the repo holds more than the model: a GGUF
+   *  repo is every quantisation side by side (this one is about a
+   *  terabyte), and the whole of it is not what anybody asked for. The
+   *  first is the file the server is pointed at. */
+  files?: string[];
+  /** The commit those files were checked at. Required with `files`: a name
+   *  in a repo that moves is whatever was last pushed under it. */
+  revision?: string;
+  /** Bytes held in memory while it answers, when less than the download.
+   *  Qwen4's per-layer token table (11.5GB of the 28.7) stays on disk and is
+   *  read a row at a time, so memory is asked for the rest. Missing means
+   *  the download is what is resident, which is true of every MLX entry. */
+  residentBytes?: number;
+  /** Arguments its server needs beyond the runtime's own, as measured. */
+  serverArgs?: string[];
+  /** The oldest runtime release known to load it, compared with what the
+   *  machine has before a switch is attempted. */
+  runtimeAtLeast?: string;
 }
 
 const GB = 1_000_000_000;
@@ -102,6 +125,46 @@ export const CATALOGUE: CatalogueModel[] = [
     // to the bandwidth wall, and why speed cannot be read off the download.
     activeBytes: 1.9 * GB,
   },
+  {
+    // Unsloth's dynamic 3-bit build, the largest that leaves a 24GB machine
+    // standing: the 4-bit ones hold 21GB and more. Checked against the
+    // Hugging Face API on 2026-12-09: both files, their sizes and their
+    // SHA-256 at this revision, and a chat template that mentions tools.
+    // Qwen's own model card names Unsloth among the builds it supports.
+    id: "unsloth/Qwen4-35B-A3B-GGUF",
+    label: "Qwen4 35B A3B",
+    bytes: 28.74 * GB,
+    // What it needs comes first: a row shows one line of this and cuts the
+    // rest, and the cut must not be what takes "24GB" away.
+    note: "Needs llama.cpp and 24GB of memory. Mixture of experts; about 21 tok/s measured on an M4.",
+    measured: true,
+    runtime: "llamacpp",
+    runtimeAtLeast: "1.1.1",
+    files: [
+      "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+      "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf",
+    ],
+    revision: "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+    // The first file. The second is the per-layer token table, which the
+    // arguments below leave on disk.
+    residentBytes: 17.22 * GB,
+    // Not the sum of the active experts (about 1.9GB, which would say 38
+    // tok/s on an M4): the table is read on the CPU at every layer. This is
+    // the figure that gives the 21 tok/s measured there.
+    activeBytes: 3.4 * GB,
+    serverArgs: [
+      // The three that make it fit: weights mapped and paged in as touched,
+      // and the table kept off the GPU so it is never wired.
+      "--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU",
+      // Thinking off is how it was measured against Enio's benches.
+      "--reasoning", "off",
+      // 16k of window: Enio's budget for a model nobody has measured is 8k,
+      // and the tools and the reply come on top.
+      "-c", "16384",
+      // Qwen's own sampling for answering without thinking.
+      "--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--min-p", "0.0", "--presence-penalty", "1.5",
+    ],
+  },
 ];
 
 export function catalogueModel(id: string): CatalogueModel | undefined {
@@ -149,6 +212,12 @@ export function fitFor(bytes: number, machineBytes = totalmem()): Fit {
   if (needed > machineBytes) return "over";
   if (needed > machineBytes * 0.75) return "tight";
   return "fits";
+}
+
+/** The same, for a catalogue entry: what it holds in memory, where that is
+ *  less than what it downloads. */
+export function fitOf(model: Pick<CatalogueModel, "bytes" | "residentBytes">, machineBytes = totalmem()): Fit {
+  return fitFor(model.residentBytes ?? model.bytes, machineBytes);
 }
 
 export function machineMemory(): number {
@@ -261,7 +330,13 @@ export function recommendUpgrade(
   const floor = current?.bytes ?? 0;
   const candidates = CATALOGUE.filter((m) => {
     if (m.id === currentId || m.bytes <= floor) return false;
-    if (fitFor(m.bytes, machineBytes) === "over") return false;
+    // Not a model another runtime serves. "Bigger is more capable" is the
+    // proxy this whole function stands on, and it does not hold for one
+    // that fits only as a 3-bit build with two fifths of its bytes left on
+    // disk; it also needs a program this machine may not have. It is in
+    // the list for someone who chooses it, and is not what Enio suggests.
+    if (m.runtime) return false;
+    if (fitOf(m, machineBytes) === "over") return false;
     const { pace } = speedFor(m, chip);
     // An unknown chip yields no estimate, and recommending an unmeasured
     // wait is how this feature would lie. Slow is an answer: withhold.

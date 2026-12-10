@@ -22,6 +22,11 @@ import { getApps, invalidateApps, setEditor } from "@/lib/computer-apps";
  * moved to the other side — only the asking moved.
  */
 export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "list" }) {
+  // Only in the desktop window: the choice is the main process's to keep.
+  const [appearance, setAppearance] = useState("");
+  useEffect(() => {
+    if (open) window.maple?.getAppearance?.().then((a) => setAppearance(a ?? ""));
+  }, [open]);
   const [error, setError] = useState("");
   const [view, setView] = useState("list");
   // Which code editor Enio hands code to. Detected from what is installed;
@@ -129,6 +134,29 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </button>
+            </section>
+          )}
+
+          {view !== "add-account" && appearance && (
+            <section className="space-y-2">
+              <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Appearance
+              </h3>
+              <div className="flex items-center gap-3 rounded-md border p-3">
+                <label className="text-sm font-medium" htmlFor="appearance">
+                  Window
+                </label>
+                <select
+                  id="appearance"
+                  className="h-7 rounded-md border bg-background px-2 text-xs"
+                  value={appearance}
+                  onChange={async (e) => setAppearance(await window.maple.setAppearance(e.target.value))}
+                >
+                  <option value="system">Same as this computer</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </div>
             </section>
           )}
 

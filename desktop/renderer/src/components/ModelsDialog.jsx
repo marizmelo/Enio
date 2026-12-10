@@ -140,16 +140,31 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
           </p>
         )}
 
-        <section className="mt-4">
+        {/* min-w-0 on both sections: the dialog is a grid, and a grid item is
+            never narrower than its longest unbreakable line. A row's
+            description is one line cut with an ellipsis, so without this
+            the longest description in the list set the width of every row
+            and pushed their right-hand ends out of the dialog. */}
+        <section className="mt-4 min-w-0">
           <h3 className="text-xs font-medium text-muted-foreground">
             On this machine
           </h3>
+          {/* The rows below switch on a press. Where this Enio cannot
+              switch, the agent's reason is said once and the rows are only
+              a list of what is on disk. */}
+          {data?.cannotSwitch && (
+            <p className="mt-1 text-xs text-muted-foreground" data-testid="models-fixed">
+              {data.cannotSwitch}
+            </p>
+          )}
           <ul className="mt-2 space-y-1">
             {installedRows.map((m) => (
               <li key={m.id} className="relative">
                 <button
                   type="button"
-                  disabled={!!switching}
+                  // m.needs: the program that serves this model is not on
+                  // this computer. The row says so and is not a switch.
+                  disabled={!!switching || !!data?.cannotSwitch || !!m.needs}
                   onClick={() => pick(m.id)}
                   className={cn(
                     "flex w-full items-center gap-3 rounded border p-2.5 text-left text-sm",
@@ -172,11 +187,14 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
                     <span className="block truncate font-medium">
                       {m.label}
                     </span>
-                    {m.note && (
-                      <span className="block truncate text-xs text-muted-foreground">
+                    {m.needs ? (
+                      <Needs text={m.needs} />
+                    ) : m.note ? (
+                      // Cut to one line; the whole of it on hover.
+                      <span className="block truncate text-xs text-muted-foreground" title={m.note}>
                         {m.note}
                       </span>
-                    )}
+                    ) : null}
                   </span>
                   {m.measured && (
                     <Badge variant="secondary" className="shrink-0 text-[10px]">
@@ -188,7 +206,9 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
                       ? "switching…"
                       : m.id === data?.current
                         ? "running"
-                        : "switch"}
+                        : data?.cannotSwitch || m.needs
+                          ? ""
+                          : "switch"}
                   </span>
                 </button>
                 {/* The running model has no delete — the server would reload
@@ -223,7 +243,7 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
         </section>
 
         {rest.length > 0 && (
-          <section className="mt-6">
+          <section className="mt-6 min-w-0">
             <h3 className="text-xs font-medium text-muted-foreground">
               Other models
             </h3>
@@ -255,9 +275,12 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
                       <FitWarning fit={m.fit} />
                       <SpeedNote speed={m.speed} />
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="block truncate text-xs text-muted-foreground" title={m.note}>
                       {m.note}
                     </span>
+                    {/* Before the download and not after it: the model can
+                        be fetched without the program, and not run. */}
+                    {m.needs && <Needs text={m.needs} />}
                     {download?.id === m.id && <Progress download={download} />}
                   </span>
                   {download?.id === m.id && active ? (
@@ -322,6 +345,16 @@ function SpeedNote({ speed }) {
   return (
     <span className={`shrink-0 text-xs tabular-nums ${cls}`} title="Estimated from this machine's memory bandwidth — generation reads every active weight once per token">
       ~{speed.tokensPerSecond} tok/s · {word}
+    </span>
+  );
+}
+
+/** What this computer is missing to run a model, in the agent's own
+ *  sentence. Wrapped, never cut: it ends in the command that fixes it. */
+function Needs({ text }) {
+  return (
+    <span className="block text-xs text-amber-500" data-testid="model-needs">
+      {text}
     </span>
   );
 }

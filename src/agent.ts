@@ -4,11 +4,12 @@ import { complete } from "./model.js";
 import { buildMemoryBlock, logMessage, retractLastAssistantMessage, saveFoldSummary } from "./memory/store.js";
 import { lastSpecialist, lastTurnsCalled, recordTurn, type StepRecord } from "./memory/traces.js";
 import { exemplarBlock, preferenceBlock } from "./memory/learning.js";
-import { getSpecialist, route, toolsFor, lastRouteDecision } from "./specialists.js";
+import { DEFAULT_SPECIALIST, getSpecialist, route, toolsFor, lastRouteDecision } from "./specialists.js";
 import { skillCatalogue } from "./skills.js";
 import { invokedSkillBlock } from "./mentions.js";
 import type { Skill } from "./skills.js";
-import { safePath } from "./tools/fs.js";
+import { replacesWholeFile, safePath } from "./tools/fs.js";
+import { runsWhatItMade } from "./run-made.js";
 import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
 import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
@@ -36,7 +37,7 @@ import { NOTE_HOME_LEAD, NOTE_NOT_SAVED_LEAD, NOTE_SYSTEM, NOTE_WROTE_LEAD, REST
 import { createNote } from "./notes.js";
 import { draftFlow, flowReply } from "./flow.js";
 import { seedQuery } from "./followup.js";
-import { enterAssetTurn, leaveAssetTurn, noteAssetAgent, placeNewFile } from "./assets.js";
+import { editorFolder, enterAssetTurn, holdsAlready, leaveAssetTurn, noteAssetAgent, placeNewFile } from "./assets.js";
 import { createMoodTrack, type Mood } from "./mood.js";
 import {
   accountSwitchRequest,
@@ -879,9 +880,9 @@ function openForEditorRequest(ask: EditorRequest): string {
     }
     shown = ask.target;
   }
-  const result = openInEditor(abs, { editorId: ask.editor });
+  const result = openInEditor(abs, { editorId: ask.editor, folder: editorFolder(abs) });
   if (!result.ok) return `${result.reason} Choose one under [Settings](enio://panel/settings).`;
-  return `Opened ${shown} in ${result.editor.name}.`;
+  return `Opened ${shown} in ${result.editor.name}${result.folder ? ", with its folder" : ""}.`;
 }
 
 /** A question the planner should answer from the calendar or the lists. */
@@ -1151,11 +1152,29 @@ export function fileTokens(text: string): string[] {
  * the same failure as "I've opened Notes": the work narrated, not done. The
  * threshold is deliberately high -- a twelve-line snippet explaining a
  * concept is an answer, a two-hundred-line file is a file.
+ *
+ * Three short fences are "an app in a reply" only when they are files'
+ * worth. Asked "do I need to recompile, or is it hot reload?", the coder
+ * answered correctly in steps, each with its command in a fence of one
+ * line (`cd …`, `npm run dev`, the address to open), and five fences were
+ * counted as five files: the answer was withdrawn, the model was told to
+ * write the files, and it wrote the whole app again into a folder inside
+ * the app, 191 seconds for a yes-or-no question. A fence that is a
+ * shell's is a command for the person to run, and a fence of one line
+ * with no language is a value to copy; neither is a file, and neither is
+ * counted. Their lines still are, so a script poured into a reply is
+ * caught by its length as before.
  */
+const SHELL_FENCE = /^(?:bash|sh|zsh|shell|console|terminal|fish|powershell|cmd)$/i;
 export function narratesCodeInsteadOfWriting(text: string): boolean {
-  const fences = [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)];
-  let count = fences.length;
-  let lines = fences.reduce((n, m) => n + m[1]!.split("\n").length, 0);
+  const fences = [...text.matchAll(/```([^\n]*)\n([\s\S]*?)```/g)];
+  const aFile = (lang: string, body: string): boolean => {
+    const tag = lang.trim();
+    if (SHELL_FENCE.test(tag)) return false;
+    return tag !== "" || body.trim().split("\n").length > 1;
+  };
+  let count = fences.filter((m) => aFile(m[1]!, m[2]!)).length;
+  let lines = fences.reduce((n, m) => n + m[2]!.split("\n").length, 0);
 
   // An UNTERMINATED fence counts too, and it is the commonest shape of this:
   // a model pouring a whole file into the reply frequently runs out before
@@ -1170,8 +1189,72 @@ export function narratesCodeInsteadOfWriting(text: string): boolean {
     lines += open[1]!.split("\n").length;
   }
 
-  if (count === 0) return false;
+  if (fences.length === 0 && !open) return false;
   return lines >= 40 || count >= 3;
+}
+
+/**
+ * Files a reply shows as done: a block of code under a line that names a
+ * file and says it was fixed, updated or written.
+ *
+ * "### ✅ Fixed `index.css` (now properly included in the app):" over
+ * thirteen lines of CSS, in a turn that called nothing. Counting fences
+ * caught it only when a third one, the `npm run dev` under it, made up the
+ * number; with a shell's fence no longer counted as a file it stood, and
+ * the owner's next message was "still not loading CSS". What makes it the
+ * failure is not how much code there is but that the reply says the file
+ * is done. "Ensure `index.html` has a root:" and "`main.jsx` should be
+ * updated to:" say what to do, and are answers.
+ */
+const SHOWN_DONE = /\b(?:fixed|updated|corrected|rewritten|rewrote|replaced|saved|written|wrote|created|added|changed|modified|edited|patched)\b/i;
+const NOT_YET = /\b(?:should|must|needs?|need to|can|could|would|will|to be|if|once|when|unless|ensure|make sure|check)\b/i;
+export function filesShownAsDone(text: string): { file: string; body: string }[] {
+  const out: { file: string; body: string }[] = [];
+  for (const m of text.matchAll(/```([^\n]*)\n([\s\S]*?)```/g)) {
+    const body = m[2]!.trim();
+    if (SHELL_FENCE.test(m[1]!.trim()) || body.split("\n").length < 2) continue;
+    const lead = text.slice(0, m.index).split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
+    if (!SHOWN_DONE.test(lead) || NOT_YET.test(lead)) continue;
+    const [file] = fileTokens(lead);
+    if (file) out.push({ file, body });
+  }
+  return out;
+}
+
+/**
+ * Whole files a reply holds, each with where it goes: a block of code
+ * whose first line is a comment that is a path and nothing else.
+ *
+ * "make delete button red" came back as all of `App.jsx` and all of
+ * `index.css` in the reply, each under `// assets/…/src/App.jsx`, 102
+ * seconds of writing. Sent back to make the calls, the model answered "I
+ * have now correctly written the updated files" and called nothing, and
+ * the turn ended on "nothing was created" with both files on the screen.
+ * That block is a write_file call written out as markdown: a path and the
+ * content. The harness makes the call (the floor of the turn), as it does
+ * for a tool call written out as text. Only a path with a folder in it,
+ * so the place is the model's and not a guess, and a path named twice is
+ * not taken at all.
+ */
+const PATH_COMMENT = new RegExp(
+  `^\\s*(?://|#|/\\*|<!--)\\s*((?:[\\w.@-]+/)+[\\w.-]+\\.(?:${FILE_EXTS}))\\s*(?:\\*/|-->)?\\s*$`,
+);
+export function filesNamedInReply(text: string): { path: string; content: string }[] {
+  const found: { path: string; content: string }[] = [];
+  for (const m of text.matchAll(/```([^\n]*)\n([\s\S]*?)```/g)) {
+    if (SHELL_FENCE.test(m[1]!.trim())) continue;
+    const lines = m[2]!.replace(/\s+$/, "").split("\n");
+    while (lines.length > 0 && !lines[0]!.trim()) lines.shift();
+    const path = PATH_COMMENT.exec(lines[0] ?? "")?.[1];
+    if (!path || path.split("/").includes("..")) continue;
+    const body = lines.slice(1);
+    while (body.length > 0 && !body[0]!.trim()) body.shift();
+    // A block inside a list is indented as a whole; the file is not.
+    const indent = Math.min(...body.filter((l) => l.trim()).map((l) => l.match(/^[ \t]*/)![0].length));
+    const content = body.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)).join("\n");
+    if (content.trim()) found.push({ path, content: content + "\n" });
+  }
+  return found.filter((f) => found.filter((g) => g.path === f.path).length === 1);
 }
 
 /**
@@ -2589,6 +2672,9 @@ async function runTurnInner(
       String([...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string")?.content ?? ""),
     ) ||
       lastSpecialist(sessionId) === "mail");
+  // Whether the route below was only the conversation's last agent carried
+  // forward: a one-word message says nothing about where it goes.
+  let carried = false;
   const [routed, memoryBlock, exemplars, attachments] = await Promise.all([
     overrides.specialist
       ? Promise.resolve(overrides.specialist)
@@ -2600,12 +2686,19 @@ async function runTurnInner(
       // by the card's button. Scripting an app is the operator's.
       : noteHome === "app" && appCanAct
         ? Promise.resolve("operator")
+      // "Launch the app", where the app is the one this conversation made
+      // (run-made.ts): the coder's, whatever the word "launch" suggests.
+      : config.routingEnabled && runsWhatItMade(userInput, sessionId) && registry.byName.has("run_command")
+        ? Promise.resolve("coder")
       : config.routingEnabled
         // The conversation's last specialist rides along so a short follow-up
         // ("try again") continues where it was, instead of resetting to the
         // generalist -- which is how a failed Notes request retried into the
         // one specialist with no Notes tools.
-        ? route(userInput, lastSpecialist(sessionId))
+        ? route(userInput, lastSpecialist(sessionId)).then((name) => {
+            carried = lastRouteDecision()?.via === "sticky";
+            return name;
+          })
         : Promise.resolve(""),
     // With a project open, retrieval hears the project too: an ambiguous
     // "what can we optimize here?" otherwise ranks by nothing and surfaces
@@ -2677,7 +2770,7 @@ async function runTurnInner(
   // model's choice stands, as it did before this was asked at all.
   setTurnMessage(overrides.assembled ? null : userInput);
   setTurnMailReads([]);
-  const specialistName = routed;
+  let specialistName = routed;
   // A turn for the person's own apps: which one (app-pick.ts). Picked by
   // the harness from what is installed and what the message says, and
   // asked about when that does not settle it. The scope is set for every
@@ -2686,7 +2779,17 @@ async function runTurnInner(
   let turnApp: InstalledApp | null = null;
   if (specialistName === KEEPER) {
     const picked = pickApp(userInput, overrides.app ?? null);
-    if (picked.kind === "ask" && !overrides.assembled && !overrides.unattended) {
+    // "hi", "thanks", "ok" after a turn in an app: the route was the last
+    // agent carried forward, and the message names no app. Asked "which
+    // app is this for?", every greeting got the question, the question was
+    // itself a turn of the keeper's, and so the conversation never left:
+    // the owner typed "hello" three times at a model they had just switched
+    // to and took the same card for the model being stuck. No model had
+    // been asked. A message that did not choose the keeper and does not
+    // say an app is an ordinary message, and the generalist's.
+    if (picked.kind === "ask" && carried) {
+      specialistName = DEFAULT_SPECIALIST;
+    } else if (picked.kind === "ask" && !overrides.assembled && !overrides.unattended) {
       setRecordScope(null);
       return harnessTurn({ userInput, history, sessionId, handlers, reply: picked.reply, widget: picked.widget, specialist: KEEPER, name: "which_app", args: { request: userInput } });
     }
@@ -3686,7 +3789,12 @@ async function runTurnInner(
   );
   const canWrite =
     specialistName === "coder" && !wroteThisTurn && activeTools.some((t) => t.name === "write_file");
-  const codeInReply = canWrite && narratesCodeInsteadOfWriting(reply);
+  // A file shown as done that is on disk as shown is an account of an
+  // earlier turn ("what did you change?"), and nothing is owed for it.
+  const shownUnwritten = canWrite
+    ? filesShownAsDone(reply).filter((f) => !holdsAlready(f.file, f.body))
+    : [];
+  const codeInReply = canWrite && (narratesCodeInsteadOfWriting(reply) || shownUnwritten.length > 0);
   // The promise counts even when a tool DID run: reading the file and then
   // announcing the write leaves the file exactly as empty as saying nothing.
   const promisedWrite = canWrite && !codeInReply && promisesToWriteWithoutWriting(reply);
@@ -4418,13 +4526,39 @@ async function runTurnInner(
           .replace(/[,:] listed so you can see whether[^\n]*?nothing in them goes into a message you write\./, ".")
           .trim()
       : "";
+    // The files were in the reply, whole, each under its own path, and the
+    // retry wrote nothing: the harness makes those calls (filesNamedInReply)
+    // through the tool itself, so the sandbox, the stash of the version
+    // before and the asset's record are the tool's as for any write. Only
+    // over a file that is there and only with text long enough to be all
+    // of it (replacesWholeFile).
+    let writtenFromReply: string[] = [];
+    if (floorNeeded && codeInReply && !harnessFinal) {
+      const named = filesNamedInReply(withdrawn).filter((f) => replacesWholeFile(f.path, f.content));
+      if (named.length > 0) {
+        const from = steps.length;
+        const calls: ToolCall[] = named.map((f, i) => ({
+          id: `seed_write_${i}`,
+          type: "function",
+          function: { name: "write_file", arguments: JSON.stringify({ path: f.path, content: f.content }) },
+        }));
+        history.push({ role: "assistant", content: null, tool_calls: calls });
+        await runToolCalls(calls);
+        const landed = steps.slice(from).filter((st) => st.kind === "tool" && st.name === "write_file" && !st.error).length;
+        if (landed === named.length) writtenFromReply = named.map((f) => f.path);
+      }
+    }
     if (floorNeeded && !harnessFinal) {
       // Two failures, two honest floors. The "propose a plan" line is the
       // operator's — offered to a researcher that refused to search, it read
       // as nonsense ("what news today?" → "say propose a plan to…"). For a
       // disclaimer the honest floor names the tool that would have answered
       // and asks for the question again, so a retry is one message away.
-      reply = codeInReply
+      reply = writtenFromReply.length > 0
+        ? "I had put the code in my reply and not in the files, so it has now been written from there:\n\n" +
+          writtenFromReply.map((p) => `- \`${p}\``).join("\n") +
+          "\n\nThe version of each file from before is kept. It has not been run or built."
+        : codeInReply
         ? "I wrote that code into the reply instead of into files, so nothing was created. " +
           "Ask again and I will write the files with write_file."
         : composedUnasked
@@ -4497,9 +4631,27 @@ async function runTurnInner(
                 // made -- apologised for not using a tool it does not hold.
                 "I answered that without looking anything up. " +
                 "Ask again and I will check before I answer."
-            : "I described doing that, but I did not actually run anything — nothing " +
-          'has changed on your computer. Say "propose a plan to …" and I will write ' +
-          "out the exact steps for you to approve.";
+            : registry.byName.has("propose_plan") && allowedToolNames.has("propose_plan")
+              ? "I described doing that, but I did not actually run anything — nothing " +
+                'has changed on your computer. Say "propose a plan to …" and I will write ' +
+                "out the exact steps for you to approve."
+              : // An agent with no plan to propose. The coder said "I will now
+                // launch the app" twice over the commands for it and was
+                // floored with the operator's sentence, an offer of a plan
+                // it cannot write. What it did write was the commands, and
+                // those are an answer: shown as they came, for the person
+                // to run, with the claim taken off them.
+                (() => {
+                  const commands = [...withdrawn.matchAll(/```([^\n]*)\n([\s\S]*?)```/g)]
+                    .filter((m) => SHELL_FENCE.test(m[1]!.trim()) && m[2]!.trim())
+                    .map((m) => "```bash\n" + m[2]!.trim().split("\n").map((l) => l.trim()).join("\n") + "\n```");
+                  return commands.length > 0
+                    ? "I said I would run that, and I ran nothing: nothing has changed on your computer. " +
+                      `${commands.length === 1 ? "This is the command" : "These are the commands"} I wrote, for you to run in a terminal:\n\n` +
+                      [...new Set(commands)].join("\n\n")
+                    : "I described doing that, but I did not actually run anything — nothing has changed on your computer. " +
+                      "Ask again and I will do it with the tools I have, or say what I should run.";
+                })();
       emitContent("\n\n" + reply);
       history.push({ role: "assistant", content: reply });
       logMessage(sessionId, "assistant", reply);
@@ -4862,9 +5014,14 @@ async function runTurnInner(
     if (written.length > 0) {
       const { editor } = effectiveEditor();
       if (editor) {
-        handlers.onNotice?.(
-          `Open in ${editor.name}: ${written.slice(0, 3).map((p) => `[${p}](enio://editor/${encodeURIComponent(p)})`).join(" · ")}`,
-        );
+        // Several files are an app, and the editor is handed its folder
+        // either way: one link, where three file names said the same thing
+        // three times beside the window's own "Open in …" button.
+        const links =
+          written.length === 1
+            ? `[${written[0]}](enio://editor/${encodeURIComponent(written[0]!)})`
+            : `[all ${written.length} files, as a folder](enio://editor/${encodeURIComponent(written[0]!)})`;
+        handlers.onNotice?.(`Open in ${editor.name}: ${links}`);
       }
     }
   }

@@ -29,19 +29,20 @@ import { canRunMaple, whyNoMaple } from "./platform.js";
 import { registerModelClient, unregisterModelClient } from "./model-clients.js";
 import {
   ensureBackend,
-  modelServerArgs,
-  modelServerBinary,
+  modelServerCommand,
   modelServerPid,
   venvPythonPath,
   WAIT_FOR_EXISTING_TICKS,
   type RunningBackend,
   moveOffHeldPort,
 } from "./runtime.js";
+import { cannotServe } from "./llama-runtime.js";
+import { catalogueModel } from "./model-catalogue.js";
 import {
   availableModels,
+  cannotSwitch,
   currentModelId,
   currentModelLabel,
-  currentModelPath,
   deleteModelWeights,
   modelWeightsBytes,
 } from "./model-settings.js";
@@ -1290,6 +1291,13 @@ async function main(): Promise<void> {
 
       if (rest[0] === "use" && rest[1]) {
         const wanted = rest[1];
+        // Selecting with nothing serving only writes the choice, and that
+        // too is a choice this Enio would not act on.
+        const refused = cannotSwitch() ?? cannotServe(wanted);
+        if (refused) {
+          console.error(refused);
+          process.exit(1);
+        }
         if (!availableModels().includes(wanted)) {
           console.error(`Not on this machine. One of:\n  ${availableModels().join("\n  ")}`);
           process.exit(1);
@@ -1778,7 +1786,9 @@ function requireRuntime(): string {
   }
 
   const venvPython = venvPythonPath();
-  if (!existsSync(venvPython)) {
+  // Asked only of a model the MLX runtime serves: one served by llama.cpp
+  // needs no venv, and what it does need is said where its command is built.
+  if (catalogueModel(currentModelId())?.runtime !== "llamacpp" && !existsSync(venvPython)) {
     console.error(
       `\nNo model runtime found at ${config.runtimeDir}\n\n` +
         `Install it with:   bash install.sh\n` +
@@ -1815,7 +1825,7 @@ async function startModelServer(): Promise<void> {
     }
   }
 
-  const venvPython = requireRuntime();
+  requireRuntime();
   // Docker Desktop on 8080 was the live case: the server would try to bind,
   // exit 1, and the launcher waited on a port nothing would ever answer.
   await moveOffHeldPort((m) => console.log(m));
@@ -1831,8 +1841,18 @@ async function startModelServer(): Promise<void> {
   // Through the setting, like every other path that spawns the server. This
   // one had the Maple path written out, so `enio up` -- the path the desktop
   // takes -- quietly ignored a switched model and booted Maple over it.
-  const child = spawn(modelServerBinary(), modelServerArgs(currentModelPath()), {
-    cwd: config.runtimeDir,
+  // And through the one function that knows which runtime a model is
+  // served by: with the MLX command written out here, a model served by
+  // llama.cpp started from a terminal's `enio start` and not from the window.
+  let command: ReturnType<typeof modelServerCommand>;
+  try {
+    command = modelServerCommand();
+  } catch (err) {
+    console.error(`\n${(err as Error).message}\n`);
+    process.exit(1);
+  }
+  const child = spawn(command.bin, command.args, {
+    cwd: command.cwd,
     stdio: toTerminal ? "inherit" : ["ignore", log!, log!],
   });
   child.on("exit", (code) => process.exit(code ?? 0));

@@ -11,7 +11,8 @@ nav_order: 12
 The model is a **setting**, not a launch flag. The desktop app's status bar has
 a picker listing what this machine can serve right now: any MLX chat model
 already in your Hugging Face cache, plus Maple when its bundled weights are
-installed. One click switches.
+installed, plus Qwen 4 once it is downloaded (it is served by
+[llama.cpp](#a-model-llamacpp-serves)). One click switches.
 
 Switching restarts the model server underneath the agent — your conversation,
 pending approvals and history all stay up. The choice persists in
@@ -29,6 +30,12 @@ To try one without changing what the machine boots tomorrow:
 ```sh
 ENIO_MODEL=mlx-community/Qwen3-4B-Instruct-2507-4bit node dist/index.js start
 ```
+
+Started that way, the model is fixed for the run: the menu names it and says
+why it cannot be changed, and `enio models use` is refused. The same holds
+whenever Enio is pointed at a model server it did not start (Ollama, LM
+Studio, llama.cpp, a custom endpoint): which model runs is chosen on that
+server, and nothing here writes to `~/.enio/model.json`.
 
 ## Getting another model
 
@@ -55,6 +62,7 @@ The new model simply appears in **On this machine**.
 | `mlx-community/Qwen3-8B-4bit` | 4.6GB | Better at multi-step tool use, at roughly half the speed of 4B. |
 | `mlx-community/Qwen3-14B-4bit` | 8.3GB | Noticeably better judgement. Wants 24GB and patience. |
 | `mlx-community/Qwen3-30B-A3B-4bit` | 17.2GB | Mixture of experts: 3B active, so quicker than its size suggests. |
+| `unsloth/Qwen4-35B-A3B-GGUF` | 28.7GB | Mixture of experts served by llama.cpp, which has to be installed. Holds 17.2GB in memory, so it needs 24GB. See [below](#a-model-llamacpp-serves). |
 
 Sizes are measured from the repositories, not estimated, so the progress bar
 and the fit warning agree with what actually arrives. Maple is not in this list: `enio addons add maple` installs it (about 5GB), and it then appears under **On this machine**.
@@ -95,6 +103,42 @@ Vision, speech and embedding models in your cache are filtered out of the
 picker — they have their own servers, and offering one would be offering a
 ninety-second failed load.
 
+### A model llama.cpp serves
+
+One entry in the list is not an MLX model. Qwen4-35B-A3B cannot be loaded by
+the MLX runtime Enio installs, and the MLX builds of it hold 32GB or more in
+memory. llama.cpp can leave the model's 11.5GB token table on disk and read it
+as needed, which brings what is held in memory down to 17.2GB: a tight fit on
+a 24GB Mac, where it was measured.
+
+Enio does not install llama.cpp. Do that once:
+
+```sh
+brew install llama.cpp
+```
+
+It needs version 1.1.1 or later. Until it is there, the model's row says so in
+a sentence with the command in it, and a switch to it is refused before
+anything changes. Enio finds `llama-server` on your `PATH` or in Homebrew's
+usual places; `ENIO_LLAMA_SERVER` names another build.
+
+After that it is a model like the others:
+
+- **Get** fetches two files, one 3-bit build of the model (28.7GB), at a pinned
+  commit. The repository holds every other build beside it, and none of those
+  are downloaded.
+- Switching to it stops the MLX server and starts `llama-server` on the same
+  address; switching back does the reverse. Loading takes about 45 seconds
+  with the files already read once, longer from a cold disk.
+- It answers at about 21 tokens a second on an M4.
+- With it loaded, a 24GB machine has little left. Close what you can; a second
+  large program open beside it means swapping.
+
+This is not the same as `ENIO_BACKEND=llamacpp`, which points Enio at a
+llama.cpp server you start and manage yourself with any model you like. Here
+Enio starts the server, stops it, and only ever stops the one it started: a
+`llama-server` of your own, for another tool, is left alone.
+
 ## Will it fit?
 
 Every downloadable model is marked against **this machine's** memory, because
@@ -107,7 +151,9 @@ whether a model fits is a fact about the machine rather than about the model.
 | **too big for this machine** | Larger than memory. It will load, by swapping to disk. |
 
 The estimate is the weights plus about a quarter again for the prompt cache and
-runtime, plus 3GB for everything else the machine is doing. On Apple Silicon all
+runtime, plus 3GB for everything else the machine is doing. A model that leaves
+part of itself on disk is marked by what it holds in memory, not by what it
+downloads: Qwen 4 is 28.7GB on disk and is judged as 17.2GB. On Apple Silicon all
 of it competes for the same unified memory, so a model that fits in RAM on paper
 is one that makes the whole desktop swap.
 
@@ -155,6 +201,7 @@ from the outside.
 |---|---|---|
 | Maple | 2,000 | Measured, planted-fact recall |
 | Qwen3 family | 12,000 | **Not measured** — a conservative step up |
+| Qwen 4 | 8,000 | The default for anything else. Its server is started with a 16,384-token window |
 | Anything else | 8,000 | **Not measured** — a conservative default |
 
 {: .warning }

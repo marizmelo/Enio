@@ -9,14 +9,17 @@
 "use strict";
 
 const {
-  app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, shell,
+  app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, shell,
   systemPreferences,
 } = require("electron");
 const path = require("node:path");
-const { spawn, spawnSync } = require("node:child_process");
+const { execFile, spawn, spawnSync } = require("node:child_process");
 const http = require("node:http");
 const fs = require("node:fs");
 const os = require("node:os");
+const { createTerminals } = require("./terminal");
+const { watch: watchTerminals } = require("./terminal-watch");
+const { readAppearance, writeAppearance } = require("./appearance");
 
 // The parent project (../ from this folder) is where `node dist/index.js ...`
 // lives. It must already be built (`npm run build` there) — this app is only
@@ -273,6 +276,41 @@ function sendStatus(phase, message, extra) {
 
 let lastStatus = { phase: "starting", message: "Starting up…" };
 
+/**
+ * Whether the agent is in the middle of switching models.
+ *
+ * A switch stops the model server on purpose, and the server it stops is
+ * the one this launcher started: the child exits with code 0, nothing
+ * answers on the model's port while the new weights load, and both looked
+ * like a crash here. The window said "Model server stopped unexpectedly"
+ * for the whole load (45 seconds for a large model) on a switch that was
+ * going as it should. The agent knows it is switching and says so on
+ * /ping; anything but a plain yes is "not switching", so an agent that is
+ * down or old changes nothing about how a real failure is reported.
+ */
+function agentSwitching(timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const req = http.get(AGENT_PING_URL, { timeout: timeoutMs }, (res) => {
+      let body = "";
+      res.on("data", (chunk) => {
+        if (body.length < 4096) body += chunk;
+      });
+      res.on("end", () => {
+        try {
+          resolve(JSON.parse(body)?.switching === true);
+        } catch {
+          resolve(false);
+        }
+      });
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
 /** GET a URL with a short timeout, resolving true/false rather than throwing. */
 function checkHealth(url, timeoutMs = 2000) {
   return new Promise((resolve) => {
@@ -376,7 +414,7 @@ function spawnBackend(args, label) {
   child.stdout?.on("data", (chunk) => process.stdout.write(`[${label}] ${chunk}`));
   child.stderr?.on("data", (chunk) => process.stderr.write(`[${label}] ${chunk}`));
 
-  child.on("exit", (code, signal) => {
+  child.on("exit", async (code, signal) => {
     console.log(`[${label}] exited (code=${code}, signal=${signal})`);
     if (label === "model") {
       modelProc = null;
@@ -384,6 +422,12 @@ function spawnBackend(args, label) {
     } else {
       agentProc = null;
       agentPid = null;
+    }
+    // The model server stopped because the agent is switching models: that
+    // is the switch working, and the agent starts the next one itself.
+    if (label === "model" && !shuttingDown && (await agentSwitching())) {
+      console.log("[launcher] the model server was stopped for a model switch; the agent starts the next one");
+      return;
     }
     // An unexpected exit while we're not already shutting down means the
     // backend crashed after having started successfully; tell the renderer.
@@ -599,6 +643,12 @@ function watchBackends(toolCount) {
       checkHealth(modelHealthUrl()),
       checkHealth(AGENT_PING_URL),
     ]);
+    // Nothing answers on the model's port while a switch loads the next
+    // weights. Not a miss: the agent is up and says that is what it is doing.
+    if (!model && agent && (await agentSwitching())) {
+      misses = 0;
+      return;
+    }
     const healthy = model && agent;
     misses = healthy ? 0 : misses + 1;
 
@@ -778,7 +828,9 @@ function createWindow() {
     minHeight: 500,
     titleBarStyle: "hiddenInset",
     icon: path.join(__dirname, "assets", "icon.png"),
-    backgroundColor: "#1a1a1e",
+    // What is behind the page until it draws: the page's own ground, so a
+    // light window does not open dark for a moment.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090b" : "#ffffff",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -791,19 +843,168 @@ function createWindow() {
   // renderer/src and are never loaded directly -- they are JSX.
   mainWindow.loadFile(path.join(__dirname, "renderer", "dist", "index.html"));
 
+  // Closed by the person with a program still running in a terminal: asked
+  // first. A quit that was already answered (or was a signal) is not asked
+  // again.
+  mainWindow.on("close", (event) => {
+    if (!quitAnswered && !mayEndShells()) event.preventDefault();
+  });
   mainWindow.on("closed", () => {
     mainWindow = null;
+    // A shell with no window to draw it is a process nobody can reach.
+    terminals?.closeAll();
   });
 
   // Re-send the last known status as soon as the page finishes loading, in
   // case backend startup (which begins immediately at app ready) finishes —
   // or progresses — before the renderer has attached its listener.
   mainWindow.webContents.on("did-finish-load", () => {
+    // A page that has just loaded draws no terminal, so a shell from before
+    // a reload is one nobody can reach, and eight of those is every press
+    // refused.
+    terminals?.closeAll();
     sendStatus(lastStatus.phase, lastStatus.message, { tools: lastStatus.tools });
   });
 }
 
 ipcMain.handle("get-status", () => lastStatus);
+
+// Light, dark or the system's (appearance.js). Set before the window is
+// made, so it opens as chosen.
+const APPEARANCE_PATH = path.join(DATA_DIR, "window.json");
+nativeTheme.themeSource = readAppearance(APPEARANCE_PATH, fs);
+ipcMain.handle("get-appearance", () => nativeTheme.themeSource);
+ipcMain.handle("set-appearance", (_event, value) => {
+  try {
+    nativeTheme.themeSource = writeAppearance(APPEARANCE_PATH, fs, value);
+  } catch (err) {
+    // Shown as chosen for this session even when it could not be kept.
+    console.error("[appearance] could not be saved:", err);
+  }
+  return nativeTheme.themeSource;
+});
+
+/**
+ * The terminal panel's shells (terminal.js says why they live here and not
+ * behind the agent).
+ *
+ * node-pty is loaded on the first press and not at launch: it is the one
+ * native module in the window, and a build of it that will not load must
+ * cost the terminal and nothing else.
+ */
+let terminals = null;
+let terminalFault = "";
+function terminalsOrFault() {
+  if (terminals || terminalFault) return terminals;
+  try {
+    const pty = require("node-pty");
+    // The package sets this bit in an install script that npm may hold
+    // back, and without it every shell fails with "posix_spawnp failed".
+    // scripts/pty-helper.mjs does the same before a build; this covers a
+    // checkout where neither has run.
+    if (process.platform !== "win32") {
+      const helper = path
+        .join(path.dirname(require.resolve("node-pty/package.json")), "prebuilds", `${process.platform}-${process.arch}`, "spawn-helper")
+        .replace("app.asar", "app.asar.unpacked");
+      try {
+        if (fs.existsSync(helper) && !(fs.statSync(helper).mode & 0o100)) fs.chmodSync(helper, 0o755);
+      } catch {
+        /* a signed bundle is not ours to change; the spawn says so if it matters */
+      }
+    }
+    const kindOf = (p) => {
+      try {
+        const s = fs.statSync(p);
+        return s.isDirectory() ? "dir" : s.isFile() ? "file" : null;
+      } catch {
+        return null;
+      }
+    };
+    terminals = createTerminals({
+      spawn: pty.spawn,
+      send: (channel, payload) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+      },
+      env: process.env,
+      platform: process.platform,
+      kindOf,
+      // With nowhere named: the open project's first folder, because that
+      // is where the person said the work is, then the workspace.
+      fallbacks: () => [
+        ...projectRoots.filter((r) => r.kind === "folder").map((r) => r.path),
+        WORKSPACE,
+        os.homedir(),
+      ],
+    });
+  } catch (err) {
+    console.error("[terminal] could not load:", err);
+    terminalFault = "The terminal could not be loaded in this build of Enio.";
+  }
+  return terminals;
+}
+
+/** Only the window's own page: a PDF or a login window has no shell. */
+const fromWindow = (event) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+
+ipcMain.handle("terminal-open", (event, opts) => {
+  if (!fromWindow(event)) return { error: "Not from the window." };
+  const all = terminalsOrFault();
+  if (!all) return { error: terminalFault };
+  try {
+    return all.open(opts && typeof opts === "object" ? opts : {});
+  } catch (err) {
+    console.error("[terminal] could not start a shell:", err);
+    return { error: /terminals are open|No folder/.test(String(err?.message)) ? err.message : "The shell could not be started." };
+  }
+});
+ipcMain.on("terminal-input", (event, id, data) => {
+  if (fromWindow(event)) terminals?.write(String(id), data);
+});
+ipcMain.on("terminal-resize", (event, id, cols, rows) => {
+  if (fromWindow(event)) terminals?.resize(String(id), cols, rows);
+});
+ipcMain.handle("terminal-close", (event, id) => (fromWindow(event) ? Boolean(terminals?.close(String(id))) : false));
+
+// What runs in each terminal and on which ports (terminal-watch.js). Asked
+// by the window while it has tabs; a lookup that fails is no answer, never
+// an error on a tab.
+const lookUp = (file, args) =>
+  new Promise((resolve) => {
+    execFile(file, args, { timeout: 4000, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout) => resolve(String(stdout ?? "")));
+  });
+let lastTerminalState = [];
+ipcMain.handle("terminal-state", async (event) => {
+  if (!fromWindow(event) || !terminals || process.platform === "win32") return [];
+  try {
+    lastTerminalState = await watchTerminals(terminals.list(), lookUp);
+  } catch (err) {
+    console.error("[terminal] could not look at what is running:", err);
+    lastTerminalState = [];
+  }
+  return lastTerminalState;
+});
+
+/**
+ * Whether the shells may be ended with the window or the app. With a
+ * program running in one, the person is asked: a dev server ended by a
+ * stray Cmd+Q is found out later, in a browser tab that stopped loading.
+ * Read from the last look the window asked for, so a quit is never held up
+ * by a lookup.
+ */
+function mayEndShells() {
+  const busy = lastTerminalState.filter((t) => t.running && terminals?.list().some((l) => l.id === t.id));
+  if (busy.length === 0) return true;
+  const names = [...new Set(busy.map((t) => t.running))].join(", ");
+  const choice = dialog.showMessageBoxSync(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
+    type: "question",
+    buttons: ["Keep running", "End and close"],
+    defaultId: 0,
+    cancelId: 0,
+    message: busy.length === 1 ? `${names} is still running in the terminal.` : `${busy.length} terminals still have programs running (${names}).`,
+    detail: "Closing ends them.",
+  });
+  return choice === 1;
+}
 
 // The renderer makes the chat requests itself (streaming bodies are far easier
 // to consume there), so it needs the key. This is our own trusted page with no
@@ -1695,6 +1896,24 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => {
+// A signal is not a person at the keyboard: whatever sent it is not there
+// to answer a dialog, and a quit that waits on one never ends.
+let quitAnswered = false;
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  process.on(signal, () => {
+    quitAnswered = true;
+    app.quit();
+  });
+}
+
+app.on("before-quit", (event) => {
+  if (!quitAnswered) {
+    if (!mayEndShells()) {
+      event.preventDefault();
+      return;
+    }
+    quitAnswered = true;
+  }
+  terminals?.closeAll();
   stopBackends();
 });

@@ -154,18 +154,75 @@ a file and takes small edits; code is edited where you edit code.
   the system's default app.
 - **From a file.** Open a file in the canvas and press **Edit in Cursor**
   (or whichever). Open with… and Show in Finder stay for everything else.
+  A file that is one of several Enio made together (an app, under
+  `assets/`) opens with its folder, so the editor shows the whole thing
+  and not a lone tab. A document on its own opens alone.
 - **From a folder.** Each attached folder in the project editor has **Open
   in Cursor**, which opens the folder as the editor's workspace.
 - **From chat.** *"open the project in cursor"*, *"open src/app.js in my
   editor"*, *"open todos/index.html with vs code"* — handled by Enio
   directly, no agent involved; only paths you attached or Enio wrote can
   be opened.
-- **After the coder writes.** The notice under the reply offers the written
-  files as links that open them in your editor.
+- **After the coder writes.** A reply that made several files with source
+  among them has one **Open in Cursor** button under it (or whichever),
+  which opens their folder; the files are listed a line below, collapsed.
+  Under it is the folder's full path, which a click copies: a reply names
+  its files relative to the workspace, and a terminal is not in it.
+  A single file is a chip that opens it beside the chat, with a link to
+  open it in your editor.
 
 The disk is the shared state: your editor, the canvas and the agent all
 read and write the same files, so an edit in either place shows in the
 other.
+
+## A terminal in the window
+
+The desktop window has a terminal of your own along its bottom edge: your
+login shell, with your `PATH` and your tools, the same as a tab in the
+Terminal app.
+
+- **Open it** with the terminal button in the top bar or **Ctrl+`**. The
+  same key puts it away. It opens in the first folder of the open
+  project, and otherwise in the workspace.
+- **From a reply.** A reply that made several files has **Terminal**
+  beside **Open in Cursor**: a new tab in the folder those files are in,
+  ready for `npm install` or whatever the app needs. A `cd assets/…` line
+  in a reply's command is shown with the folder's full path for the same
+  reason, so the command can be pasted anywhere.
+- **Tabs.** **+** opens another in the same folder, so a dev server can
+  run in one while you work in the next. Put away is hidden, not closed:
+  what is running goes on running, with what it printed. A tab's **×**
+  ends its shell, and so does `exit`. Quitting Enio ends them all.
+- **Height.** Drag its top edge, or focus the edge and use the arrow
+  keys.
+
+- **What is running.** A tab with a program in it shows a green dot, the
+  program's name and the port it listens on, and the terminal button in
+  the top bar keeps a dot while anything runs behind a panel you put
+  away. A button with the address (`localhost:5173`) opens the page in
+  your browser. Closing such a tab, the window or Enio asks first.
+- **Send to Enio.** The button beside **+** puts what you selected, or
+  the last lines of the tab, into the message box, with the folder and
+  what is running. Nothing is sent: you read it, add your question, and
+  send it yourself. Only the end is taken (about forty lines), because
+  that is where an error is.
+- **To terminal.** A block of shell commands in a reply has a **To
+  terminal** button beside **Copy**. It puts the command at the prompt of
+  the tab in front, or of a new tab when that one is busy running
+  something. It is not run: you read it at your prompt and press Return.
+  A list of steps arrives as one line joined with `&&`. A block that is
+  one command over several lines is put as written, and only into a shell
+  that holds a paste at its prompt (zsh does); otherwise you are told to
+  copy it.
+
+The terminal is yours and not the agent's. No agent types into it or reads
+it: the coder runs its own commands through its allowlist, as before, and
+says in the reply what it ran. One fact does reach a turn: where a program
+of yours is already listening. Asked to "run the app" while its server is
+up in a tab, the coder is refused a second one in that folder and told the
+address to give you. It is also not reachable over the network:
+the shells live in the desktop window and nothing on Enio's HTTP endpoint
+leads to one. A window opened in a browser has no terminal.
 
 ## Search
 

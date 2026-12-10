@@ -15,6 +15,7 @@ mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 
 const assets = await import("./assets.js");
 const { fsTools, safePath } = await import("./tools/fs.js");
+const { shellTools, leadingCd } = await import("./tools/shell.js");
 const project = await import("./project.js");
 const store = await import("./memory/store.js");
 const { recordTurn } = await import("./memory/traces.js");
@@ -123,6 +124,195 @@ describe("a new file with no stated home becomes an asset", () => {
     turn(conversation("escape"), "escape");
     await assert.rejects(() => write("../../outside.md", "x"), /escapes/);
     assert.throws(() => safePath("assets/../../outside.md"), /escapes/);
+  });
+});
+
+describe("a project is not a page", () => {
+  // The owner's: "build me a todo app" came back as a Vite and React
+  // folder, listed as an app, and a click opened index.html from disk in
+  // the browser, which is a blank tab.
+  test("a folder with a toolchain's file is code, and opens at its folder", async () => {
+    turn(conversation("build a react todo app"), "build a react todo app");
+    const page = pathOf(await write("react-todo-app/index.html", '<title>Todo App</title><div id="root"></div><script type="module" src="/src/main.jsx"></script>'));
+    await write("react-todo-app/package.json", '{"name":"react-todo-app","scripts":{"dev":"vite"}}');
+    const main = pathOf(await write("react-todo-app/src/main.jsx", "import React from 'react'"));
+    const folder = page.split("/")[1]!;
+    const listed = assets.listAssets().find((x) => x.id === folder)!;
+    assert.equal(listed.kind, "code");
+    assert.equal(listed.title, "Todo App");
+    assert.match(listed.description, /^A project to run from its folder\. 3 files: /);
+    assert.equal(listed.entry, page, "the page is still the first file to read");
+
+    // The editor is handed the folder package.json is in, not the dated
+    // folder round it, whichever of its files was asked for.
+    const root = join(ws, "assets", folder, "react-todo-app");
+    assert.equal(assets.editorFolder(join(ws, main)), root);
+    assert.equal(assets.editorFolder(join(ws, page)), root);
+  });
+
+  test("a page that loads a module from a file is code; one that stands alone is still an app", async () => {
+    turn(conversation("a clock page"), "a clock page");
+    const modular = pathOf(await write("index.html", '<title>Clock</title><script src="js/clock.js" type="module"></script>'));
+    await write("js/clock.js", "export {}");
+    assert.equal(assets.listAssets().find((x) => x.id === modular.split("/")[1])!.kind, "code");
+    assets.leaveAssetTurn();
+
+    turn(conversation("a tip page"), "a tip page");
+    const plain = pathOf(await write("index.html", "<title>Tips</title><script src=\"app.js\"></script><script type=\"module\">console.log(1)</script>"));
+    const script = pathOf(await write("app.js", "1"));
+    const listed = assets.listAssets().find((x) => x.id === plain.split("/")[1])!;
+    assert.equal(listed.kind, "app", "a plain script, and a module written in the page, load from disk");
+    // Its folder is still what an editor opens: two files, no wrapper.
+    assert.equal(assets.editorFolder(join(ws, script)), join(ws, "assets", plain.split("/")[1]!));
+  });
+
+  test("a document on its own opens alone, and so does a file outside the store", async () => {
+    turn(conversation("write up the trails again"), "write up the trails again");
+    const note = pathOf(await write("trails-again.md", "# Trails\n"));
+    assert.equal(assets.editorFolder(join(ws, note)), null);
+    assert.equal(assets.editorFolder(join(ws, "assets")), null, "the store itself is nobody's project");
+    assert.equal(assets.editorFolder(join(ws, "assets", note.split("/")[1]!)), null, "a folder is opened as itself");
+    assert.equal(assets.editorFolder(join(scratch, "elsewhere", "a.js")), null);
+    assert.equal(assets.editorFolder(join(ws, "assets", "..", "outside.js")), null);
+  });
+});
+
+describe("a file a reply shows as fixed", () => {
+  test("is owed nothing when the file on disk already says the same", async () => {
+    const c = conversation("add the stylesheet");
+    turn(c, "add the stylesheet");
+    await write("src/index.css", "@tailwind base;\n\nbody {\n  margin: 0;\n}\n");
+    await write("node_modules/x/index.css", "body { color: red; padding: 4px }");
+    // Indented as a reply quotes it, and a part of the file is enough.
+    assert.equal(assets.holdsAlready("index.css", "  body {\n    margin: 0;\n  }"), true);
+    assert.equal(assets.holdsAlready("src/index.css", "body {\n  margin: 0;\n}"), true);
+    assert.equal(assets.holdsAlready("index.css", "body {\n  margin: 8px;\n}"), false, "not what the file says");
+    assert.equal(assets.holdsAlready("main.css", "body {\n  margin: 0;\n}"), false, "another file");
+    assert.equal(assets.holdsAlready("index.css", "body { color: red; padding: 4px }"), false, "a package's file is not the app's");
+    assert.equal(assets.holdsAlready("index.css", "}"), false, "too little to say anything");
+  });
+});
+
+describe("a folder the model named in the store", () => {
+  // The owner's second copy of the todo app: every path was written as
+  // assets/<a dated name the model made up>/…, and the app was on disk and
+  // in no list.
+  test("is this turn's asset, with its origin, and the next bare name joins it", async () => {
+    const c = conversation("try that again");
+    turn(c, "try that again");
+    const made = "assets/2026-12-09-1936-react-todo-app";
+    assert.match(await write(`${made}/package.json`, '{"name":"react-todo-app"}'), new RegExp(`^Wrote \\d+ bytes to ${made}/package\\.json`));
+    await write(`${made}/src/App.jsx`, "export default 1");
+    assert.equal(pathOf(await write("README.md", "# Todo")), `${made}/README.md`, "not a second folder beside it");
+
+    const listed = assets.listAssets().find((x) => x.id === "2026-12-09-1936-react-todo-app")!;
+    assert.ok(listed, "listed");
+    assert.deepEqual([listed.kind, listed.request, listed.agents, listed.conversation?.id, listed.files.length], ["code", "try that again", ["coder"], c, 3]);
+    assert.deepEqual(assets.commandFolder(), { cwd: join(ws, made) });
+  });
+
+  test("a folder that already has its origin is not taken over", async () => {
+    const first = conversation("a page");
+    turn(first, "a page");
+    const page = pathOf(await write("index.html", "<title>Page</title>"));
+    const folder = page.split("/").slice(0, 2).join("/");
+    assets.leaveAssetTurn();
+
+    turn(conversation("someone else"), "someone else");
+    await write(`${folder}/extra.css`, "body{}");
+    const listed = assets.listAssets().find((x) => x.id === folder.split("/")[1])!;
+    assert.equal(listed.request, "a page");
+    assert.equal(assets.commandFolder(), null, "and it is not this conversation's place to run in");
+  });
+});
+
+describe("a command runs where the conversation's files are", () => {
+  const run = async (command: string, extra: Record<string, unknown> = {}) => text(await shellTools.find((t) => t.name === "run_command")!.run({ command, ...extra }));
+
+  // The owner's turn, call for call: the app was written into the store,
+  // and each of these three ways to build it was refused or found nothing.
+  test("the three ways the coder tried to build its app each reach it", async () => {
+    const c = conversation("todo app in react");
+    turn(c, "todo app in react");
+    const pkg = pathOf(await write("react-todo-app/package.json", '{"name":"react-todo-app"}'));
+    await write("react-todo-app/src/main.jsx", "1");
+    const asset = pkg.split("/").slice(0, 2).join("/");
+
+    // A path as it was written resolves from where the command runs.
+    assert.equal(await run("cat react-todo-app/package.json"), `{"name":"react-todo-app"}\n[ran in ${asset}]`);
+    // "in" is a folder of what was made.
+    assert.equal(await run("ls", { in: "react-todo-app" }), `package.json\nsrc\n[ran in ${asset}/react-todo-app]`);
+    assert.equal(await run("ls", { in: `${asset}/react-todo-app/src` }), `main.jsx\n[ran in ${asset}/react-todo-app/src]`);
+    // And cd-then-run is read as that, the rest still held to the allowlist.
+    assert.equal(await run("cd react-todo-app && ls"), `package.json\nsrc\n[ran in ${asset}/react-todo-app]`);
+    assert.match(await run("cd react-todo-app && sudo ls"), /^Refused: .*sudo/);
+
+    // A failure still starts with its exit line: that is how it is read.
+    assert.match(await run("cat nothing-here.txt"), /^exit 1\n[\s\S]*\[ran in /);
+
+    // Nothing here is a way out of the store.
+    assert.match(await run("ls", { in: "nope" }), /^Refused: No folder "nope" in what this conversation made\. Commands run in assets\/[^,]+, which holds the folders: react-todo-app\. Leave "in" out to run there\.$/);
+    for (const out of ["..", "../..", "react-todo-app/../../..", "/tmp", "assets", "assets/../.."]) {
+      assert.match(await run("ls", { in: out }), /^Refused: /, out);
+    }
+    assert.match(await run("cd .. && ls"), /^Refused: 'cd' is not in the allowed command list.*pass that folder's name as "in"\.$/s);
+    assert.match(await run("cd /tmp && ls"), /^Refused: 'cd'/);
+
+    // The next turn of the same conversation: "run the todo app".
+    assets.leaveAssetTurn();
+    turn(c, "run the todo app");
+    assert.equal(await run("ls"), `react-todo-app\n[ran in ${asset}]`);
+  });
+
+  test("a conversation that made nothing runs in the workspace, as before", async () => {
+    writeFileSync(join(ws, "at-the-root.txt"), "x");
+    turn(conversation("what is in my workspace"), "what is in my workspace");
+    const out = await run("ls");
+    assert.match(out, /at-the-root\.txt/);
+    assert.doesNotMatch(out, /\[ran in /);
+    assert.equal(await run("ls", { in: "anything" }), 'Refused: No project is open and this conversation has made no folder, so "in" has nothing to name.');
+    assets.leaveAssetTurn();
+    // Outside a turn too.
+    assert.doesNotMatch(await run("ls"), /\[ran in /);
+  });
+
+  test("with a project open, where a command runs is the project's to say", async () => {
+    const c = conversation("in a project");
+    turn(c, "in a project");
+    await write("made-before.js", "1");
+    assets.leaveAssetTurn();
+    const p = project.createProject({ name: "Shop", type: "code" });
+    project.openProject(p.id);
+    turn(c, "list it");
+    assert.doesNotMatch(await run("ls"), /made-before|\[ran in /);
+    assert.match(await run("cd src && ls"), /^Refused: 'cd'/);
+  });
+
+  test("cd is read only as one relative folder and then &&", () => {
+    assert.deepEqual(leadingCd("cd app && npm install --silent 2>&1 | tail -5 && npm run build"), { dir: "app", rest: "npm install --silent 2>&1 | tail -5 && npm run build" });
+    assert.deepEqual(leadingCd('cd "my app" && npm test'), { dir: "my app", rest: "npm test" });
+    assert.deepEqual(leadingCd("cd a/b && ls"), { dir: "a/b", rest: "ls" });
+    for (const not of ["cd app", "cd app; ls", "cd app || ls", "cd /tmp && ls", "cd ~ && ls", "cd a/../b && ls", "cd .. && ls", "cd $HOME && ls", "cd `pwd` && ls", "ls && cd app && ls", "cd a b && ls"]) {
+      assert.equal(leadingCd(not), null, not);
+    }
+  });
+});
+
+describe("a folder read is not a source", () => {
+  // Held to the real tool, so a change to how a folder is listed fails
+  // here and not as a "Source: ." nobody can open.
+  test("read_file on a folder cites nothing; on a file it cites the file", async () => {
+    const { extractSources } = await import("./sources.js");
+    turn(conversation("two files"), "two files");
+    const a = pathOf(await write("one.js", "const a = 1;"));
+    await write("two.js", "const b = 2;");
+    const folder = a.split("/").slice(0, 2).join("/");
+    for (const path of [".", "assets", folder]) {
+      assert.deepEqual(extractSources("read_file", { path }, await read(path)), [], path);
+    }
+    mkdirSync(join(ws, "hollow"), { recursive: true });
+    assert.deepEqual(extractSources("read_file", { path: "hollow" }, await read("hollow")), []);
+    assert.deepEqual(extractSources("read_file", { path: a }, await read(a)), [{ kind: "file", path: a, url: "", title: a }]);
   });
 });
 

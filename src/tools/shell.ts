@@ -4,6 +4,9 @@ import { config } from "../config.js";
 import { shellFor } from "../platform.js";
 import { baseAllowedCommands, checkCommandAgainst, invokedExecutables } from "./allowlist.js";
 import { activeProject, attachmentMissing, missingAttachmentMessage, type Attachment } from "../project.js";
+import { assetsRoot, commandFolder } from "../assets.js";
+import { relative, resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
 import { DESKTOP_COMMANDS, desktopEnabled } from "./desktop.js";
 import type { BuiltinTool } from "../types.js";
 
@@ -71,7 +74,9 @@ export function checkCommand(command: string): { ok: true } | { ok: false; reaso
 }
 
 /**
- * Where a command runs. With no project open: the workspace, as always.
+ * Where a command runs. With no project open: the folder of what this
+ * conversation made (commandFolder in assets.ts), and `in` a folder inside
+ * it; the workspace when it has made nothing, as always.
  * With one open: the named attachment when `in` is given (a closed list --
  * the aliases the overlay and list_dir already show), else the sole
  * attached folder when there is exactly one (the common case needs no
@@ -88,7 +93,9 @@ function present(mount: Attachment): { cwd: string } | { error: string } {
 function commandCwd(inAlias: string): { cwd: string } | { error: string } {
   const active = activeProject();
   if (!active) {
-    if (inAlias) return { error: `No project is open, so "in" has no meaning here.` };
+    const made = commandFolder(inAlias);
+    if (made) return made;
+    if (inAlias) return { error: `No project is open and this conversation has made no folder, so "in" has nothing to name.` };
     return { cwd: config.workspace };
   }
   const folders = active.attachments.filter((a) => a.kind === "folder");
@@ -134,6 +141,77 @@ const MAX_BACKGROUND = 3;
 let shellSession = "";
 export function setShellSession(id: string): void {
   shellSession = id;
+}
+
+/**
+ * What the person has running in their own terminal, as the window found
+ * it: a program, the folder it was started in, the ports it listens on.
+ *
+ * The window's terminal is the person's and no tool reaches it. This is
+ * the one thing about it a turn is told, and it is told to the harness,
+ * not put in a prompt: asked to "run the app" with the app's dev server
+ * already up in a terminal tab, the coder started a second one in the same
+ * folder, on the next port, behind a page the person was not looking at.
+ * So a command started in the background, in a folder where something of
+ * the person's already listens, is refused with where it is.
+ *
+ * It comes with the chat request and is the window's claim, so every part
+ * is held to a shape before it is kept: a full path, a plain word, port
+ * numbers. It counts for the turn it came with (the chat route clears it),
+ * and not past a quarter of an hour in any case: a run on a schedule must
+ * not be refused for a server somebody stopped this morning.
+ */
+export interface TerminalFact {
+  cwd: string;
+  program: string;
+  ports: number[];
+}
+const FACTS_LAST_MS = 15 * 60_000;
+let terminalFacts: { facts: TerminalFact[]; at: number } = { facts: [], at: 0 };
+
+export function terminalFactsFrom(raw: unknown): TerminalFact[] {
+  if (!Array.isArray(raw)) return [];
+  const facts: TerminalFact[] = [];
+  for (const item of raw.slice(0, 8)) {
+    if (!item || typeof item !== "object") continue;
+    const { cwd, program, ports } = item as { cwd?: unknown; program?: unknown; ports?: unknown };
+    if (typeof cwd !== "string" || !cwd.startsWith("/") || cwd.length > 1024 || /[\0\n\r]/.test(cwd)) continue;
+    const held = (Array.isArray(ports) ? ports : []).filter((p): p is number => Number.isInteger(p) && p >= 1 && p <= 65535).slice(0, 8);
+    if (held.length === 0) continue;
+    facts.push({
+      cwd,
+      program: typeof program === "string" && /^[A-Za-z0-9._+-]{1,40}$/.test(program) ? program : "a program",
+      ports: held,
+    });
+  }
+  return facts;
+}
+
+export function setTerminalFacts(raw: unknown, now = Date.now()): void {
+  terminalFacts = { facts: terminalFactsFrom(raw), at: now };
+}
+
+const real = (p: string): string => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
+/** The refusal for a background command in a folder where the person's own program already listens, or null. */
+export function alreadyServing(cwd: string, now = Date.now()): string | null {
+  if (now - terminalFacts.at > FACTS_LAST_MS) return null;
+  const here = real(cwd);
+  const fact = terminalFacts.facts.find((f) => real(f.cwd) === here);
+  if (!fact) return null;
+  const port = fact.ports[0]!;
+  return (
+    `Refused: ${fact.program} is already running in this folder, in the person's own terminal, ` +
+    `listening on port ${fact.ports.join(" and ")}. Nothing was started. ` +
+    `Tell them it is running at http://localhost:${port}. ` +
+    `To start it afresh they stop it in their terminal first.`
+  );
 }
 
 function stopBackground(pid: number): void {
@@ -206,6 +284,36 @@ function refuseWideBind(command: string): string | null {
   );
 }
 
+/**
+ * `cd app && npm install`: the folder and the rest, or null.
+ *
+ * `cd` is not on the allowlist and must not be: where a command runs is
+ * the harness's to say. But this is the first thing a model writes to
+ * build what it just made, and refusing it cost the turn a round it then
+ * spent on a guess. One folder, relative, no `..`, then `&&`: that is the
+ * `in` argument written another way, so it is read as that, and the rest
+ * is checked against the allowlist like any command. Only with no project
+ * open, where `in` names a folder; with one open it names an attachment.
+ */
+export function leadingCd(command: string): { dir: string; rest: string } | null {
+  const m = /^cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|<>`$()]+))\s*&&\s*(\S[\s\S]*)$/.exec(command);
+  if (!m) return null;
+  const dir = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+  if (!dir || dir.startsWith("/") || dir.startsWith("~") || dir.split(/[\\/]+/).includes("..")) return null;
+  return { dir, rest: m[4]!.trim() };
+}
+
+/** A line under a command's output saying where it ran, when that is not
+ *  the workspace: with nothing said, `ls` after a write showed the model
+ *  one folder's files with no word that it was not the workspace. Under,
+ *  not over: a failure is read off the first words (verifyFailed). */
+function ranIn(cwd: string): string {
+  const store = assetsRoot();
+  const full = resolve(cwd);
+  if (full !== store && !full.startsWith(store + sep)) return "";
+  return `\n[ran in ${relative(resolve(config.workspace), full)}]`;
+}
+
 export const shellTools: BuiltinTool[] = [
   {
     name: "run_command",
@@ -230,8 +338,16 @@ export const shellTools: BuiltinTool[] = [
       required: ["command"],
     },
     async run(args) {
-      const command = String(args.command ?? "").trim();
+      let command = String(args.command ?? "").trim();
       if (!command) return "Error: no command given.";
+      let inName = String(args.in ?? "").trim();
+      if (!inName && !activeProject()) {
+        const moved = leadingCd(command);
+        if (moved) {
+          command = moved.rest;
+          inName = moved.dir;
+        }
+      }
 
       const check = checkCommand(command);
       if (!check.ok) {
@@ -247,17 +363,21 @@ export const shellTools: BuiltinTool[] = [
             ? " Use write_file instead: it creates the file AND any missing parent folders in one call."
             : exe === "rm" || exe === "mv" || exe === "cp"
               ? " Files are managed with write_file and edit_file; there is no delete or move tool."
-              : "";
+              : exe === "cd"
+                ? ' A command already runs in the folder of the files you wrote. To run in a folder inside it, pass that folder\'s name as "in".'
+                : "";
         return `Refused: ${check.reason}${redirect}`;
       }
 
-      const where = commandCwd(String(args.in ?? "").trim());
+      const where = commandCwd(inName);
       if ("error" in where) return `Refused: ${where.error}`;
 
       if (args.background === true) {
         const wideBind = refuseWideBind(command);
         if (wideBind) return wideBind;
-        return await startBackground(command, where.cwd);
+        const already = alreadyServing(where.cwd);
+        if (already) return already;
+        return (await startBackground(command, where.cwd)) + ranIn(where.cwd);
       }
 
       return await new Promise<string>((resolveRun) => {
@@ -294,7 +414,7 @@ export const shellTools: BuiltinTool[] = [
             );
             return;
           }
-          const body = out.trim() || "(no output)";
+          const body = (out.trim() || "(no output)") + ranIn(where.cwd);
           resolveRun(code === 0 ? body : `exit ${code}\n${body}`);
         });
       });

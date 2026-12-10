@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readFile, writeFile, readdir, mkdir, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { config } from "../config.js";
@@ -184,6 +184,29 @@ export function safePath(userPath: string, opts: { forWrite?: boolean } = {}): s
 
 /** The attached folder a path is inside, if any: where a new file is the
  *  user's own and the store only gets a pointer to it. */
+/**
+ * Whether this text can stand in for the file at that path: the file is
+ * there, the text is another version of it, and it is long enough to be
+ * the file and not a piece of it. Asked before the harness writes a file
+ * the model put in its reply (agent.ts): a snippet under a file's name
+ * must never replace the file. A file that is not there yet is a "no",
+ * because where a new file belongs is the tool's question to answer with
+ * the model's call, and there was no call.
+ */
+export function replacesWholeFile(path: string, content: string): boolean {
+  try {
+    const target = safePath(path);
+    if (!existsSync(target) || !statSync(target).isFile()) return false;
+    const before = readFileSync(target, "utf8");
+    if (before.trim() === content.trim()) return false;
+    const was = before.trim().split("\n").length;
+    const now = content.trim().split("\n").length;
+    return now >= 5 && now >= was * 0.6;
+  } catch {
+    return false;
+  }
+}
+
 function mountHolding(abs: string): { alias: string; path: string } | null {
   for (const list of [activeProject()?.attachments ?? [], conversationMounts()]) {
     for (const a of list) {

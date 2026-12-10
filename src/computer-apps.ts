@@ -138,22 +138,28 @@ export function appsStatus(probe?: Probe): AppsStatus {
 
 /** The command that opens `path` in `editor`, at `line` when the editor's
  *  launcher can take one. Without a launcher, macOS `open -a` opens the
- *  path in the bundle, line ignored. Pure, so it is testable per editor. */
-export function editorCommand(editor: InstalledEditor, path: string, line?: number): { bin: string; args: string[] } | null {
+ *  path in the bundle, line ignored. Pure, so it is testable per editor.
+ *
+ *  `folder` is the folder the file belongs to (an asset of several files):
+ *  it goes first, so the editor opens it as the window's folder and the
+ *  file as a tab in it, with the tree beside. Every launcher here takes
+ *  several paths; only VSCodium's has been run that way. */
+export function editorCommand(editor: InstalledEditor, path: string, line?: number, folder?: string | null): { bin: string; args: string[] } | null {
+  const first = folder && folder !== path ? [folder] : [];
   if (editor.cliPath) {
     const at = line && line > 0 ? line : null;
     switch (editor.goto) {
       case "dash-g":
-        return { bin: editor.cliPath, args: at ? ["-g", `${path}:${at}`] : [path] };
+        return { bin: editor.cliPath, args: [...first, ...(at ? ["-g", `${path}:${at}`] : [path])] };
       case "colon":
-        return { bin: editor.cliPath, args: [at ? `${path}:${at}` : path] };
+        return { bin: editor.cliPath, args: [...first, at ? `${path}:${at}` : path] };
       case "dash-l":
-        return { bin: editor.cliPath, args: at ? ["-l", String(at), path] : [path] };
+        return { bin: editor.cliPath, args: [...first, ...(at ? ["-l", String(at), path] : [path])] };
       case "plus":
-        return { bin: editor.cliPath, args: at ? [`+${at}`, path] : [path] };
+        return { bin: editor.cliPath, args: [...first, ...(at ? [`+${at}`, path] : [path])] };
     }
   }
-  if (editor.appPath && process.platform === "darwin") return { bin: "open", args: ["-a", editor.appPath, path] };
+  if (editor.appPath && process.platform === "darwin") return { bin: "open", args: ["-a", editor.appPath, ...first, path] };
   return null;
 }
 
@@ -162,8 +168,8 @@ export function editorCommand(editor: InstalledEditor, path: string, line?: numb
  *  from the model or a client straight to the shell. */
 export function openInEditor(
   absPath: string,
-  opts: { line?: number; editorId?: string | null; probe?: Probe; launch?: (bin: string, args: string[]) => void } = {},
-): { ok: true; editor: { id: string; name: string } } | { ok: false; reason: string } {
+  opts: { line?: number; editorId?: string | null; folder?: string | null; probe?: Probe; launch?: (bin: string, args: string[]) => void } = {},
+): { ok: true; editor: { id: string; name: string }; folder: string | null } | { ok: false; reason: string } {
   const installed = installedEditors(opts.probe);
   const editor = opts.editorId ? (installed.find((e) => e.id === opts.editorId) ?? null) : effectiveEditor(opts.probe).editor;
   if (!editor) {
@@ -177,7 +183,7 @@ export function openInEditor(
           : "Several editors are installed and none is chosen — pick one under Settings.",
     };
   }
-  const cmd = editorCommand(editor, absPath, opts.line);
+  const cmd = editorCommand(editor, absPath, opts.line, opts.folder);
   if (!cmd) return { ok: false, reason: `${editor.name} has no launcher Enio can call.` };
   const launch =
     opts.launch ??
@@ -189,7 +195,7 @@ export function openInEditor(
       child.unref();
     });
   launch(cmd.bin, cmd.args);
-  return { ok: true, editor: { id: editor.id, name: editor.name } };
+  return { ok: true, editor: { id: editor.id, name: editor.name }, folder: opts.folder && opts.folder !== absPath ? opts.folder : null };
 }
 
 /* -------------------------------------------------------------- the phrase */

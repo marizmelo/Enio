@@ -12,11 +12,14 @@ import {
   unregisterModelClient,
 } from "./model-clients.js";
 import { canRunMaple, isWindows, whyNoMaple } from "./platform.js";
+import { cannotServe, isOwnLlamaServer, llamaServerArgs, llamaServerPath } from "./llama-runtime.js";
+import { catalogueModel } from "./model-catalogue.js";
 import {
   MAPLE,
+  SwitchRefused,
+  cannotSwitch,
   currentModelId,
   currentModelLabel,
-  currentModelPath,
   modelIsCached,
   setModelId,
   setMachineBaseUrl,
@@ -82,7 +85,9 @@ export function modelServerPid(): number | null {
       // prevent.
       const isModelServer =
         /(python[\d.]*|Enio Model)["']?\s+-m\s+mlx_lm\.server/.test(match[2]!);
-      if (pid !== process.pid && isModelServer) {
+      // The other runtime, and only one Enio started: a llama-server the
+      // person runs for something else is not waited for and not stopped.
+      if (pid !== process.pid && (isModelServer || isOwnLlamaServer(match[2]!))) {
         return pid;
       }
     }
@@ -148,6 +153,57 @@ export function modelServerArgs(modelPath: string): string[] {
     "--port", modelServerPort(),
     ...draftArgs(),
   ];
+}
+
+/** What starts the server for one model: the program, its arguments, where
+ *  it runs, and how long a first load may take before it is called stuck. */
+export interface ServerCommand {
+  bin: string;
+  args: string[];
+  cwd: string;
+  seconds: number;
+}
+
+/**
+ * The command for a model, whichever runtime serves it. One function
+ * because there are two places that spawn the server (`enio up`, which the
+ * desktop launches, and startMaple) and a model that one of them cannot
+ * start is a model that works from a terminal and not from the window.
+ *
+ * Throws, in words for the person, when the runtime the model needs is not
+ * on this machine.
+ */
+export function modelServerCommand(id: string = currentModelId()): ServerCommand {
+  const entry = catalogueModel(id);
+  if (entry?.runtime === "llamacpp") {
+    const refused = cannotServe(id);
+    if (refused) throw new Error(refused);
+    // mlx_lm fetches what it is missing; llama-server exits on a path that
+    // is not there, and the only account of it would be a line in the log.
+    if (!modelIsCached(id)) {
+      throw new Error(
+        `${entry.label} is the chosen model and its files are not on this computer.\n` +
+          `Download it from the model picker (Other models…), or choose another:  enio models use <model>\n`,
+      );
+    }
+    return {
+      bin: llamaServerPath()!,
+      args: llamaServerArgs(entry, modelServerPort()),
+      cwd: config.dataDir,
+      // 45 seconds measured for 17GB from a warm disk; a cold one reads all
+      // of it first.
+      seconds: 240,
+    };
+  }
+  if (!existsSync(venvPythonPath())) {
+    throw new Error(
+      `No model runtime found at ${config.runtimeDir}\n\n` +
+        `Install it with:   bash install.sh\n` +
+        `Point elsewhere:   ENIO_DIR=/path/to/runtime\n`,
+    );
+  }
+  const path = id === MAPLE ? join(config.runtimeDir, "maple-2bit-mlx") : id;
+  return { bin: modelServerBinary(), args: modelServerArgs(path), cwd: config.runtimeDir, seconds: 90 };
 }
 
 /**
@@ -260,8 +316,37 @@ export function claimModelServer(): void {
  * Only meaningful for our own server; a switched model on Ollama's system
  * service is Ollama's business.
  */
+/**
+ * A switch is under way in this process: the old server has been stopped,
+ * or is about to be, and the new one is not answering yet.
+ *
+ * The window's launcher asks (GET /ping). A switch stops the server the
+ * launcher started, on purpose, and the launcher took that for a crash:
+ * "Model server stopped unexpectedly (code 0)" over the whole window, for
+ * as long as the new model took to load, on a switch that was working.
+ */
+let switching = false;
+export const modelSwitching = (): boolean => switching;
+
 export async function switchModel(id: string, opts: EnsureOptions): Promise<void> {
+  // Before the choice is written: a switch this Enio cannot make must leave
+  // the machine's choice alone, and "previous" below must never be a name
+  // that came from the launch (see cannotSwitch).
+  // And a model whose runtime is not on this machine is refused here too,
+  // while the server that works is still up: stopping it first would trade
+  // a working model for ninety seconds of nothing and a revert.
+  const refused = cannotSwitch() ?? cannotServe(id);
+  if (refused) throw new SwitchRefused(refused);
   const previous = currentModelId();
+  switching = true;
+  try {
+    await swap(id, previous, opts);
+  } finally {
+    switching = false;
+  }
+}
+
+async function swap(id: string, previous: string, opts: EnsureOptions): Promise<void> {
   setModelId(id);
 
   const pid = modelServerPid();
@@ -437,15 +522,6 @@ async function startMaple(opts: EnsureOptions): Promise<RunningBackend> {
     );
   }
 
-  const venvPython = venvPythonPath();
-  if (!existsSync(venvPython)) {
-    throw new Error(
-      `No model runtime found at ${config.runtimeDir}\n\n` +
-        `Install it with:   bash install.sh\n` +
-        `Point elsewhere:   ENIO_DIR=/path/to/runtime\n`,
-    );
-  }
-
   // Already starting under another launcher: wait for it rather than adding a
   // second copy of a five-gigabyte process.
   const existing = modelServerPid();
@@ -475,8 +551,12 @@ async function startMaple(opts: EnsureOptions): Promise<RunningBackend> {
   // working without a surprise download.
   let id = currentModelId();
   if (id !== MAPLE && !modelIsCached(id)) {
-    const wanted = await opts.confirm(`Download ${id}? (a few GB, one time)`);
-    if (!wanted) {
+    // mlx_lm fetches a missing MLX model itself once it is told to load it,
+    // which is what a yes here means. Nothing fetches a model that names
+    // its files but the downloader, so that one is never asked about: it is
+    // a no, and the way to get it is the model picker.
+    const fetched = catalogueModel(id)?.files ? false : await opts.confirm(`Download ${id}? (a few GB, one time)`);
+    if (!fetched) {
       if (existsSync(join(config.runtimeDir, "maple-2bit-mlx", "config.json"))) {
         opts.log(`Weights for ${id} are not downloaded — serving Maple instead`);
         id = MAPLE;
@@ -488,8 +568,7 @@ async function startMaple(opts: EnsureOptions): Promise<RunningBackend> {
       }
     }
   }
-  const modelPath = id === MAPLE ? join(config.runtimeDir, "maple-2bit-mlx") : currentModelPath();
-  const label = id === MAPLE ? "Maple" : currentModelLabel();
+  const label = id === MAPLE ? "Maple" : (catalogueModel(id)?.label ?? currentModelLabel());
 
   // Something already answers on the port but is not a model server (the
   // probe above said so). Docker Desktop forwards container ports to
@@ -497,13 +576,12 @@ async function startMaple(opts: EnsureOptions): Promise<RunningBackend> {
   // and the only evidence would be a line in model-server.log. Say it here.
   await moveOffHeldPort(opts.log);
 
-  const child = spawn(
-    modelServerBinary(),
-    modelServerArgs(modelPath),
-    { cwd: config.runtimeDir, stdio: ["ignore", log, log] },
-  );
+  // After the port is settled: the command carries it. A model whose
+  // runtime is missing says so here, before anything is spawned.
+  const command = modelServerCommand(id);
+  const child = spawn(command.bin, command.args, { cwd: command.cwd, stdio: ["ignore", log, log] });
 
-  await waitForServer(child, opts, 90, `Starting ${label} — first load reads the weights`, logPath);
+  await waitForServer(child, opts, command.seconds, `Starting ${label} — first load reads the weights`, logPath);
 
   // Registered even though we started it: by the time we exit, a CLI or the
   // desktop may have attached, and starting it does not entitle us to end it.

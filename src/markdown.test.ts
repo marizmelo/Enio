@@ -100,3 +100,41 @@ describe("trailing citations move onto the subject", () => {
     assert.match(html, /<strong>Kept<\/strong>/);
   });
 });
+
+describe("a reply's cd into the store is drawn in full", async () => {
+  const { cdInFull } = await import(require.resolve("../desktop/renderer/src/lib/store-paths.js"));
+  const root = "/Users/me/enio-workspace/assets";
+  const block = (code: string, lang = "bash") => "To run it:\n```" + lang + "\n" + code + "\n```\nDone.";
+
+  test("the owner's reply: the first line is the folder's full path, the rest as written", () => {
+    const out = cdInFull(block("cd assets/2026-12-09-1936-react-todo-app\nnpm install\nnpm run dev"), root);
+    assert.equal(out, block("cd /Users/me/enio-workspace/assets/2026-12-09-1936-react-todo-app\nnpm install\nnpm run dev"));
+  });
+
+  test("a folder inside it, a quoted one, one with more on the line, and a prompt sign", () => {
+    assert.match(cdInFull(block("cd assets/2026-x/app/ && npm i"), root), /\ncd \/Users\/me\/enio-workspace\/assets\/2026-x\/app && npm i\n/);
+    assert.match(cdInFull(block('cd "assets/2026-x/my app"'), root), /\ncd '\/Users\/me\/enio-workspace\/assets\/2026-x\/my app'\n/);
+    assert.match(cdInFull(block("$ cd ./assets/2026-x", "sh"), root), /\n\$ cd \/Users\/me\/enio-workspace\/assets\/2026-x\n/);
+    assert.match(cdInFull(block("cd assets/2026-x", ""), root), /\ncd \/Users\/me\//, "a block that names no language is as often a shell's");
+    assert.match(cdInFull(block("cd assets/it's"), "/Users/o'neil/ws/assets"), /cd '\/Users\/o'\\''neil\/ws\/assets\/it'\\''s'/);
+  });
+
+  test("everything else is left exactly as it was written", () => {
+    for (const text of [
+      block("cd my-project\nnpm install"), // the person's own folder
+      block("cd ~/assets/x"),
+      block("cd /srv/assets/x"),
+      block("cd assets/../../etc"), // not a path into the store
+      block("ls assets/2026-x"), // only cd: any other word may be an argument, not a place
+      block("echo cd assets/2026-x"),
+      block("cd assets/2026-x", "js"), // not a shell
+      "Run `cd assets/2026-x` and then npm install.", // prose: the path under the reply says where
+      block("cd src/assets/icons"),
+    ]) assert.equal(cdInFull(text, root), text, text);
+  });
+
+  test("with no store known, or one that is not a full path, nothing is changed", () => {
+    const text = block("cd assets/2026-x");
+    for (const none of ["", undefined, null, "assets", "C:assets"]) assert.equal(cdInFull(text, none), text);
+  });
+});

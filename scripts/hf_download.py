@@ -10,6 +10,15 @@ directory (which install.sh supports, and which this machine has done) leaves
 it pointing at a python that no longer exists. `python -m` has no shebang to go
 stale.
 
+    hf_download.py <repo_id>
+    hf_download.py <repo_id> --revision <commit> <file> [<file> ...]
+
+The second form fetches only the files named, at one commit. It is for a repo
+that holds more than the model: a GGUF repo is every quantisation side by
+side, and the whole of one is hundreds of gigabytes nobody asked for. The
+commit is required with it, because a file name in a repo that moves is
+whatever was last pushed under that name.
+
 Progress is emitted as JSON lines on stdout, one object per line:
 
     {"phase": "plan", "total": 4207392768, "files": 13, "cached": 2}
@@ -40,13 +49,21 @@ def emit(**fields):
 
 
 def main() -> int:
-    if len(sys.argv) < 2:
-        emit(phase="error", message="usage: hf_download.py <repo_id>")
+    args = sys.argv[1:]
+    if not args:
+        emit(phase="error", message="usage: hf_download.py <repo_id> [--revision <commit> <file> ...]")
         return 2
-    repo_id = sys.argv[1]
+    repo_id = args[0]
+    # What every call below is narrowed by. Empty for a whole repo.
+    only = {}
+    if len(args) > 1:
+        if args[1] != "--revision" or len(args) < 4:
+            emit(phase="error", message="named files need --revision <commit> before them")
+            return 2
+        only = {"revision": args[2], "allow_patterns": args[3:]}
 
     try:
-        plan = snapshot_download(repo_id, dry_run=True)
+        plan = snapshot_download(repo_id, dry_run=True, **only)
     except Exception as err:  # noqa: BLE001 -- the message is the whole point
         emit(phase="error", message=f"{type(err).__name__}: {err}")
         return 1
@@ -60,7 +77,7 @@ def main() -> int:
         # one: re-resolving the snapshot path is cheap, but a caller that sees
         # no progress at all cannot tell "done instantly" from "stuck".
         try:
-            emit(phase="done", path=snapshot_download(repo_id, local_files_only=True))
+            emit(phase="done", path=snapshot_download(repo_id, local_files_only=True, **only))
             return 0
         except Exception as err:  # noqa: BLE001
             emit(phase="error", message=f"{type(err).__name__}: {err}")
@@ -111,7 +128,7 @@ def main() -> int:
     Reporting.last_emitted = [0]
 
     try:
-        path = snapshot_download(repo_id, tqdm_class=Reporting)
+        path = snapshot_download(repo_id, tqdm_class=Reporting, **only)
     except Exception as err:  # noqa: BLE001
         emit(phase="error", message=f"{type(err).__name__}: {err}")
         return 1

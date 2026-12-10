@@ -40,6 +40,25 @@ export async function setEditor(id) {
   return next;
 }
 
+/** The folder a file is in, as a full path: what a terminal needs. */
+export function folderOf(path) {
+  return call(`/computer/apps/folder?path=${encodeURIComponent(path)}`).then((d) => d.folder ?? "");
+}
+
+/**
+ * The store's folder as a full path, asked once: it does not move while
+ * the window is open. A failed ask (nothing made yet, so no folder) is not
+ * kept, and the next reply asks again.
+ */
+let store = null;
+export function storeFolder() {
+  store ??= folderOf("assets").catch(() => {
+    store = null;
+    return "";
+  });
+  return store;
+}
+
 /** Open a path (alias grammar) in the editor in effect, or a named one. */
 export function openInEditor(path, line, editor) {
   return call("/computer/apps/open", { method: "POST", body: JSON.stringify({ path, line, editor }) });
