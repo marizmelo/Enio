@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Brain, Check, Copy, Cpu, Globe, Square, ThumbsUp, Volume2 } from "lucide-react";
+import { ArrowUpRight, Brain, Check, Copy, Cpu, Globe, GraduationCap, Square, ThumbsUp, Volume2 } from "lucide-react";
 import { TipButton } from "@/components/TipButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +16,7 @@ import { speakAll, stopSpeaking } from "@/lib/speech";
  * Under the message rather than beside it: these act on a finished reply, and
  * putting them inline would put them in the way of reading it.
  */
-export function MessageActions({ content, canSpeak = true, onAskBigger, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer }) {
+export function MessageActions({ content, canSpeak = true, onAskBigger, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
   const [copied, setCopied] = useState(false);
   const [playing, setPlaying] = useState(false);
 
@@ -85,6 +85,19 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, gap = fa
           onClick={onRemember}
         >
           <Brain className="size-3.5" />
+        </TipButton>
+      )}
+      {/* The opposite of Good answer, and not the escape hatch beside it.
+          The arrow gets this question answered by something bigger; this
+          asks what Enio should have done, and whether the miss was the
+          model's or Enio's, so that the next one like it goes better. */}
+      {onTeach && (
+        <TipButton
+          tip={teaching ? "Teaching…" : "Not right — ask a bigger model what should have happened"}
+          className={`size-7 ${teaching ? "text-sky-600" : ""}`}
+          onClick={onTeach}
+        >
+          <GraduationCap className="size-3.5" />
         </TipButton>
       )}
       {/* The escape hatch for a disappointing answer. On every reply, not

@@ -15,6 +15,8 @@ import { handle as apps } from "./apps-routes.js";
 import { handle as assets } from "./assets-routes.js";
 import { handle as outbox } from "./outbox-routes.js";
 import { handle as plans } from "./plans-routes.js";
+import { handle as teach } from "./teach-routes.js";
+import type { Registry } from "../tools/index.js";
 
 /**
  * The per-feature route modules, tried in order after the auth gate.
@@ -27,8 +29,11 @@ export interface RouteContext {
   /** Builds the tool registry again, for a change that adds or removes
    *  tools. Absent when the caller holds a fixed registry. */
   rebuildRegistry?: () => Promise<unknown>;
+  /** The registry as it is now, for a route that has to say which agent
+   *  holds which tool. */
+  registry?: () => Registry;
 }
 
 type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
 
-export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, computerApps, apps, assets, outbox, plans];
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, computerApps, apps, assets, outbox, plans, teach];

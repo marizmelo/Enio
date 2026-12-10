@@ -282,6 +282,37 @@ request style read from that provider's own reference, never assumed from
 another's: Grok documents a different form from OpenAI's, and GitHub Copilot
 has no key at all, only its CLI.
 
+**Teach writes a file and reads an answer; a person sends it and a person
+keeps what is kept.** Under a reply, Teach puts the turn to a bigger model
+to learn what the reply should have been and whose miss it was
+(`src/teach.ts`). It is three presses: the harness writes a hand-off file
+from the trace, the hand-off's own button sends it, and the corrected reply
+is saved as an exemplar by the route the thumbs-up uses. Five things not to
+undo. `teach.ts` sends nothing and asks no model, so this is not a third
+place a send to a cloud model is written; `teach.test.ts` walks its source
+and the route's for a sender, and holds that only the route reaches it. The
+file is the harness's, from the trace, and not a model's composition as the
+ask-bigger-model hand-off is: what the turn was given has to be what it was
+given. Whose miss it was is read off what the bigger model says it would
+have called, against who holds that tool today (`readTeaching`): a tool
+this agent holds or none is the model's, another agent's is routing,
+nobody's is a capability Enio lacks, and "not enough" is Enio's. Every
+sentence of the verdict is the harness's; the model's words are shown as
+its words. An example is offered only for the model's miss: an example
+cannot give an agent a tool, and saved for the other three it teaches the
+model to answer without one. And which turn an answer is about is read off
+the name of the file the run was started with (`TEACH_FILE`), never taken
+from the caller. The file is placed by `placeOwnFile` and not through the
+asset scope, which is one variable for the process: a press can arrive
+while another conversation's turn is writing. Nothing here has been run on
+a real model, cloud or local: whether one answers in the five labelled
+parts, and whether a kept example moves the 4B, are both unknown; the
+window was driven in a plain browser against a stand-in. The
+lesson a bigger model gives is shown and not kept, because a preference is
+in every prompt of every agent and none of that was measured. Not built: a
+local bigger model as the one asked, a way to teach from the terminal, and
+anything that keeps a verdict.
+
 **An app is opened when the person asked for it; otherwise it is
 proposed.** The harness marks every `open_app` call in a conversation with
 whether the message asked for that app (`openAsked` in `agent.ts`), written
@@ -1241,6 +1272,7 @@ src/
   packs.ts        app packs: loads packs/, compiles an action's script, the per-app switch
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
+  teach.ts        a reply put to a bigger model: the file from the trace, the verdict read off the answer
   tasks.ts        scheduler
   suggest.ts      mines traces for what's worth automating
   vision.ts       images → text

@@ -91,6 +91,7 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   avatar: "The face.",
   cloud: "Cloud models: whether a key is held (never the key), which model answers, a send a person pressed.",
   handoffs: "Hand-offs to a bigger model.",
+  teach: "A reply put to a bigger model: writing the file, and reading what the answer says about the turn.",
   library: "The library of the person's own documents.",
   meetings: "Meeting recordings.",
   memory: "What memory holds: facts, preferences, gaps, summaries, the graph.",

@@ -609,7 +609,7 @@ async function handle(
    */
   // Feature routes, one module each — see src/routes/index.ts.
   for (const handleFeature of FEATURE_ROUTES) {
-    if (await handleFeature(req, res, url, { rebuildRegistry })) return;
+    if (await handleFeature(req, res, url, { rebuildRegistry, registry: () => registry })) return;
   }
   if (req.method === "POST" && url.pathname === "/v1/audio/warm") {
     void warmVoice();

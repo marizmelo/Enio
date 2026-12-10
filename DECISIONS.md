@@ -10784,3 +10784,97 @@ not the teacher's choice: the search-heavy families are what overrode
 the stop) and to do something with `thread`. And the measure stays the
 one the seventh run left: 37 tool-choice tasks and 12 abstention probes,
 two seeds, or not at all.
+
+### Teach: a bigger model is asked what it would have done, and the harness says whose miss it was (December 2026)
+
+The owner's intention, in their words: "everytime I see some deficiency
+on Enio I could use the larger cloud model to improve it or teach it to
+do the right thing (and remember the right thing to do)", and "also
+understand when the deficiency is the model used, vs Enio capabilities".
+The teacher's replay above does neither: it is a batch over turns the
+harness flagged, a local teacher only, and it changes nothing in Enio.
+
+What Enio already had was the two halves, not joined. A hand-off sends a
+file a person read to a cloud model on their press. An exemplar is a
+question and a good answer, shown for similar questions, working at once
+and removed with one call. Teach is the join, and it adds no way out of
+the machine and no way into memory:
+
+1. Under a reply, the harness writes a hand-off file from the trace: the
+   person's note, the instructions the turn was served under, the tools
+   that agent holds, the request, each step, the reply.
+2. The hand-off's own button sends it.
+3. The answer is read by the harness, and the corrected reply can be kept
+   as an exemplar by a press of its own.
+
+**Whose miss it was is read off an action, not asked as an opinion.** The
+file asks the bigger model what it would have done in the assistant's
+place, with those instructions and tools and nothing else: the first call
+it would have made, whether what it was given was enough, the reply, and
+one sentence of lesson. The harness then looks the named tool up. Held by
+this agent, or no call: the model had what it needed. Held by another
+agent: routing. Held by nobody: a capability Enio lacks. "Not enough":
+Enio's, with what was missing in the bigger model's own words.
+
+Rejected:
+
+- **Asking the bigger model "was this the model's fault or the
+  product's?"** It has never seen Enio. It can say what it would do with
+  what is on the page; which agent holds which tool is a fact the harness
+  holds.
+- **A real replay through a cloud model, with tools.** That is what tells
+  most, and it is a second sender of the person's own conversation, a tool
+  loop driven by a provider's answers, and the files of the working folder
+  leaving as tool results. The replay script does it with a local teacher
+  and a copy; a cloud version is a different consent and is not built.
+- **Saving the lesson as a preference.** It is the remedy that would reach
+  a wrong tool choice, which an exemplar of text does not. It is also one
+  line in every prompt of every agent, written by a model that has seen
+  one turn, capped at twelve with the person's own. Shown, not kept, until
+  something measures what one does.
+- **An example for every verdict.** For a missing tool it teaches the
+  model to answer without one.
+- **Writing the file inside the asset scope.** The scope is one variable
+  for the process, and a press can arrive mid-turn in another
+  conversation. `placeOwnFile` writes the folder and its origin without
+  touching it.
+- **A third route that sends.** `POST /teach` writes; `GET /teach/<run>`
+  reads. Neither names a sender, and a test holds that.
+
+What it cannot see, each of which bounds a verdict:
+
+- The tools are today's. The trace keeps the instructions and not the tool
+  definitions, as the replay found.
+- The conversation before the turn is not in the file. A reply that was
+  wrong because of an earlier message is judged without it.
+- One answer about one turn. The 4B moves by about a task between two
+  identical runs, and the window says "a pointer, not a measurement"
+  under every verdict.
+- A reply written without the result of a tool that never ran is the
+  bigger model's account of what a reply should do. The window says so
+  above the box; nothing stops it being kept.
+
+Run: `teach.test.ts`, 31 tests, against a stand-in CLI agent that prints
+a written answer; the full suite. Not run: any real model, cloud or
+local, so it is not known whether one answers in the five labelled parts
+(the reading takes them in bold or as a list, and says so when it cannot
+read them), and not known whether a kept example changes what the 4B
+does with the next request like it.
+
+The window's half was driven once, in the bundle served to a plain
+browser, against a scratch agent on its own port and data folder with a
+stand-in model and a script standing where the `claude` CLI would: a
+request, the reply, Teach, a note, Write the file, Ask, the verdict, Keep
+as an example, and the row read back out of the scratch store. Not seen:
+the file opening beside the conversation, which is the main process
+reading it and has no stand-in in a browser; the Electron window; any
+width but 1024 and one look at 375, where the panel wraps and the file
+beside it takes most of the width, as it does for any file.
+
+Not built: a local bigger model as the one asked (it cannot be loaded
+beside the 4B on 24 GB, and the hand-off has no such runner); teaching
+from the terminal, which has no way to run a hand-off; a count of
+verdicts kept anywhere. That last would be the instrument: twenty
+verdicts by agent say where Enio is short better than any one of them,
+and it is state that would outlive its turns, so it is a decision of its
+own.

@@ -4,6 +4,7 @@ import { Thinking } from "@/components/Thinking";
 import { Widget } from "@/components/Widget";
 import { AttachmentPreviews } from "@/components/AttachmentPreviews";
 import { SendToAi } from "@/components/SendToAi";
+import { TeachPanel } from "@/components/TeachPanel";
 import { SourcesFooter } from "@/components/Sources";
 import { MessageActions } from "@/components/MessageActions";
 import { saveExemplar } from "@/lib/conversations";
@@ -63,6 +64,7 @@ export function Message({
   onOpenPanel = null,
 }) {
   const [remembering, setRemembering] = useState(false);
+  const [teaching, setTeaching] = useState(false);
   // Which tool badge is open, if any. One at a time: the panel sits under the
   // whole row, so two open at once would read as one list.
   const [openTool, setOpenTool] = useState(null);
@@ -284,6 +286,17 @@ export function Message({
           onGoodAnswer={
             !isUser && question ? () => saveExemplar(question, content) : undefined
           }
+          onTeach={!isUser && question ? () => setTeaching((v) => !v) : undefined}
+          teaching={teaching}
+        />
+      )}
+      {teaching && (
+        <TeachPanel
+          question={question ?? ""}
+          answer={content}
+          sessionId={sessionId}
+          onOpenArtifact={onOpenArtifact}
+          onClose={() => setTeaching(false)}
         />
       )}
       {remembering && (

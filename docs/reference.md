@@ -290,6 +290,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/settings` | The desktop control switch. | `src/server.ts` |
 | `/skills` | Skills and their source. | `src/routes/skills-routes.ts` |
 | `/tasks` | Schedules, the machinery under an automation's schedule. | `src/routes/tasks-routes.ts` |
+| `/teach` | A reply put to a bigger model: writing the file, and reading what the answer says about the turn. | `src/routes/teach-routes.ts` |
 | `/v1` | The OpenAI-shaped paths: a turn (/v1/chat/completions), the model list, transcription and speech. | `src/server.ts` |
 
 ## Adding something

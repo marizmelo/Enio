@@ -382,6 +382,34 @@ export function placeNewFile(name: string): string {
   return target;
 }
 
+/**
+ * A file the harness writes when no turn is running and a person asked for
+ * it by a press (a teach file). It is an asset of its own, with its own
+ * origin, and it does not go through the scope: that is one variable for
+ * the process, and a press can arrive while a turn in another conversation
+ * is writing files, whose folder and whose request this must not take.
+ */
+export function placeOwnFile(meta: AssetMeta, name: string): string {
+  const folder = unusedFolder(slugFor(name, meta.request));
+  const target = resolve(folder, name);
+  if (!within(folder, target) || target === folder) throw new Error("Path escapes the asset being made.");
+  const project = activeProject();
+  writeOrigin(folder, {
+    id: basename(folder),
+    createdAt: Date.now(),
+    request: meta.request.replace(/\s+/g, " ").trim().slice(0, 500),
+    agents: meta.agent ? [meta.agent] : [],
+    source: meta.source,
+    automation: meta.automation,
+    conversationId: meta.conversationId,
+    conversationTitle: conversationTitle(meta.conversationId, meta.request),
+    projectId: project?.id ?? null,
+    projectName: project?.name ?? null,
+  });
+  originCache = null;
+  return target;
+}
+
 /* ---------------------------------------------------------------- listing */
 
 let originCache: { at: number; origins: AssetOrigin[] } | null = null;
