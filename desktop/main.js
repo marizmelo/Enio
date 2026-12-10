@@ -730,13 +730,13 @@ function createTray() {
  * that does not finish. The format is one pid per line and the liveness test
  * is signal 0, so the two implementations cannot drift far.
  */
-function otherModelClients(ignorePid) {
+function otherModelClients(...ours) {
   try {
     const file = path.join(DATA_DIR, "model-clients");
     return fs.readFileSync(file, "utf8")
       .split("\n")
       .map((line) => Number(line.trim()))
-      .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== ignorePid)
+      .filter((pid) => Number.isInteger(pid) && pid > 0 && !ours.includes(pid))
       .filter((pid) => {
         try {
           process.kill(pid, 0);
@@ -801,9 +801,13 @@ function stopBackends() {
 
   // The model server is shared. If a CLI session is attached, killing it here
   // takes the model out from under someone mid-answer -- so leave it, and let
-  // whichever process is genuinely last shut it down. Our own wrapper's pid is
-  // excluded because it is about to exit and is not a reason to keep anything.
-  const stillNeeded = otherModelClients(modelPid);
+  // whichever process is genuinely last shut it down. Our own wrapper and our
+  // own agent are excluded: both are about to be ended here and neither is a
+  // reason to keep anything. With the agent counted, the server was left for
+  // the agent to stop on its way out, and the agent and the wrapper, ended in
+  // the same moment, each read the other as still using it: neither stopped
+  // it, and a quit window left the model loaded with nobody to use it.
+  const stillNeeded = otherModelClients(modelPid, agentPid);
   if (stillNeeded.length > 0) {
     console.log(
       `[model] leaving the server up — in use by pid ${stillNeeded.join(", ")}`,
@@ -844,10 +848,17 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, "renderer", "dist", "index.html"));
 
   // Closed by the person with a program still running in a terminal: asked
-  // first. A quit that was already answered (or was a signal) is not asked
-  // again.
+  // first. A quit that was already answered is not asked again.
+  let closeAnswered = false;
   mainWindow.on("close", (event) => {
-    if (!quitAnswered && !mayEndShells()) event.preventDefault();
+    if (quitAnswered || closeAnswered) return;
+    const yes = () => {
+      // For this close only: the app can outlive its window, and the next
+      // window's shells are asked about afresh.
+      closeAnswered = true;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    };
+    if (!mayEndShells(yes)) event.preventDefault();
   });
   mainWindow.on("closed", () => {
     mainWindow = null;
@@ -985,26 +996,43 @@ ipcMain.handle("terminal-state", async (event) => {
 });
 
 /**
- * Whether the shells may be ended with the window or the app. With a
- * program running in one, the person is asked: a dev server ended by a
- * stray Cmd+Q is found out later, in a browser tab that stopped loading.
+ * Whether the shells may be ended with the window or the app, now. With a
+ * program running in one the answer is no and the person is asked, and
+ * `onYes` is what a yes then does: a dev server ended by a stray Cmd+Q is
+ * found out later, in a browser tab that stopped loading.
  * Read from the last look the window asked for, so a quit is never held up
  * by a lookup.
  */
-function mayEndShells() {
+function mayEndShells(onYes) {
   const busy = lastTerminalState.filter((t) => t.running && terminals?.list().some((l) => l.id === t.id));
   if (busy.length === 0) return true;
+  // One question at a time: a second Cmd+Q while it is up asks nothing new.
+  if (endQuestion) return false;
   const names = [...new Set(busy.map((t) => t.running))].join(", ");
-  const choice = dialog.showMessageBoxSync(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
-    type: "question",
-    buttons: ["Keep running", "End and close"],
-    defaultId: 0,
-    cancelId: 0,
-    message: busy.length === 1 ? `${names} is still running in the terminal.` : `${busy.length} terminals still have programs running (${names}).`,
-    detail: "Closing ends them.",
-  });
-  return choice === 1;
+  endQuestion = new AbortController();
+  // Never the Sync form: it holds the main process until it is answered,
+  // and the quit that asks nothing (SIGUSR2, below) is heard by that same
+  // process.
+  dialog
+    .showMessageBox(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined, {
+      type: "question",
+      buttons: ["Keep running", "End and close"],
+      defaultId: 0,
+      cancelId: 0,
+      message: busy.length === 1 ? `${names} is still running in the terminal.` : `${busy.length} terminals still have programs running (${names}).`,
+      detail: "Closing ends them.",
+      signal: endQuestion.signal,
+    })
+    .then(({ response }) => {
+      endQuestion = null;
+      if (response === 1) onYes();
+    })
+    .catch(() => {
+      endQuestion = null;
+    });
+  return false;
 }
+let endQuestion = null;
 
 // The renderer makes the chat requests itself (streaming bodies are far easier
 // to consume there), so it needs the key. This is our own trusted page with no
@@ -1896,19 +1924,34 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-// A signal is not a person at the keyboard: whatever sent it is not there
-// to answer a dialog, and a quit that waits on one never ends.
+// The quit that asks nothing, for whatever restarts Enio with nobody at the
+// keyboard: `kill -USR2 <pid>`. The usual signals cannot be it. The runtime
+// takes SIGTERM, SIGINT and SIGHUP for itself and turns each into an
+// ordinary quit, so a handler set here for them never runs, and a `kill`
+// raises the question like Cmd+Q does; one sent to restart Enio left it up
+// overnight on a question nobody was there to answer.
 let quitAnswered = false;
-for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
-  process.on(signal, () => {
-    quitAnswered = true;
-    app.quit();
-  });
-}
+process.on("SIGUSR2", () => {
+  quitAnswered = true;
+  // The question may be up already: it is taken down, as if cancelled.
+  endQuestion?.abort();
+  app.quit();
+  // And a quit that still has not ended is ended. The backends are stopped
+  // by hand, because an exit runs no before-quit.
+  setTimeout(() => {
+    terminals?.closeAll();
+    stopBackends();
+    app.exit(0);
+  }, 6000).unref?.();
+});
 
 app.on("before-quit", (event) => {
   if (!quitAnswered) {
-    if (!mayEndShells()) {
+    const yes = () => {
+      quitAnswered = true;
+      app.quit();
+    };
+    if (!mayEndShells(yes)) {
       event.preventDefault();
       return;
     }

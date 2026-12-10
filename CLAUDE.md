@@ -2398,6 +2398,27 @@ for staleness.
   the window each has a To terminal button. Not fixed: the coder does not
   call `run_command` in the background for this, and has not been made
   to. Enio starting a project's server is still not built.
+- Enio was sent a quit and stayed up overnight on "npm is still running
+  in the terminal". The question was written to be skipped for a signal,
+  by handlers for SIGTERM, SIGINT and SIGHUP that never ran: Electron
+  takes those three itself and turns each into an ordinary quit, so the
+  `kill` raised the question, and the Sync dialog then held the main
+  process, which is the one that hears signals. The question is the
+  non-blocking form now, and `kill -USR2` is the quit that asks nothing
+  (`desktop/main.js`). The mechanism was run alone in a scratch Electron
+  window: USR2 with the question up takes it down and quits. A handler
+  for a signal is checked by sending the signal.
+- Enio was quit and the model server stayed, loaded, with no window and
+  no agent. The window counted its own agent as "another Enio using the
+  model" and left the server for the agent to stop on its way out; the
+  agent and the wrapper were ended in the same moment, each read the list
+  of users with the other still on it, and neither stopped it (the agent
+  also aborted in a native teardown, "mutex lock failed", which is not
+  fixed). The window leaves out both of its own children now and stops
+  the server itself unless a process it did not start is using it
+  (`stopBackends`). The list is read and written back by each process
+  with no lock, so two terminal sessions leaving at once can still do
+  this. Not seen fixed in a real quit.
 - The terminal's last line was cut off at the bottom of the window. The
   padding was on the box the terminal is drawn in, and the fit takes that
   box's whole height for rows. The padding is on a box round it now
