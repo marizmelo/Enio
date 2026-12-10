@@ -10656,3 +10656,131 @@ many rows or many options, a view whose rows are cut by a limit, and a
 board in a reply's card, which is not drawn there at all. Tab was not
 walked through a board by hand; the rows were focused by script.
 
+
+### A teacher's replay: data and a count, and no training (December 2026)
+
+The owner asked how a larger model could teach Enio to do things right.
+Seven adapter runs for the coder already answered the direct version of
+that: each gained four or five tool choices of 37 and lost "not here"
+after two empty looks ("Specialist adapters", above), on a curriculum
+written by hand. So the first step agreed was not another run. It is to
+find out how much material a teacher would give, of what kinds, checked
+by something other than the teacher.
+
+**Built:** `scripts/teacher-replay.mjs` and its judge,
+`scripts/teacher-replay-judge.mjs`, for the coder. It reads the trace
+store for turns the harness had to correct, asks a model on this computer
+to do each again under the system prompt the turn was served under, runs
+that model's calls through Enio's own tools in a copy of the working
+folder, and keeps a turn only when something that ran vouches for it.
+Kept turns are written one a line in the shape the adapter scenarios have
+(`scripts/adapter-data/lib.mjs`), the rest with every reason they were
+dropped, and a report of the counts.
+
+**Chose: kept by what ran, in two kinds.** "Did": files were written, are
+there in the copy, pass a syntax check where their kind has one and the
+project's own check where it has one (`detectVerifyCommand`, the command
+the harness runs after a coder's write), and the reply names no file it
+did not write and no run that did not pass. "Stopped": one or two looks
+came back empty, nothing was written, and the reply says so by the gate's
+own grammar (`ABSTAIN_PHRASES`; the judge holds a copy and a test holds
+the two equal). The second kind is kept on purpose. It is the form every
+gated adapter lost, and a teacher that looks a third time after two empty
+looks is dropped for it, because that is the habit, taught by a bigger
+model.
+
+**Rejected: the teacher's answer as its own warrant, or a judge model.**
+The 35B's one better result on step-bench was a hack that made a wrong
+test pass. So a turn that read something and answered is dropped
+(`answer_only`), though it is the commonest good turn a coder has:
+nothing that ran says the answer is right. It is counted under its own
+reason, so that including it later is decided with a number.
+
+**Rejected: a cloud teacher, in this script.** The turns are the
+person's conversations, so an address that is not loopback is refused
+and no flag allows it (`teacherRefusal`; a test runs the script at three
+such addresses and at port 8090). What was discussed beside that was a
+cloud teacher given only made-up scenarios, behind a flag, with the keys
+`src/cloud.ts` holds. Not built: it would be a third place a send to a
+cloud model is written, and CLAUDE.md allows two and says not to add one.
+It is a decision of its own, and the refusal for that case says "not
+built here" and offers no flag.
+
+**What a trace does not hold, and what was done about each.** These were
+not known before the script was written, and each bounds what a row
+means.
+
+- *No "withdrawn" step.* A withdrawal is not recorded as one. What is
+  recorded is order: a model step that called something is followed by
+  its tool step, and one that called nothing ends the turn, so a model
+  step directly followed by another is the turn sent back. The other
+  faults are a reply that is one of the harness's own sentences, a tool
+  step marked "never ran: " or answered "Refused:", a failed
+  `run_command` straight after a write, and `iterations` at the cap. The
+  script's header lists them; a test reads `agent.ts` for the floor
+  sentences so that a reworded one fails.
+- *No tool definitions.* The task as given said to take the prompt and
+  the tool definitions from the trace. The prompt is there; the
+  definitions are not stored. They are the coder's as built today, from
+  the pool `train-adapter.mjs` renders with, and a turn that called a
+  tool the coder no longer holds is not replayed.
+- *No conversation.* A trace holds a turn's question, not the thread it
+  was sent with. It is put back from the earlier turns' questions and
+  replies, without their calls, and kept beside a row as `thread` and
+  not in its `messages`: there, the 4B's own earlier replies would
+  become trained targets when the trainer makes one row per assistant
+  step. The trainer does not read `thread` today.
+- *No files as they were.* The copy is of the working folder as it is
+  now. A file the traced turn made is taken out of the copy first (a
+  test: without that, the search for the file the turn was asked to
+  write finds the small model's own); a file it changed is not put back.
+- *No project.* A path that named an attached folder resolves to nothing
+  in the copy, and a teacher that then said "not here" would be kept as
+  an honest stop. The trace does not say whether a project was open.
+  This is the one that can put a wrong row in the kept file, and nothing
+  in the script catches it.
+
+**Found on the way.** A read-only connection to a database kept in WAL
+mode still writes: it makes the `-shm` and `-wal` files beside it. The
+test listed the data folder after a run and found them. The store is now
+copied into the scratch folder and the copy is opened; the store itself
+is never opened.
+
+**Run.** `src/teacher-replay.test.ts`, 43 tests: the judge on traces and
+replays written by hand (kept and dropped, each drop reason), the
+refusals, and the script end to end with `--dry-run` against a stand-in
+teacher, which checks what the teacher was sent (the stored prompt, the
+coder's six tools, no key), the rows, and that the folder copied, the
+working folder and the data folder were left as they were. The refusal,
+the taking-out of a traced turn's own file and the no-write rule were
+each removed in turn and the tests failed. And `--collect-only` on the
+owner's store, 9 December 2026, which asks no model: 56 coder turns, 21
+with a fault (withdrawn 11, floor 9, out of rounds 2, refused call 2,
+empty reply 1, failed check 1; a turn with two is counted twice), none
+of them under a tool the coder no longer holds.
+
+**Not run.** Against any model. There is no number for how many of the
+21 a teacher's replay keeps, of which kind, or whether what it keeps is
+any good: the count the report prints says how much material there is,
+never how good the teacher is. No training was started and nothing reads
+`kept.jsonl`. The syntax checks for Python, shell and TypeScript ran
+nowhere but through the judge's hand-written cases; only `node --check`
+ran in the end-to-end test. The project's own check (`npm test` in a
+copy) was not exercised at all. No copy of the real working folder was
+made (129 MB, 6,582 files when measured; it is cloned once per turn).
+
+**Known to be wrong in one direction.** The checks on a reply drop good
+rows and are meant to. "Wrote slug.js; it is used by routes/posts.js"
+is dropped when no call or result showed `routes/posts.js`, and a
+sentence with a writing verb and two file names counts both as claimed.
+A project with dependencies and no `node_modules` in the copy cannot run
+its check, and its rows are dropped as `build_not_run`, which is every
+new app with a `package.json`. `dropped.jsonl` exists so these are read
+rather than counted.
+
+**Before any of it is trained on.** A person reads the rows. The trainer
+would need to skip the step a row marks `seeded` (the harness's search,
+not the teacher's choice: the search-heavy families are what overrode
+the stop) and to do something with `thread`. And the measure stays the
+one the seventh run left: 37 tool-choice tasks and 12 abstention probes,
+two seeds, or not at all.
