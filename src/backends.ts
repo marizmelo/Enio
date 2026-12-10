@@ -24,6 +24,11 @@ export interface Backend {
   /** Whether the server parses tool calls into structured deltas. When false,
    *  we lean harder on scavenging <tool_call> blocks out of the text. */
   nativeToolCalls: boolean;
+  /** Whether an argument whose fields are not listed goes out saying it
+   *  takes any field (toolsFor in model.ts). False only for the server
+   *  Enio manages: it does not enforce a schema, and what it is sent is
+   *  what the agents were measured on, byte for byte. */
+  openObjects: boolean;
   notes: string;
 }
 
@@ -37,6 +42,7 @@ export const BACKENDS: Record<string, Backend> = {
     baseUrl: "http://127.0.0.1:8080/v1",
     model: "maple-2bit-mlx",
     nativeToolCalls: true,
+    openObjects: false,
     notes: "Started by `enio up`. Serves the selected MLX model on Apple Silicon.",
   },
   // Apple's own on-device model (Foundation Models, macOS 26+, Apple
@@ -49,6 +55,7 @@ export const BACKENDS: Record<string, Backend> = {
     baseUrl: "http://127.0.0.1:8085/v1",
     model: "apple-foundation",
     nativeToolCalls: true,
+    openObjects: true,
     notes:
       "macOS 26+ with Apple Intelligence enabled. Started by enio (scripts/apple-fm). " +
       "One fixed ~3B model with a ~4k window; nothing to download.",
@@ -59,6 +66,7 @@ export const BACKENDS: Record<string, Backend> = {
     baseUrl: "http://127.0.0.1:11434/v1",
     model: "qwen3:8b",
     nativeToolCalls: true,
+    openObjects: true,
     notes:
       "Set ENIO_MODEL to any tag you have pulled. Tool calling requires a " +
       "model trained for it — most small instruct models are not. On Apple " +
@@ -72,6 +80,7 @@ export const BACKENDS: Record<string, Backend> = {
     baseUrl: "http://127.0.0.1:1234/v1",
     model: "local-model",
     nativeToolCalls: true,
+    openObjects: true,
     notes: "Start the local server from LM Studio's Developer tab first.",
   },
   llamacpp: {
@@ -80,6 +89,7 @@ export const BACKENDS: Record<string, Backend> = {
     baseUrl: "http://127.0.0.1:8081/v1",
     model: "local",
     nativeToolCalls: false,
+    openObjects: true,
     notes: "Run llama-server with --jinja for chat-template tool support.",
   },
   custom: {
@@ -88,6 +98,7 @@ export const BACKENDS: Record<string, Backend> = {
     baseUrl: "http://127.0.0.1:8000/v1",
     model: "local",
     nativeToolCalls: true,
+    openObjects: true,
     notes: "Set ENIO_BASE_URL and ENIO_MODEL.",
   },
 };

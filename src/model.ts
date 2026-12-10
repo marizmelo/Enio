@@ -92,7 +92,7 @@ export async function complete(
   }
   if (opts.adapter) body.adapters = opts.adapter;
 
-  if (tools.length > 0) body.tools = tools;
+  if (tools.length > 0) body.tools = toolsFor(activeBackend(), tools);
 
   const res = await fetch(`${config.modelBaseUrl}/chat/completions`, {
     method: "POST",
@@ -112,6 +112,46 @@ export async function complete(
 }
 
 export class ModelUnreachableError extends Error {}
+
+/**
+ * The tools as this backend is sent them.
+ *
+ * An argument can be an object whose fields nobody can list ahead of time:
+ * "values" on add_record holds the fields of whichever app the turn is in.
+ * It is declared as an object with no fields named. A server that holds the
+ * model to the schema reads that as an object that takes none. llama.cpp
+ * writes a grammar from it, and on that backend every form came back as
+ * values: {} — a turn that should have ended on a filled card ended on eight
+ * empty calls (8 of 23 on app-bench; 22 of 23 once the argument said it was
+ * open). mlx-lm does not enforce the schema, which is why nothing showed it.
+ *
+ * So the argument says it takes any field, everywhere but on the server
+ * Enio manages. Not there, because the schema is also text the model reads:
+ * with the three words added the 4B went from 22 of 23 to 20 of 23 on the
+ * same bench, on two passes, and with the empty field list taken out
+ * instead it kept its count and missed a different case. Those are a few
+ * passes of a bench that does not repeat itself exactly, so they are a
+ * reason for care and not a measure of harm; leaving what the measured
+ * model is sent as it was measured needs no measure. One level only, and
+ * an argument that already says whether it is open is left alone.
+ */
+export function toolsFor(backend: { openObjects: boolean }, tools: WireTool[]): WireTool[] {
+  if (!backend.openObjects) return tools;
+  return tools.map((tool) => {
+    const args = tool.function.parameters.properties;
+    if (!Object.values(args).some(namesNoField)) return tool;
+    const opened = Object.fromEntries(Object.entries(args).map(([key, arg]) => [key, namesNoField(arg) ? { ...arg, additionalProperties: true } : arg]));
+    return { ...tool, function: { ...tool.function, parameters: { ...tool.function.parameters, properties: opened } } };
+  });
+}
+
+function namesNoField(arg: unknown): arg is Record<string, unknown> {
+  if (!arg || typeof arg !== "object" || Array.isArray(arg)) return false;
+  const schema = arg as Record<string, unknown>;
+  if (schema.type !== "object" || Object.hasOwn(schema, "additionalProperties")) return false;
+  const fields = schema.properties;
+  return fields === undefined || (typeof fields === "object" && fields !== null && Object.keys(fields).length === 0);
+}
 
 /** Drop fields the server doesn't understand before sending. */
 function stripInternalFields(m: Message): Record<string, unknown> {
