@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2166 tests, no model server needed — the model is stubbed
+npm test          # 2172 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -2091,6 +2091,24 @@ for staleness.
   counted as said. That is `said.ts`, and it is changed with the bench
   replayed. Not replayed for this either: the tests call the tool with
   the model's own recorded call.
+- Through llama.cpp every form came back empty. `values` on `add_record`
+  and `change_record` is an object whose fields are the app's, so it names
+  none, and llama.cpp writes a grammar from a tool's schema: an object with
+  no field named is an object that holds none. The model called
+  `add_record` with `values: {}` until the turn ran out of rounds, 8 turns
+  of 23 on `app-bench.mjs`, and it read as the model being bad at forms.
+  Enio's own server does not enforce a schema, which is why nothing showed
+  it. The argument is now sent saying it takes any field (`toolsFor` in
+  `model.ts`), on every backend but the one Enio manages (`openObjects` in
+  `backends.ts`): the schema is also text the model reads, and with those
+  words in the tool's own definition the 4B went from 22 of 23 to 20 on two
+  passes. So the definition stays as it was measured and is opened where it
+  is sent; `tools-for-backend.test.ts` holds the managed server's copy byte
+  for byte. With it, Qwen4-35B-A3B through llama.cpp filled 23 of 23. When
+  a model does badly on a backend it was never run on, look at what the
+  server did with the request before judging the model. Not checked:
+  whether Ollama, LM Studio or the Apple bridge enforce a schema; they are
+  sent the open form on the reasoning that it is the true one.
 - The record button was pressed twice quickly and the microphone stayed
   open with nothing recording. A start is two waits (the agent says a
   meeting began, then the microphone opens) and the button reads "Stop
