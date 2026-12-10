@@ -1,5 +1,6 @@
 import { activeBackend, config } from "./config.js";
-import { requestModelName } from "./model-settings.js";
+import { catalogueModel } from "./model-catalogue.js";
+import { currentModelId, requestModelName } from "./model-settings.js";
 import type { Message, ToolCall, WireTool } from "./types.js";
 
 /**
@@ -92,7 +93,7 @@ export async function complete(
   }
   if (opts.adapter) body.adapters = opts.adapter;
 
-  if (tools.length > 0) body.tools = toolsFor(activeBackend(), tools);
+  if (tools.length > 0) body.tools = toolsFor({ openObjects: enforcesSchema() }, tools);
 
   const res = await fetch(`${config.modelBaseUrl}/chat/completions`, {
     method: "POST",
@@ -112,6 +113,16 @@ export async function complete(
 }
 
 export class ModelUnreachableError extends Error {}
+
+/**
+ * Whether the server about to be asked turns a tool's schema into a
+ * grammar. Every backend but Enio's own says so in its row; Enio's own does
+ * when the model it is serving is one llama.cpp serves, which is why this
+ * is asked per request and not read off the backend once.
+ */
+export function enforcesSchema(): boolean {
+  return activeBackend().openObjects || catalogueModel(currentModelId())?.runtime === "llamacpp";
+}
 
 /**
  * The tools as this backend is sent them.

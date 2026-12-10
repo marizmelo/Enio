@@ -550,7 +550,7 @@ const registryOf = (extra: Array<{ name: string }> = []) => {
   const all = [...t.buildRecordTools(), ...extra];
   return { all, byName: new Map(all.map((tool) => [tool.name, tool])), dropped: [] };
 };
-async function say(text: string, replies: Reply[], overrides: Record<string, unknown> = {}, registry = registryOf(), thread: Array<{ role: string; content: string }> = []) {
+async function say(text: string, replies: Reply[], overrides: Record<string, unknown> = {}, registry = registryOf(), thread: Array<{ role: string; content: string }> = [], session = store.startSession()) {
   const asked = scripted(replies);
   const widgets: Array<{ type: string } & Record<string, unknown>> = [];
   const panels: Array<[string, string | undefined]> = [];
@@ -558,7 +558,6 @@ async function say(text: string, replies: Reply[], overrides: Record<string, unk
   // would label it with.
   const apps: Array<{ id: string; name: string }> = [];
   const history: Array<{ role: string; content: string }> = thread.map((m) => ({ ...m }));
-  const session = store.startSession();
   try {
     const result = await runTurn(text, history as never, registry as never, session, { onWidget: (w) => widgets.push(w as never), onPanel: (p, v) => panels.push([p, v]), onApp: (a) => void apps.push(a) }, overrides);
     const reopened = store.conversationMessages(session).filter((msg) => msg.role === "assistant").at(-1)?.app ?? null;
@@ -570,6 +569,37 @@ async function say(text: string, replies: Reply[], overrides: Record<string, unk
 const shown = (asked: Awaited<ReturnType<typeof say>>["asked"]) => asked.flatMap((a) => a.messages.map((msg) => String(msg.content ?? ""))).join("\n");
 
 describe("a turn in an app", () => {
+  test("a greeting after the keeper's question is answered, not asked which app again", async () => {
+    // The owner's window: "list all Enio apps" was asked which app, and
+    // then every "hi" and "hello" was too, with no model asked, because a
+    // one-word message goes where the conversation last was and the
+    // question itself was the keeper's turn.
+    const session = store.startSession();
+    const first = await say("show me everything", [], { specialist: "keeper" }, registryOf(), [], session);
+    assert.match(first.reply, /^Which app is this for/);
+    assert.equal(first.asked.length, 0);
+
+    const hello = await say("hello", [{ content: "Hello. What can I do for you?" }], {}, registryOf(), [], session);
+    assert.doesNotMatch(hello.reply, /Which app is this for/);
+    assert.equal(hello.reply, "Hello. What can I do for you?");
+    assert.notEqual(hello.specialist, "keeper");
+    assert.deepEqual(hello.widgets, [], "no card with the apps as buttons");
+    assert.ok(hello.asked.length > 0, "a model answered");
+
+    // And the conversation is no longer the keeper's, so the next one is
+    // not carried there either.
+    const thanks = await say("thanks", [{ content: "You're welcome." }], {}, registryOf(), [], session);
+    assert.equal(thanks.reply, "You're welcome.");
+  });
+
+  test("one word that names an app, after the question, is still the answer to it", async () => {
+    const session = store.startSession();
+    await say("show me everything", [], { specialist: "keeper" }, registryOf(), [], session);
+    const turn = await say("Contacts", [{ content: "Here is what Contacts holds." }], {}, registryOf(), [], session);
+    assert.equal(turn.specialist, "keeper");
+    assert.deepEqual(turn.apps, [{ id: "contacts", name: "Contacts" }]);
+  });
+
   test("open contacts, with nothing on the computer to confuse it with, enters the app and asks no model", async () => {
     const turn = await say("open contacts in Enio", []);
     assert.equal(turn.asked.length, 0);

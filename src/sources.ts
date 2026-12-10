@@ -156,8 +156,25 @@ const FILE_UNUSABLE = [
   /^ENOENT|no such file/i,
 ];
 
+/**
+ * read_file on a folder answers with what the folder holds (the coder has
+ * no list_dir, so that is how it sees one). That is a listing, and a
+ * listing is not a reading, for the reason list_dir is not a file tool: no
+ * content was handed over. Counted, a build that could not find its folder
+ * ended on "Source: ." under the reply, a source nobody can open that says
+ * the answer came from somewhere. The shape is listFolder's own: the
+ * folder's path and a colon alone on the first line, or "<path> is empty.".
+ * A file's text starts with a line number, and a PDF's first line ends
+ * "extracted text:", which is a reading.
+ */
+function folderListing(result: string): boolean {
+  const first = result.split("\n", 1)[0] ?? "";
+  if (/^\S.* is empty\.$/.test(result)) return true;
+  return /^\S.*:$/.test(first) && !/extracted text:$/.test(first) && !/^\s*\d+ \| /.test(first);
+}
+
 function fileUnusable(result: string): boolean {
-  return !result || FILE_UNUSABLE.some((pattern) => pattern.test(result));
+  return !result || folderListing(result) || FILE_UNUSABLE.some((pattern) => pattern.test(result));
 }
 
 function firstUrl(text: string): string | null {

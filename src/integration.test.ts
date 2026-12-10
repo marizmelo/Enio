@@ -1,4 +1,6 @@
 import { test, describe, after } from "node:test";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2216,6 +2218,101 @@ describe("the coder writing code into the reply instead of files", () => {
     }, { specialist: "coder" });
     assert.ok(notices.some((n) => /contained the code instead of writing it/.test(n)), notices.join(" | "));
     assert.match(result.reply, /Wrote todos\/index\.html/);
+  });
+});
+
+describe("whole files in a reply, each under its own path, when the retry writes nothing", () => {
+  // The owner's "make delete button red": all of App.jsx and index.css in
+  // the reply, then "I have now correctly written the updated files" with
+  // no call, and the turn ended on "nothing was created".
+  const file = (first: string, n = 30) => [first, ...Array.from({ length: n }, (_, i) => `const v${i} = ${i};`)].join("\n");
+  const turn = async (replies: { content: string }[], ask = "make the delete button red") => {
+    const registry = await buildRegistry();
+    const sessionId = store.startSession();
+    scriptModel(replies);
+    const notices: string[] = [];
+    const seen: string[] = [];
+    const result = await runTurn(ask, [], registry, sessionId, {
+      onNotice: (n) => notices.push(n),
+      onToolStart: (n) => seen.push(n),
+    }, { specialist: "coder" });
+    return { result, notices, seen };
+  };
+  const at = (rel: string) => nodePath.join(process.env.ENIO_WORKSPACE!, rel);
+  const put = (rel: string, text: string) => {
+    nodeFs.mkdirSync(nodePath.dirname(at(rel)), { recursive: true });
+    nodeFs.writeFileSync(at(rel), text);
+  };
+  const read = (rel: string) => nodeFs.readFileSync(at(rel), "utf8");
+
+  test("the harness makes the write, and says so in place of 'nothing was created'", async () => {
+    put("redapp/src/App.jsx", file("export const old = true;"));
+    put("redapp/src/index.css", file("/* old */", 12));
+    const reply =
+      "### ✅ Updated `App.jsx` with red delete button:\n\n```jsx\n// redapp/src/App.jsx\n" + file("export const red = true;") + "\n```\n\n" +
+      "### ✅ Updated `index.css`:\n\n```css\n/* redapp/src/index.css */\n" + file(".delete { color: red }", 12) + "\n```\n\nTo run:\n```bash\nnpm run dev\n```";
+    const { result, notices, seen } = await turn([
+      { content: reply },
+      { content: "I have now correctly written the updated files to the project folder." },
+    ]);
+    assert.ok(notices.some((n) => /contained the code instead of writing it/.test(n)), notices.join(" | "));
+    assert.deepEqual(seen, ["write_file", "write_file"]);
+    assert.match(read("redapp/src/App.jsx"), /^export const red = true;\nconst v0 = 0;/, "the file, without the line that named it");
+    assert.match(read("redapp/src/index.css"), /^\.delete \{ color: red \}/);
+    assert.match(result.reply, /^I had put the code in my reply and not in the files, so it has now been written from there:/);
+    assert.match(result.reply, /- `redapp\/src\/App\.jsx`\n- `redapp\/src\/index\.css`/);
+    assert.match(result.reply, /The version of each file from before is kept\. It has not been run or built\./);
+    assert.doesNotMatch(result.reply, /nothing was created|correctly written/);
+  });
+
+  test("a piece of a file under the file's name never replaces the file", async () => {
+    put("redapp2/src/App.jsx", file("export const old = true;", 80));
+    const piece = "```jsx\n// redapp2/src/App.jsx\n<button className=\"delete\">\n  Delete\n</button>\n```";
+    const { result, seen } = await turn([
+      { content: "### ✅ Updated `App.jsx`:\n\n" + piece + "\n\n```css\n.a{}\n.b{}\n```\n\n```js\nlet a;\nlet b;\n```" },
+      { content: "The file is now updated." },
+    ]);
+    assert.deepEqual(seen, []);
+    assert.match(read("redapp2/src/App.jsx"), /^export const old = true;/);
+    assert.match(result.reply, /nothing was created/);
+  });
+
+  test("a file that is not there yet is not placed by the harness", async () => {
+    const { result, seen } = await turn([
+      { content: "### ✅ Created `New.jsx`:\n\n```jsx\n// redapp3/src/New.jsx\n" + file("export const fresh = true;", 45) + "\n```" },
+      { content: "Created." },
+    ], "add a New component");
+    assert.deepEqual(seen, []);
+    assert.match(result.reply, /nothing was created/);
+  });
+
+  test("a retry that writes is left to it", async () => {
+    put("redapp4/src/App.jsx", file("export const old = true;"));
+    const { result, seen } = await turn([
+      { content: "### ✅ Updated `App.jsx`:\n\n```jsx\n// redapp4/src/App.jsx\n" + file("export const fromReply = true;", 45) + "\n```" },
+      { toolCall: { name: "write_file", args: { path: "redapp4/src/App.jsx", content: file("export const fromCall = true;") } } } as never,
+      { content: "Wrote redapp4/src/App.jsx." },
+    ]);
+    assert.deepEqual(seen, ["write_file"]);
+    assert.match(read("redapp4/src/App.jsx"), /^export const fromCall = true;/);
+    assert.match(result.reply, /Wrote redapp4/);
+  });
+});
+
+describe("the coder saying it will run something and running nothing", () => {
+  test("ends on the commands it wrote, for the person to run, and not on an offer of a plan", async () => {
+    // The owner's "this app assets/…/react-todo-app/": "I will now launch
+    // the todo app" over the commands, twice, and then the operator's
+    // floor, from an agent that has no plan to propose.
+    const registry = await buildRegistry();
+    const sessionId = store.startSession();
+    const said = (extra: string) =>
+      "I will now launch the todo app for you by running the Vite dev server.\n\n### ✅ Steps:\n```bash\ncd app\n" + extra + "npm run dev\n```\n\nThis will start it on port 3000.";
+    scriptModel([{ content: said("npm install\n") }, { content: said("") }, { content: said("") }]);
+    const result = await runTurn("launch this app app/", [], registry, sessionId, {}, { specialist: "coder" });
+    assert.match(result.reply, /^I said I would run that, and I ran nothing: nothing has changed on your computer\./);
+    assert.match(result.reply, /```bash\ncd app\nnpm install\nnpm run dev\n```/);
+    assert.doesNotMatch(result.reply, /propose a plan|I will now launch/);
   });
 });
 

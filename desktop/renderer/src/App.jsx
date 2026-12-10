@@ -1,4 +1,6 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { EMPTY_QUEUE, isFull, nextUp, queueReducer } from "./lib/message-queue.js";
+import { MessageQueue } from "./components/MessageQueue.jsx";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { StatusBar } from "@/components/StatusBar";
 import { Message } from "@/components/Message";
@@ -28,6 +30,8 @@ import { ConnectionsDialog } from "@/components/ConnectionsDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { listAccounts as listGoogleAccounts } from "@/lib/accounts";
 import { CanvasPanel } from "@/components/CanvasPanel";
+import { TerminalPanel } from "@/components/TerminalPanel";
+import { terminalAvailable } from "@/lib/terminal";
 import { BootScreen } from "@/components/BootScreen";
 import { startMeetingRecorder } from "@/lib/meeting-recorder";
 import { createMeetingControl } from "@/lib/meeting-control";
@@ -70,6 +74,13 @@ import { createAvatarDirector } from "@/lib/avatar-director";
 import { avatarCapability, invalidateAvatarModel } from "@/lib/avatar-assets";
 
 import { ago } from "@/lib/when";
+
+// Whether this window has shells to show is fixed when it loads: the bridge
+// is there or it is not.
+const hasTerminal = terminalAvailable();
+// A reply's shell block draws its "To terminal" button only where there is
+// a terminal: the block is a string of markup and asks nothing (markdown.js).
+if (hasTerminal && typeof document !== "undefined") document.documentElement.dataset.terminal = "on";
 
 export function App() {
   const [status, setStatus] = useState({
@@ -390,6 +401,13 @@ export function App() {
   // a conversation that was left meanwhile simply shows it when reopened.
   const conversationIdRef = useRef(null);
   conversationIdRef.current = conversationId;
+  // Stepped the moment the thread is swapped for another (New chat, a
+  // conversation picked from the history). A reply still being written
+  // belongs to the thread it was asked in: it went on writing itself, and
+  // the whole thread before it, into the conversation just opened. The
+  // turn is not stopped for it. It is stored where it was asked and is
+  // there when that conversation is opened again.
+  const threadEpoch = useRef(0);
   const heldOutcomes = useRef([]);
   const appendOutcome = useCallback((d) => {
     if (d.sessionId !== conversationIdRef.current) return;
@@ -805,6 +823,7 @@ export function App() {
   // scope" state, because a conversation half in its project answered with
   // the wrong files and nothing visibly wrong.
   const openConversation = useCallback(async (conv) => {
+    threadEpoch.current += 1;
     // Picked from the history with the conversation put away beside an app:
     // it is shown, or the press did nothing anyone could see.
     setChatShut(false);
@@ -871,6 +890,7 @@ export function App() {
   }, []);
 
   const newChat = useCallback(async () => {
+    threadEpoch.current += 1;
     setChatShut(false);
     stopSpeaking();
     direct({ type: "reset" });
@@ -885,10 +905,18 @@ export function App() {
     setConversationId(await createConversation().catch(() => null));
   }, []);
 
+  // Messages sent while a reply is being written (lib/message-queue.js).
+  const [queue, toQueue] = useReducer(queueReducer, EMPTY_QUEUE);
+  // Set the moment a turn starts and not a render later: two things send
+  // when a reply ends (a held "Try again", the next waiting message), each
+  // from an effect of the same commit, and `streaming` reads false in both.
+  const turnRunning = useRef(false);
+
   const send = useCallback(
     async (text) => {
       let trimmed = text.trim();
-      if (!trimmed || streaming || !backendReady) return;
+      if (!trimmed || streaming || turnRunning.current || !backendReady) return;
+      turnRunning.current = true;
 
       // Canvas steering, in the open: one visible word. The server resolves
       // @canvas to the pinned file and, unless the message names an agent
@@ -930,6 +958,12 @@ export function App() {
 
       const controller = new AbortController();
       abortRef.current = controller;
+      // Only into the thread this was asked in (threadEpoch, above).
+      const epoch = threadEpoch.current;
+      const show = (next) => {
+        const now = conversationIdRef.current;
+        if (threadEpoch.current === epoch && (!now || !convId || now === convId)) setMessages(next);
+      };
 
       let assistant = "";
       const tools = [];
@@ -1070,7 +1104,7 @@ export function App() {
               for (const sentence of ready) speakPromiseRef.current = speak(sentence);
             }
           }
-          setMessages([
+          show([
             ...history,
             {
               role: "assistant",
@@ -1100,19 +1134,22 @@ export function App() {
           // Keep whatever streamed in as the final turn, so the conversation
           // stays coherent for the next request.
           if (!assistant) {
-            setMessages([
+            show([
               ...history,
               { role: "assistant", content: "Stopped.", tools, error: true },
             ]);
           }
+          toQueue({ type: "turn-ended", stopped: true });
         } else {
           failed = true;
-          setMessages([
+          toQueue({ type: "turn-ended", failed: true });
+          show([
             ...history,
             { role: "assistant", content: String(err?.message ?? err), tools, error: true },
           ]);
         }
       } finally {
+        turnRunning.current = false;
         setStreaming(false);
         abortRef.current = null;
         direct({ type: "turn-end", error: failed });
@@ -1159,6 +1196,36 @@ export function App() {
   // --- voice conversation mode -------------------------------------------
   sendRef.current = send;
   streamingRef.current = streaming;
+
+  // From the message box: at once when Enio is free, and otherwise taken
+  // and shown as waiting. Only the box waits its turn. A card's button
+  // (an answer to a question, Try again) is about the reply it is under.
+  const submit = useCallback(
+    (text) => {
+      const typed = String(text ?? "").trim();
+      if (!typed) return;
+      if (!streaming && !turnRunning.current) return void send(typed);
+      if (isFull(queue)) return;
+      // What it is about is settled when it is typed, not when it goes.
+      const meant = canvas && !/(^|\s)@canvas(\s|$)/i.test(typed) ? `${typed} @canvas` : typed;
+      toQueue({ type: "add", text: meant });
+      setInput((now) => (now.trim() === typed ? "" : now));
+    },
+    [canvas, queue, send, streaming],
+  );
+  // The next one goes when the reply before it is done.
+  useEffect(() => {
+    const next = nextUp(queue, { streaming: streaming || turnRunning.current, ready: backendReady });
+    if (!next) return;
+    toQueue({ type: "took", id: next.id });
+    send(next.text);
+  }, [backendReady, queue, send, streaming]);
+  // They were written for the conversation they were typed in.
+  const queueFor = useRef(null);
+  useEffect(() => {
+    if (queueFor.current && conversationId !== queueFor.current) toQueue({ type: "clear" });
+    queueFor.current = conversationId;
+  }, [conversationId]);
 
   // A turn the loop did NOT start (the user typed) must hold the mic: with
   // speech forced on, the reply will be spoken, and half-duplex means the
@@ -1309,6 +1376,41 @@ export function App() {
     if (to === "chat") composerRef.current?.focus?.();
     else document.getElementById(to)?.focus();
   }, [chatInView, pane]);
+  // The terminal: Ctrl+` on every platform, the key code editors use, and
+  // not held back by a dialog being absent or present: it shows or hides a
+  // strip along the bottom and takes nothing away from what is open.
+  const [terminalShown, setTerminalShown] = useState(false);
+  const [terminalBusy, setTerminalBusy] = useState(0);
+  // "Send to Enio" from the terminal: its text is added to what is being
+  // written and the keyboard goes to the box. Nothing is sent.
+  useEffect(() => {
+    const onCompose = (e) => {
+      const text = String(e.detail?.text ?? "");
+      if (!text) return;
+      setInput((now) => (now.trim() ? `${now.replace(/\s+$/, "")}\n\n${text}` : text));
+      composerRef.current?.focus?.();
+    };
+    window.addEventListener("enio:compose", onCompose);
+    return () => window.removeEventListener("enio:compose", onCompose);
+  }, []);
+  const showTerminal = useCallback(() => setTerminalShown(true), []);
+  const hideTerminal = useCallback(() => {
+    setTerminalShown(false);
+    composerRef.current?.focus?.();
+  }, []);
+  useEffect(() => {
+    if (!hasTerminal) return undefined;
+    const onKey = (e) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.code !== "Backquote") return;
+      e.preventDefault();
+      setTerminalShown((v) => {
+        if (v) composerRef.current?.focus?.();
+        return !v;
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (!inApp) return undefined;
     const onKey = (e) => {
@@ -1360,6 +1462,9 @@ export function App() {
         onSettings={() => setSettingsOpen(true)}
         avatarOn={avatarMode !== "off"}
         onToggleAvatar={avatarCap ? () => (avatarMode === "off" ? setAvatarMode("pip") : hideAvatar()) : undefined}
+        terminalOn={terminalShown}
+        terminalBusy={terminalBusy}
+        onToggleTerminal={hasTerminal ? () => setTerminalShown((v) => !v) : undefined}
       />
 
       <AgentsDialog
@@ -1752,11 +1857,24 @@ export function App() {
         </div>
       )}
 
+      <MessageQueue
+        queue={queue}
+        onRemove={(m) => toQueue({ type: "remove", id: m.id })}
+        onEdit={(m) => {
+          toQueue({ type: "remove", id: m.id });
+          setInput((now) => (now.trim() ? `${now.trimEnd()}\n${m.text}` : m.text));
+          composerRef.current?.focus?.();
+        }}
+        onResume={() => toQueue({ type: "resume" })}
+        onClear={() => toQueue({ type: "clear" })}
+      />
+
       <Composer
         ref={composerRef}
         value={input}
         onChange={setInput}
-        onSend={(text) => send(text ?? input)}
+        onSend={(text) => submit(text ?? input)}
+        queueFull={isFull(queue)}
         onStop={() => abortRef.current?.abort()}
         disabled={!backendReady}
         streaming={streaming}
@@ -1853,6 +1971,10 @@ export function App() {
         </>
       )}
       </ResizablePanelGroup>
+      {/* Under everything and outside the panel group: a sibling of it, so
+          showing a terminal re-keys nothing above and no panel is mounted
+          again. Mounted while hidden, because its shells go on running. */}
+      {hasTerminal && <TerminalPanel shown={terminalShown} onShow={showTerminal} onHide={hideTerminal} onBusy={setTerminalBusy} />}
     </div>
     </TooltipProvider>
   );

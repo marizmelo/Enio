@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Bot, Brain, Briefcase, CircleHelp, Disc, FolderOpen, History, LayoutGrid, MessageSquarePlus, NotebookPen, Plug, ScanFace, Settings, TerminalSquare, Workflow, X } from "lucide-react";
+import { BookOpen, Bot, Brain, Briefcase, CircleHelp, Disc, FolderOpen, History, LayoutGrid, MessageSquarePlus, NotebookPen, Plug, ScanFace, Settings, SquareTerminal, TerminalSquare, Workflow, X } from "lucide-react";
 import { ModelPicker } from "@/components/ModelPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TipButton } from "@/components/TipButton";
@@ -54,6 +54,9 @@ export function StatusBar({
   onSettings,
   avatarOn = false,
   onToggleAvatar,
+  terminalOn = false,
+  terminalBusy = 0,
+  onToggleTerminal,
 }) {
   return (
     // The window uses titleBarStyle "hiddenInset", so macOS draws its traffic
@@ -206,6 +209,25 @@ export function StatusBar({
         <TipButton tip="Files" className="size-7" onClick={onFiles}>
           <FolderOpen className="size-3.5" />
         </TipButton>
+        {/* Only in the desktop window: the shells are its main process's,
+            and the page served to a browser has none to show. */}
+        {onToggleTerminal && (
+          <TipButton
+            tip={
+              terminalBusy > 0 && !terminalOn
+                ? `Terminal: ${terminalBusy} still running (⌃\`)`
+                : terminalOn
+                  ? "Hide terminal (⌃`)"
+                  : "Terminal (⌃`)"
+            }
+            className={cn("relative size-7", terminalOn && "text-foreground")}
+            onClick={onToggleTerminal}
+          >
+            <SquareTerminal className="size-3.5" />
+            {/* Something runs behind a panel that was put away. */}
+            {terminalBusy > 0 && <span aria-hidden className="absolute right-1 top-1 size-1.5 rounded-full bg-emerald-500" />}
+          </TipButton>
+        )}
         {/* The face. Shown only when the agent reports one can exist (the
             same rule as the meeting button), but kept while it is not yet
             installed: the card it opens is where setup lives. */}

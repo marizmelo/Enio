@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2172 tests, no model server needed — the model is stubbed
+npm test          # 2264 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -413,6 +413,45 @@ used to apply a rewrite at once with Undo; that is gone, and the sheet sends
 user reads is what they consent to, so edits are written back before the run —
 the record, the approval and the execution stay one thing. Testing runs the
 editor's text without settling the plan.
+
+**Enio's own server is one of two programs, and the second is found, never
+fetched.** A catalogue entry may say `runtime: "llamacpp"` (Qwen4-35B-A3B
+is the one that does): Enio then starts `llama-server` where it would have
+started `mlx_lm.server`, on the same address, and everything above the
+model client is as it was (`src/llama-runtime.ts`). What not to undo: Enio
+never downloads or installs the program: weights come from a closed
+list at a pinned commit, and a binary that then runs as the person is
+another kind of download, which the package manager already does with a
+signature. With none on the machine the model is still listed, its row says
+what is missing in one sentence with the command in it (`cannotServe`), and
+a switch is refused before anything is written, for the reason
+`cannotSwitch` is. Such an entry names its files and the commit
+(`files`, `revision`): a GGUF repo is every quantisation side by side, the
+one in the list is about a terabyte, and `downloadArgs` builds the request
+from the entry and never from the HTTP body. It is on this machine when
+every file is in the pinned snapshot, not when the repo's folder exists.
+The server is told apart by its alias (`LLAMA_ALIAS`): a `llama-server`
+the person runs for another tool is never waited for, counted or stopped.
+Requests name the alias and not the repo id, because `mlx_lm.server`
+answers a name it has not loaded by fetching it. Both places that spawn
+the server (`enio up`, which the window launches, and `startMaple`) take
+their command from `modelServerCommand`: with one of them written out by
+hand a model starts from a terminal and not from the window, which is the
+bug `currentModelPath` was added for. And the arguments that make a model
+fit are the entry's own, as measured (`serverArgs`): `--lazy-mode on` with
+the token table kept off the GPU is what holds 17GB where the file is
+28GB, and it is not a default for every GGUF. Fit is judged by
+`residentBytes` where an entry gives it (`fitOf`); by its download this
+model is "too big" for the machine it was measured on. The tool schema is
+sent open to it (`enforcesSchema` in `model.ts`), since llama.cpp makes a
+grammar of it ("Through llama.cpp every form came back empty", below). It
+is never what `recommendUpgrade` suggests: that function stands on bigger
+being more capable, and a 3-bit build does not earn that by its size. Not
+built: the same on Linux (`canRunMaple` still gates Enio's own server to
+Apple Silicon), a second GGUF, a draft model or adapters under llama.cpp,
+and any check that the server already running is the runtime the chosen
+model needs (a `model.json` edited by hand under a running server is
+answered by the wrong one).
 
 **The context budget follows the selected model** (`contextBudget()` in
 `model-settings.ts`, not a constant on config). It is the band where recall
@@ -1176,6 +1215,88 @@ keeper was measured. The keeper on an app after a rename or a put-away
 line has not been replayed on the model; `scripts/app-bench.mjs` on such
 an app is the measurement, and nobody has made it.
 
+**The terminal in the window is the person's, and nothing of the agent's
+reaches it.** The panel along the bottom of the desktop window is a login
+shell under a pty (xterm.js in the page, node-pty in the main process,
+`desktop/terminal.js`). Four things not to undo. The shells live in the
+window's main process and are reached over its own bridge, never through
+the agent's HTTP endpoint: a bearer token reaches the coder's allowlisted
+`run_command`, and a shell on that endpoint would be an unrestricted one
+for whoever is on the other end of a tunnel. `terminal.test.ts` walks the
+agent's sources for the pty, the bridge and a `/terminal` path, and holds
+each IPC handler to the window's own page (`fromWindow`). Nothing here is
+a tool: no agent types into a terminal or reads one, and "the model could
+read the error from the terminal" is the conversation DECISIONS.md already
+had about a terminal for the model. The panel is a sibling of the panel
+group and not a panel in it: wrapped in a vertical group, showing a
+terminal would have re-keyed what is above it, which is the remount the
+app's tabs were written to avoid. And put away is hidden, with the shells
+running; a tab's × or `exit` ends one, a page reload or a quit ends all,
+because a shell with no tab is a process nobody can reach. What Enio
+knows of a terminal is three things, each short of reading it. The window
+looks up what runs under each shell and on which ports
+(`desktop/terminal-watch.js`: the process table and the listening sockets,
+joined by process id), for the tab, the "still running" question and the
+address button. One fact of that goes to a turn, to the harness and not
+into a prompt: where a program of the person's already listens, sent with
+the chat request, held to a shape (`terminalFactsFrom`), kept for that
+turn, and used for one refusal: a background command in that same folder
+(`alreadyServing` in `tools/shell.ts`). The refusal's wording has not been
+replayed on a model. And **Send to Enio** puts the end of a tab's text in
+the message box, defanged as the agent defangs untrusted text
+(`withoutControlTokens`, held to `sanitize.ts` by a test) and cut to about
+forty lines; the person sends it. Do not make any of the three a way for a
+model to read the terminal on its own: a screen holds whatever was printed
+a minute ago, keys included. The other direction has one way and it is a
+person's press, twice: **To terminal** on a shell block of a reply puts
+the command at the prompt (`forPrompt` and `toTerminal` in
+`lib/terminal.js`), and Return is theirs. The text is the model's, so
+three things hold it. It never ends in a line end, and steps are joined
+with `&&`. Control characters are taken out, because an escape can end a
+paste and what follows it is then typed. And a block of several lines is
+put only into a shell that marks a paste (`bracketedPasteMode`); anywhere
+else each line would run as it arrived, so it is not put at all. Never
+into a tab with a program in it, which would take the text as its input:
+a new tab. Do not add a button that also presses Return, and do not let
+anything but the click on that block raise `enio:terminal-paste`. node-pty is the
+window's one native module: it is loaded on the first press and not at
+launch, so a build of it that will not load costs the terminal and nothing
+else, and its `spawn-helper` needs its execute bit, which npm's held-back
+install scripts leave off (`scripts/pty-helper.mjs`; every shell otherwise
+fails with "posix_spawnp failed"). A reply's `cd assets/…` is drawn with
+the folder's full path (`lib/store-paths.js`) and stored as the model
+wrote it: the thread is what the model reads next, and the relative form
+is the one its tools take. Driven in the real dev window over a debugging
+port: typing, two tabs, hide and show, the height, exit, a reload, light
+and dark. Not checked: the packaged app (the module unpacked from the asar
+and signed under the hardened runtime), Linux and Windows, a paste of many
+lines, a program that draws the whole screen.
+
+**A message sent while Enio replies waits its turn in the window, and the
+agent is asked one thing at a time as before.** The message box stays on
+during a reply; what is sent then is held in a list over it
+(`lib/message-queue.js`) and sent when the reply before it is done, in
+order. It is the window's and nothing of the agent's changed: a turn is
+still one request carrying the thread as it stands when it goes, which is
+all the agent was measured on, and two turns at once on one conversation
+is something it has never been asked for. Four things not to undo. A reply
+that was stopped or that failed holds the rest until Resume: Stop is how a
+person says "not this", and what waits behind it can be a request to act.
+While they are held a new message goes at once, ahead of them, because it
+is as often the correction. Only the message box waits its turn; a card's
+button is about the reply it is under. And the waiting messages are let go
+when the conversation is left, where a reply still being written is
+neither stopped nor drawn into the conversation opened meanwhile
+(`threadEpoch` in `App.jsx`: it wrote itself and the whole thread before
+it into a new chat, which was there before the queue and is what the
+queue made easy to see). Two things send when a reply ends, a held "Try
+again" and the next waiting message, each from an effect of the same
+commit with `streaming` false in both, so a turn is marked as started in
+a ref the moment it starts (`turnRunning`). `message-queue.test.ts` holds
+the rules; the window's half was driven against a stand-in model that
+answers slowly, in a plain browser. Not checked: with the voice
+conversation running, and with a turn that ends on a card.
+
 **The model proposes scripts; it does not run them.** No specialist has
 `run_applescript`. The operator calls `propose_plan`, which stores the script
 and stops; execution happens server-side only after the user approves, and
@@ -1230,10 +1351,12 @@ src/
   reference.ts    docs/reference.md, written from the tables: what Enio is made of
   notices.ts      what may notify the person: the closed list of who raises one
   setup-help.ts   "how do I connect…": the harness's steps and the way into the panel
+  run-made.ts     "launch the app" in a conversation that made one: the coder's
   note-home.ts    which notes a "write a note" means; what a note may say
   reminders.ts    a reminder read off the request and compiled to a script
   day-check.ts    a day's name against a date: the list to copy from, the check
   machine.ts      what is on this computer, job by job, and what Enio can do with each
+  llama-runtime.ts  the second runtime Enio starts and stops: llama.cpp's server, for the catalogue entries that say so
   computer-apps.ts  the apps on this computer that open a file (the editor picker)
   app-pick.ts     which of Enio's apps a turn is in; told or asked
   account-call.ts one call to a connected account, by script or by sign-in
@@ -1260,6 +1383,8 @@ src/
   apps/step-write.ts  the row a step of an automation writes or deletes: saved by the harness, or why not
   apps/layout.ts  how a person arranged an app's window: columns, the narrow list, a row's page; never read by a model
   memory/         db, embeddings, extraction, store, traces, learning
+  (desktop/terminal.js    the shells behind the window's terminal panel; the agent has no way to them)
+  (desktop/appearance.js  light, dark or the system's: kept by the main process, set on the system theme)
   tools/          one file per tool group
 ui/               React inspector (esbuild, no dev server)
 desktop/          Electron client
@@ -2109,6 +2234,184 @@ for staleness.
   server did with the request before judging the model. Not checked:
   whether Ollama, LM Studio or the Apple bridge enforce a schema; they are
   sent the open form on the reasoning that it is the true one.
+- Picking a model in the menu wrote a name nobody chose into the machine's
+  model file. The window had been started against a llama-server, with the
+  model's name fixed at launch (`ENIO_BACKEND=llamacpp ENIO_MODEL=local`),
+  and the menu still listed the MLX models on disk. A pick saved the
+  choice, then failed to start a server this Enio was told not to use, and
+  the revert that exists so "a bad choice cannot become what every boot
+  serves" put back `currentModelId()`: the launch's name, not the file's.
+  `~/.enio/model.json` said "local", and the next ordinary launch tried to
+  serve a model called that. Whether a switch can be made is known before
+  anything is written (`cannotSwitch` in `model-settings.ts`: a server Enio
+  does not manage, or a model fixed at launch), and the route, `enio models
+  use` and `switchModel` itself each ask it first; `GET /model` carries the
+  sentence, and the menu and the Models dialog show it where the choice
+  was. A revert restores what was read from the same place it writes to,
+  never a value an override can stand in front of. Not closed: with the
+  model fixed at launch, the dialog's bin will still delete the weights of
+  the model the file names, because the refusal there asks what is
+  running.
+- "hello" was answered "Which app is this for: Calorie Tracker, Contacts,
+  Follow-ups or MorningGlow?", every time, and the owner took it for the
+  model they had just switched to being stuck on an old message. No model
+  had been asked. A one-word message goes where the conversation last was
+  (`route`, "sticky"), the last turn was the keeper's, the message named
+  no app, so the harness asked which; and that question is itself a turn
+  of the keeper's, so the next "hi" got it again, for as long as the
+  thread lived. A route that was only carried forward, to the keeper, with
+  no app said, is the generalist's now (`carried` in `agent.ts`). One word
+  that names an app is still the answer to the question. When a reply
+  repeats under a new model, read `turn_steps` for the turn before
+  judging the model: `harness | which_app | 0 ms` was the whole of it.
+- The Models dialog's rows ran out of its right edge the day one model's
+  description was longer than the dialog. Each description is one line cut
+  with an ellipsis, the dialog is a grid, and a grid item is never
+  narrower than its longest unbreakable line: the longest description set
+  the width of every row, and the badge, "switch" and the bin went with
+  it. The sections are `min-w-0`. It was checked in a browser with the row
+  in its other state (the wrapped "needs llama.cpp" sentence), which is
+  why it was not seen: look at a row in each state it has.
+- "Build me a todo app" came back as a Vite and React folder, and a
+  click on it in Assets opened a blank browser tab. Anything with an
+  index.html was an "app", and an app's page was opened from disk; this
+  page is the dev server's template and loads `/src/main.jsx`. What makes
+  a folder a project is on disk (a toolchain's file, or a script loaded as
+  a module from a file), so `describe` in `assets.ts` reads it and calls
+  the asset `code`, and a click opens its folder in the code editor. The
+  same request found that "Edit in…" opened one file as a lone tab: a file
+  of an asset that holds several now opens with its folder
+  (`editorFolder`), stepped into the one folder the model wrapped
+  everything in, because that is where `package.json` is. The folder is
+  worked out from the resolved path and never taken from a request. Enio
+  does not install a project's packages or start its server: that is
+  model-written code and a download run on a click, and it is not built.
+  Only VSCodium's launcher was run with a folder and a file.
+- "Source: ." stood under a reply. The coder has no `list_dir`, so
+  `read_file` on a folder answers with a listing, and every `read_file`
+  with a result was cited as a file that was read. A listing hands over no
+  content, which is the reason `list_dir` is not a file tool; the same
+  holds when the listing comes from `read_file` (`folderListing` in
+  `sources.ts`, held to the real tool in `assets.test.ts`). It had listed
+  "." looking for what it had just written, which is the next entry.
+- The coder wrote an app and could never build it. A file with no stated
+  home goes into the turn's folder in the store, and a command ran at the
+  workspace root: `cd app && npm install` was refused (`cd` is not on the
+  allowlist), `in: "app"` was refused (no project is open), and `npm
+  --prefix app install` found no `package.json`. Three rounds, then "I did
+  not verify the build", with nothing wrong in what it had written. With
+  no project open a command now runs where a bare file name is already
+  looked for: this turn's folder, else the newest thing the conversation
+  made (`commandFolder` in `assets.ts`); `in` is a folder inside it; and
+  `cd <one relative folder> && …` is read as `in` (`leadingCd`), the rest
+  still held to the allowlist. `cd` itself stays off the list. The result
+  ends with `[ran in …]`, under and not over, because a failure is read
+  off its first words (`verifyFailed`). What moved for the model: in a
+  conversation that has made anything, a bare `ls` shows that folder and
+  not the workspace. Not done: verify-after-write still looks for a
+  `package.json` at the workspace root, so it does not fire for an app in
+  the store. Not replayed on a model: the tests make the owner's three
+  calls by hand.
+- A reply said the app was in `assets/2026-12-09-1936-react-todo-app/`
+  and a terminal could not find it: that is the path as the tools address
+  it, relative to the workspace. The model keeps those paths, because
+  they are what its tools take; the window shows the folder in full under
+  the reply, from the agent (`GET /computer/apps/folder`), and a click
+  copies it. That same folder was in no list. The model had written every
+  file under a dated store folder of its own naming, a store path is
+  accepted as written, and a folder with no origin is not an asset. A
+  folder a turn creates in the store is now that turn's asset whoever
+  named it (`assetFileWritten`).
+- "Do I need to recompile, or is it hot reload?" took 191 seconds and
+  rewrote the app. The coder answered correctly in steps, each with its
+  command in a fence of one line, and the check for code written into a
+  reply instead of into files counted five fences as five files: the
+  answer was withdrawn, the model was told to write the files, and it
+  wrote all six again into a folder inside the app. Asked again, it
+  answered the same way twice and the turn ended on "I wrote that code
+  into the reply". A shell's fence is a command for the person and a
+  one-line fence with no language is a value to copy; neither is counted
+  as a file (`narratesCodeInsteadOfWriting`), and a long script is still
+  caught by its length. The owner's reply is the test.
+- "Fixed `index.css`" stood over thirteen lines of CSS that were never
+  written, and the owner's next message was "still not loading CSS". The
+  count of fences had caught that shape only when the `npm run dev` under
+  it made a third; with a shell's fence no longer counted (entry above)
+  it went through. What makes it the failure was never the count: the
+  reply says a file is done and the turn wrote nothing. A block of code
+  under a line that names a file and says fixed, updated or written is
+  read for that (`filesShownAsDone`), unless the file on disk already
+  says the same (`holdsAlready`), which is an account of an earlier turn.
+  Run over the owner's ten replies of that evening it withdraws the four
+  that claimed a write and none of the others. Not fixed: why the model
+  does it so often. After a real write its honest reply is "✅ Updated
+  `main.jsx`" over the code, the thread reaches the next turn as text,
+  and the next reply has that shape with no call behind it: four turns of
+  eight. That is the keeper's lesson ("An earlier form is shown to the
+  keeper as the call it was") and likely the same fix, not built and not
+  measured.
+- "Make delete button red" came back as all of `App.jsx` and all of
+  `index.css` in the reply, each under a comment that was its path, 102
+  seconds of writing. Sent back to make the calls, the model said "I have
+  now correctly written the updated files" and called nothing, and the
+  turn ended on "nothing was created" with both files on the screen. A
+  block of code whose first line is a comment that is a path and nothing
+  else is a `write_file` call written out as markdown, so when the retry
+  has written nothing the harness makes those calls (`filesNamedInReply`,
+  at the floor of the turn) through the tool itself, and the reply is its
+  own account of what was written. Three things not to undo. Only over a
+  file that is there, with text long enough to be all of it
+  (`replacesWholeFile`): a piece of a file under the file's name must
+  never replace the file, and where a new file belongs is the tool's to
+  decide from a call. Only a path with a folder in it, and a path named
+  twice is not taken. And only after the retry: a retry that writes is
+  left to it. The model's own "✅ Updated" text is not kept as the reply,
+  because it also says what was not done. `integration.test.ts` runs the
+  owner's turn against a scripted model; it has not been run on the 4B,
+  and what the next turn makes of the harness's sentence in the thread
+  has not been seen.
+- "Launch the app for me", after an evening of the coder building a React
+  app, went to the operator: launching an app is its work, and the router
+  is shown the message and not what the conversation made. The operator
+  said it could not, then wrote out a plan to open Notes and type "milk,
+  eggs, bread", the example from its own prompt. Which app was meant is a
+  fact the harness holds, so a closed grammar reads the request
+  (`asksToRunMade` in `run-made.ts`: launch, run, start, serve or preview
+  "the app", "the server", "the project", "the site", with nothing naming
+  it) and a lookup in the asset store says whether this conversation made
+  a code project; then the turn is the coder's and the router is not
+  asked. The owner's second try was "launch the todo app for me", which
+  the first grammar left alone as a named app, so words before "app"
+  are allowed when they are the made thing's own: its folder, its title,
+  the request it was made for (`madeCodeWords`).
+  "Open" is not a verb of it and a named app is left alone ("launch
+  the Notes app"); `run-made.test.ts` holds both lists, and a miss costs
+  nothing. It picks who is asked and runs nothing: Enio still does not
+  start a project's server on its own. What the coder then does with the
+  request has not been seen on the model.
+- The coder said "I will now launch the todo app" over the commands for
+  it, twice, called nothing, and the turn ended on 'Say "propose a plan
+  to …" and I will write out the exact steps', the operator's floor, from
+  an agent with no plan to propose. Asked, it could only do the same
+  again. An agent without `propose_plan` now ends on the commands it
+  wrote, said to be for the person to run, with the claim taken off; in
+  the window each has a To terminal button. Not fixed: the coder does not
+  call `run_command` in the background for this, and has not been made
+  to. Enio starting a project's server is still not built.
+- The terminal's last line was cut off at the bottom of the window. The
+  padding was on the box the terminal is drawn in, and the fit takes that
+  box's whole height for rows. The padding is on a box round it now
+  (`TermView`). Measured in a plain browser; a fit is not something a test
+  here can see.
+- The window said "Model server stopped unexpectedly (code 0)" on every
+  model switch, for as long as the new model took to load. A switch stops
+  the server the launcher started, on purpose; the launcher saw its child
+  exit and nothing answer on the port, and called both a crash. With a
+  45-second load it read as the switch failing. The agent now says it is
+  switching (`modelSwitching`, on `/ping`, a yes and nothing else) and
+  the launcher asks before reporting either. A switch made from another
+  process (`enio models use`) is still reported, because nothing the
+  launcher can ask knows about it.
 - The record button was pressed twice quickly and the microphone stayed
   open with nothing recording. A start is two waits (the agent says a
   meeting began, then the microphone opens) and the button reads "Stop

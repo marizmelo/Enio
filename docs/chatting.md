@@ -114,6 +114,28 @@ again" is passed on as you typed it, so nothing is done twice: say what
 should be different. The same goes for "try again with…", which is a new
 request, and for a request you sent with an `@mention` or a file.
 
+## Sending while Enio replies
+
+You do not have to wait for a reply before sending the next message. A
+message sent while Enio is still answering is taken at once and shown in a
+short list over the message box. When the reply is done the first one in
+the list is sent, then the next, in the order you sent them. Enio still
+answers one message at a time, each with the whole conversation so far.
+
+- **Take one back.** The × beside a waiting message removes it; the pencil
+  puts it back in the message box to change.
+- **Stop holds the rest.** If you stop a reply, or it fails, the messages
+  behind it wait: they were written for the answer you expected. **Resume**
+  sends them, **Clear all** drops them. A message you send while they are
+  paused goes at once, ahead of them.
+- **They stay with their conversation.** Start a new chat or open another
+  conversation and the waiting messages are let go. A reply still being
+  written when you leave is finished and kept in the conversation it was
+  asked in.
+
+Up to ten messages wait. The list is the window's: it is not kept if the
+window is closed. In the desktop window only.
+
 ## Reading a reply as it arrives
 
 The thread follows the answer while you are at the bottom, and stops following

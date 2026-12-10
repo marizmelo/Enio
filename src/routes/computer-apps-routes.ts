@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { statSync } from "node:fs";
+import { dirname } from "node:path";
 import { readBody, sendJson } from "../http-util.js";
 import { appsStatus, openInEditor, setEditor } from "../computer-apps.js";
 import { safePath } from "../tools/fs.js";
+import { editorFolder } from "../assets.js";
 
 /**
  * The apps on this computer that Enio hands work to, over the authed
@@ -36,6 +39,21 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     }
     return true;
   }
+  // Where a file's folder is on disk, in full: what the editor would be
+  // handed, and what a terminal needs. A reply names its files the way
+  // the tools address them ("assets/2026-…/app"), which is relative to a
+  // workspace a terminal is not in; the window shows this under the reply.
+  if (url.pathname === "/computer/apps/folder") {
+    if (req.method !== "GET") return false;
+    try {
+      const abs = safePath(String(url.searchParams.get("path") ?? ""));
+      const isFolder = statSync(abs).isDirectory();
+      sendJson(res, 200, { folder: editorFolder(abs) ?? (isFolder ? abs : dirname(abs)) });
+    } catch (err) {
+      sendJson(res, 400, { error: { message: (err as Error).message } });
+    }
+    return true;
+  }
   if (url.pathname === "/computer/apps/open" || url.pathname === "/apps/open") {
     if (req.method !== "POST") return false;
     const body = JSON.parse((await readBody(req)) || "{}") as { path?: unknown; line?: unknown; editor?: unknown };
@@ -50,6 +68,9 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     const result = openInEditor(abs, {
       line: Number.isFinite(line) && line > 0 ? line : undefined,
       editorId: body.editor ? String(body.editor) : null,
+      // Worked out here from the resolved path, never taken from the
+      // body: a client says which file, and the store says which folder.
+      folder: editorFolder(abs),
     });
     if (!result.ok) {
       sendJson(res, 409, { error: { message: result.reason } });

@@ -19,7 +19,7 @@ import {
   setPlanSession,
 } from "./tools/desktop.js";
 import { probeAssistiveAccess } from "./tools/ax.js";
-import { availableModels, currentModelId, deleteModelWeights } from "./model-settings.js";
+import { SwitchRefused, availableModels, cannotSwitch, currentModelId, deleteModelWeights } from "./model-settings.js";
 import {
   ATTACH_DIR,
   FileRefused,
@@ -27,14 +27,15 @@ import {
   removeConversationFiles,
   removeFile,
 } from "./files.js";
-import { CATALOGUE, fitFor, machineChip, machineMemory, recommendUpgrade, speedFor } from "./model-catalogue.js";
+import { CATALOGUE, fitOf, machineChip, machineMemory, recommendUpgrade, speedFor } from "./model-catalogue.js";
+import { cannotServe } from "./llama-runtime.js";
 import {
   DownloadRefused,
   cancelDownload,
   downloadState,
   startDownload,
 } from "./model-download.js";
-import { switchModel } from "./runtime.js";
+import { modelSwitching, switchModel } from "./runtime.js";
 import { autoRunEnabled, setAutoRun, setDesktopControl } from "./automation.js";
 import {
   forgetRecipe,
@@ -88,6 +89,7 @@ import { mcpStatus } from "./tools/mcp.js";
 import {
   backgroundCommands,
   setShellSession,
+  setTerminalFacts,
   stopAllBackground,
   stopBackgroundCommand,
 } from "./tools/shell.js";
@@ -334,7 +336,9 @@ async function handle(
   // tell whether the server is up before they have a token, and this reveals
   // nothing — not the tool count, not the model, not the version.
   if (req.method === "GET" && url.pathname === "/ping") {
-    sendJson(res, 200, { ok: true });
+    // And one fact the launcher needs before it calls a stopped model
+    // server a crash: this agent stopped it, to switch. Not which model.
+    sendJson(res, 200, modelSwitching() ? { ok: true, switching: true } : { ok: true });
     return;
   }
 
@@ -701,13 +705,20 @@ async function handle(
       catalogue: CATALOGUE.map((m) => ({
         ...m,
         installed: installed.has(m.id),
-        fit: fitFor(m.bytes),
+        // By what it holds in memory, where that is less than it downloads.
+        fit: fitOf(m),
+        // What this computer is missing to run it, in a sentence, or null.
+        // Said on the row, before a 28GB download and not after it.
+        needs: cannotServe(m.id),
         speed: speedFor(m),
       })),
       // The one model worth escalating to locally, or null. Computed here so
       // the client never re-derives capability ordering from the list.
       upgrade: recommendUpgrade(currentModelId()),
       download: downloadState(),
+      // Why the menu cannot switch, or null: said with the list, so the
+      // window does not offer a choice the next request would refuse.
+      cannotSwitch: cannotSwitch(),
     });
     return;
   }
@@ -784,6 +795,20 @@ async function handle(
     } catch {
       wanted = "";
     }
+    // First, before the list is consulted: on a server Enio did not start
+    // the list is of models that server does not hold.
+    const refused = cannotSwitch();
+    if (refused) {
+      sendJson(res, 409, { error: { message: refused } });
+      return;
+    }
+    // A model whose runtime is not on this computer: refused while the
+    // server that works is still up.
+    const unserved = availableModels().includes(wanted) ? cannotServe(wanted) : null;
+    if (unserved) {
+      sendJson(res, 409, { error: { message: unserved } });
+      return;
+    }
     if (!availableModels().includes(wanted)) {
       sendJson(res, 400, {
         error: { message: `Not an available model. One of: ${availableModels().join(", ")}` },
@@ -803,7 +828,7 @@ async function handle(
       });
       sendJson(res, 200, { current: wanted, switched: true });
     } catch (err) {
-      sendJson(res, 500, { error: { message: (err as Error).message } });
+      sendJson(res, err instanceof SwitchRefused ? 409 : 500, { error: { message: (err as Error).message } });
     }
     return;
   }
@@ -1648,6 +1673,9 @@ async function handle(
   // So a process this turn leaves running can say which conversation asked
   // for it -- three anonymous servers is the state this list exists to avoid.
   setShellSession(conversationId);
+  // What the window says is running in the person's own terminal, for this
+  // turn only (tools/shell.ts); cleared below however the turn ends.
+  setTerminalFacts(payload?.terminal);
 
   const id = `chatcmpl-${randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);
@@ -1791,12 +1819,13 @@ async function handle(
         choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
       })}\n\n`,
     );
+    setTerminalFacts(null);
     res.write("data: [DONE]\n\n");
     res.end();
     return;
   }
 
-  const result = await runTurn(prompt, history, registry, conversationId, {}, overrides);
+  const result = await runTurn(prompt, history, registry, conversationId, {}, overrides).finally(() => setTerminalFacts(null));
 
   sendJson(res, 200, {
     id,

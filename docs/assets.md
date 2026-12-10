@@ -52,13 +52,38 @@ The folder icon in the status bar opens **Assets**. The first tab lists
 everything Enio has made, newest first, grouped by day. On each row:
 
 - Click it to **open** it. A document opens beside the chat, a picture in
-  the viewer, an app's page in your browser.
+  the viewer, a page that stands on its own in your browser.
+- A **project** opens as its folder in your [code editor](projects.md#your-editor),
+  with its files in the sidebar. Enio calls something a project when its
+  folder holds a toolchain's file (`package.json`, `requirements.txt`,
+  `Cargo.toml` and the like) or its page loads a script as a module: a
+  browser shows such a page from disk as a blank tab, because it needs
+  its own server. A click does not install its packages or start that
+  server: ask for it in the conversation that made it ("build it", "run
+  the todo app"; see below), or run it from the folder yourself (for a
+  Vite app, `npm install` and then `npm run dev`).
+- A page or a set of several files has **Open its folder in your code
+  editor** on its row as well.
 - **Go to the conversation** that made it. When that conversation has been
   discarded the row says so, and still shows the request.
 - **Show in Finder.**
 - **Delete** it, in two clicks.
 
 With a project open you can narrow the list to that project.
+
+## Running what was made
+
+With no project open, a command the coder runs (`npm install`, a build, a
+test) runs in the folder of what the conversation made: this message's
+files, or the newest thing the conversation made earlier. So "build it"
+and "run the todo app" find the app that was just written. The result
+ends with the folder the command ran in. A conversation that has made
+nothing runs commands in the workspace, and with a project open they run
+in the project's folders, as before.
+
+To run it yourself, press **Terminal** under the reply: the desktop window
+opens [a terminal of your own](projects.md#a-terminal-in-the-window) in
+that folder.
 
 ## Files that live in your own folders
 

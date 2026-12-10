@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { BACKENDS } from "./backends.js";
 import { config } from "./config.js";
+import { CATALOGUE, catalogueModel, type CatalogueModel } from "./model-catalogue.js";
 
 /**
  * Which model the machine runs, as a setting rather than a launch flag.
@@ -50,6 +52,41 @@ export function currentModelId(): string {
   return DEFAULT_MODEL;
 }
 
+/**
+ * Why the model cannot be chosen from here, in words for the person, or
+ * null when it can.
+ *
+ * Choosing a model means writing the choice and restarting the server that
+ * serves it, and both are true only of the server Enio manages, with
+ * nothing at launch saying otherwise. Pointed at a llama-server somebody
+ * else started, with the model's name fixed at launch, the menu still
+ * listed the MLX models on disk: picking one saved it, failed to start a
+ * server this Enio was told not to use, and "put the old one back" wrote
+ * the name the launch had given ("local") into the machine's own choice.
+ * Every later ordinary launch then tried to serve a model called local.
+ * So the reason is known before anything is written, and the three ways in
+ * (the route, the CLI, switchModel itself) ask here first.
+ */
+export function cannotSwitch(): string | null {
+  return cannotSwitchFor({
+    managed: config.backendId === "maple",
+    server: `${BACKENDS[config.backendId]?.label ?? config.backendId} at ${config.modelBaseUrl}`,
+    pinned: (process.env.ENIO_MODEL ?? process.env.MAPLE_MODEL)?.trim() || null,
+  });
+}
+
+/** The same, from stated facts: the backend is fixed when config loads, and
+ *  a test has to be able to say each case. */
+export function cannotSwitchFor(at: { managed: boolean; server: string; pinned: string | null }): string | null {
+  if (!at.managed) return `Enio is using a model server it did not start (${at.server}). Which model runs is chosen there, not here.`;
+  if (at.pinned) return `This Enio was started with its model fixed to ${at.pinned} (ENIO_MODEL), so a choice made here would not take effect. Start it without that setting to choose a model here.`;
+  return null;
+}
+
+/** A switch that was refused for a reason cannotSwitch gives. Nothing was
+ *  written and nothing was stopped. */
+export class SwitchRefused extends Error {}
+
 function readSetting(): Record<string, unknown> {
   try {
     const parsed = JSON.parse(readFileSync(join(config.machineStateDir, SETTING_FILE), "utf8")) as unknown;
@@ -85,8 +122,28 @@ export function setMachineBaseUrl(url: string | null): void {
 }
 
 /**
+ * The Hugging Face cache, where the downloader puts weights and both
+ * servers find them. Read the way huggingface_hub reads it, because the
+ * download runs under that library: with HF_HUB_CACHE or HF_HOME set, a
+ * model fetched there was a model this never listed.
+ */
+export function hubDir(): string {
+  const direct = process.env.HF_HUB_CACHE?.trim();
+  if (direct) return direct;
+  const home = process.env.HF_HOME?.trim();
+  return home ? join(home, "hub") : join(homedir(), ".cache", "huggingface", "hub");
+}
+
+/** Where an entry that names its files has them: the snapshot of the commit
+ *  it pins. Only for entries with `files`. */
+export function modelFilesDir(model: Pick<CatalogueModel, "id" | "revision">): string {
+  return join(hubDir(), `models--${model.id.replace("/", "--")}`, "snapshots", model.revision ?? "");
+}
+
+/**
  * The models this machine can actually serve: the bundled Maple weights when
- * present, plus any MLX model already in the Hugging Face cache. A closed
+ * present, plus any MLX model already in the Hugging Face cache, plus a
+ * catalogue entry that names its files once every one of them is here. A closed
  * list, scanned rather
  * than typed, because a model id with a typo in it is ninety seconds of
  * loading followed by a download of several gigabytes nobody asked for --
@@ -101,7 +158,7 @@ export function availableModels(): string[] {
   if (existsSync(join(config.runtimeDir, "maple-2bit-mlx", "config.json"))) {
     models.push(MAPLE);
   }
-  const hub = join(homedir(), ".cache", "huggingface", "hub");
+  const hub = hubDir();
   try {
     if (existsSync(hub)) {
       for (const entry of readdirSync(hub)) {
@@ -128,6 +185,12 @@ export function availableModels(): string[] {
   } catch {
     /* An unreadable cache: the list is whatever survived above. */
   }
+  // An entry that names its files is here when all of them are. Its repo's
+  // folder alone says nothing: the name has no "mlx" in it, and half of a
+  // two-part model is a server that exits while loading.
+  for (const model of CATALOGUE) {
+    if (model.files && modelIsCached(model.id) && !models.includes(model.id)) models.push(model.id);
+  }
   // The selected model is part of the machine's state whether or not its
   // weights have landed yet -- hiding it from the picker would make the
   // current choice unexplainable. Dedup, since the cache scan usually has it.
@@ -140,8 +203,13 @@ export function availableModels(): string[] {
  *  directory probe, not a load attempt -- used to ask before a download
  *  rather than to guarantee a successful start. */
 export function modelIsCached(id: string): boolean {
+  const entry = catalogueModel(id);
+  if (entry?.files) {
+    const dir = modelFilesDir(entry);
+    return entry.files.every((file) => existsSync(join(dir, file)));
+  }
   const dir = `models--${id.replace("/", "--")}`;
-  return existsSync(join(homedir(), ".cache", "huggingface", "hub", dir, "snapshots"));
+  return existsSync(join(hubDir(), dir, "snapshots"));
 }
 
 /** Bytes on disk under a directory, for honest listings. */
@@ -170,7 +238,7 @@ export function modelWeightsDir(id: string): string | null {
   // that would escape that shape (slashes beyond the first, dots) cannot
   // name a cache entry and resolves to nothing.
   if (!/^[\w.-]+\/[\w.-]+$/.test(id)) return null;
-  const dir = join(homedir(), ".cache", "huggingface", "hub", `models--${id.replace("/", "--")}`);
+  const dir = join(hubDir(), `models--${id.replace("/", "--")}`);
   return existsSync(dir) ? dir : null;
 }
 
@@ -196,11 +264,23 @@ export function deleteModelWeights(id: string): { ok: boolean; freedBytes: numbe
   return { ok: true, freedBytes };
 }
 
+/** The name Enio's llama-server is told to call its model. It is how a
+ *  process is known to be one Enio started (isOwnLlamaServer), and what a
+ *  request to it names. */
+export const LLAMA_ALIAS = "enio-model";
+
 /** What request bodies should name. The bundled default keeps its API id;
- *  anything else is addressed by its own id. */
+ *  anything else is addressed by its own id.
+ *
+ *  Except a model llama.cpp serves, which is addressed by the alias. Its id
+ *  is a repo that holds every quantisation of it, and mlx_lm.server answers
+ *  a name it has not loaded by fetching that repo: with the two runtimes
+ *  out of step for any reason, the id would be a download nobody asked for
+ *  and the alias is a name that is not found. */
 export function requestModelName(): string {
   const id = currentModelId();
-  return id === MAPLE ? config.modelName : id;
+  if (id === MAPLE) return config.modelName;
+  return catalogueModel(id)?.runtime === "llamacpp" ? LLAMA_ALIAS : id;
 }
 
 /** The --model argument for whatever is chosen: the bundled weights directory

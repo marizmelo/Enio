@@ -3,6 +3,8 @@
    window loads files off disk under a CSP with no remote anything, so every
    stylesheet has to end up in the one styles.css the build emits. */
 @import "@xyflow/react/dist/style.css";
+/* The terminal panel's, for the same reason. */
+@import "@xterm/xterm/css/xterm.css";
 
 /* Tailwind v4 discovers classes by scanning source files. The renderer is the
    only source tree, and renderer/dist holds build output that would otherwise
@@ -129,8 +131,10 @@
   }
 }
 
-/* The app has no theme switcher, deliberately: an agent window that disagrees
-   with the rest of the desktop looks broken rather than styled. */
+/* The system's appearance unless a person chose otherwise (Settings →
+   Appearance). The choice is set on Electron's nativeTheme, which moves this
+   same media query, so there is one set of colours and no class to keep in
+   step with it. */
 @media (prefers-color-scheme: dark) {
   :root {
     --background: oklch(0.141 0.005 285.823);

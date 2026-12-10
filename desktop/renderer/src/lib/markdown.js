@@ -11,6 +11,9 @@
 
 import { panelDestination } from "./panels.js";
 
+// Kept in step with SHELL_LANGS in terminal.js, which a test holds.
+const SHELL_BLOCK = /^(?:bash|sh|zsh|shell|console|terminal)$/;
+
 export function escapeHtml(str) {
   return str
     .replace(/&/g, "&amp;")
@@ -93,7 +96,16 @@ export function renderMarkdownish(raw) {
       `<div class="my-2 overflow-hidden rounded-md border bg-muted">` +
         `<div class="flex items-center justify-between border-b bg-muted/60 px-3 py-1">` +
           `<span class="font-mono text-[11px] uppercase tracking-wide text-muted-foreground">${label}</span>` +
-          `<button type="button" data-copy-code class="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-background hover:text-foreground">Copy</button>` +
+          `<span class="flex items-center gap-1">` +
+            // A shell's block can be put at the prompt of the window's
+            // terminal. Drawn only where there is one: the window marks
+            // itself (data-terminal on the root), since this is a string
+            // and cannot ask.
+            (SHELL_BLOCK.test(label)
+              ? `<button type="button" data-run-code title="Puts this at the terminal's prompt. Press Return there to run it." class="hidden rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-background hover:text-foreground [[data-terminal=on]_&]:inline-block">To terminal</button>`
+              : "") +
+            `<button type="button" data-copy-code class="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-background hover:text-foreground">Copy</button>` +
+          `</span>` +
         `</div>` +
         // The scroll container is the pre, not the page: a long line of code
         // must not make the whole conversation scroll sideways.

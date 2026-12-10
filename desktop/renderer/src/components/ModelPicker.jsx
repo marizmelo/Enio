@@ -30,6 +30,8 @@ export function ModelPicker({ backendReady }) {
   const [browsing, setBrowsing] = useState(false);
   const [highlight, setHighlight] = useState(null);
   const [error, setError] = useState("");
+  // Why this Enio cannot switch, in the agent's own sentence, or null.
+  const [fixed, setFixed] = useState(null);
 
   // The escalation menu under a reply lives across the window from this
   // picker; an event is the door between them. Opening resets nothing else,
@@ -48,6 +50,7 @@ export function ModelPicker({ backendReady }) {
       const data = await currentModel();
       setCurrent(data.current);
       setAvailable(data.available ?? []);
+      setFixed(data.cannotSwitch ?? null);
     } catch {
       setCurrent(null);
     }
@@ -99,21 +102,34 @@ export function ModelPicker({ backendReady }) {
           <span className="truncate">{switching ? "switching…" : shortName(current)}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuLabel className="text-xs">
-            Model — switching reloads the weights (a minute or so)
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          {available.map((id) => (
-            <DropdownMenuItem
-              key={id}
-              disabled={switching}
-              onClick={() => pick(id)}
-              className="text-xs"
-            >
-              <span className="w-3">{id === current ? "•" : ""}</span>
-              {shortName(id)}
-            </DropdownMenuItem>
-          ))}
+          {/* A model server Enio did not start, or a model fixed at launch:
+              the models on disk are not offered, because picking one saved
+              a choice this Enio would not act on. The reason stands where
+              the list was. */}
+          {fixed ? (
+            <DropdownMenuLabel className="max-w-64 text-xs font-normal whitespace-normal" data-testid="model-fixed">
+              <span className="block font-medium">{shortName(current)}</span>
+              {fixed}
+            </DropdownMenuLabel>
+          ) : (
+            <>
+              <DropdownMenuLabel className="text-xs">
+                Model — switching reloads the weights (a minute or so)
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {available.map((id) => (
+                <DropdownMenuItem
+                  key={id}
+                  disabled={switching}
+                  onClick={() => pick(id)}
+                  className="text-xs"
+                >
+                  <span className="w-3">{id === current ? "•" : ""}</span>
+                  {shortName(id)}
+                </DropdownMenuItem>
+              ))}
+            </>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             className="text-xs"

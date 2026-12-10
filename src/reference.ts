@@ -165,6 +165,7 @@ export const NOT_HERE: readonly string[] = [
   "The requests the harness reads off the words and answers with no model: opening a part of the window, how to connect something, where a note goes, a reminder, running an app by name. Each is a grammar in a file of its own (src/panels.ts, src/setup-help.ts, src/note-home.ts, src/reminders.ts, src/apps/run-ask.ts) and there is no one list of them.",
   "The `enio` commands of the terminal (src/index.ts; `enio help` lists them).",
   "The cloud providers a hand-off can use (API_TARGETS in src/cloud.ts).",
+  "The models Enio offers to download, and which of its two runtimes serves each (CATALOGUE in src/model-catalogue.ts; src/llama-runtime.ts for the one llama.cpp serves). They are in [Models](models.md), which a test holds to the list.",
   "Environment variables, which are in [Configuration](configuration.md).",
 ];
 

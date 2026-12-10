@@ -241,3 +241,30 @@ describe("the label on an answer from the library", () => {
     assert.deepEqual(seen, ["files"]);
   });
 });
+
+describe("launch the app, in a conversation that made one", () => {
+  test("is the coder's with no router asked, and elsewhere is the router's call", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const registry = await buildRegistry();
+    const sessionId = store.startSession();
+    const dir = join(process.env.ENIO_WORKSPACE!, "assets", "2026-12-09-1936-todo");
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "package.json"), '{"name":"todo","scripts":{"dev":"vite"}}');
+    writeFileSync(join(dir, "index.html"), '<div id="root"></div><script type="module" src="/src/main.jsx"></script>');
+    writeFileSync(join(dir, "src", "main.jsx"), "import './app';");
+    writeFileSync(join(dir, ".asset.json"), JSON.stringify({ createdAt: Date.now(), request: "build me a todo app", agents: ["coder"], source: "chat", conversationId: sessionId }));
+
+    // The router would say operator, as it did for the owner.
+    stubReply('{"specialist": "operator"}', "Run npm run dev in the app's folder.");
+    const here = await runTurn("launch the app for me", [], registry, sessionId);
+    assert.equal(here.specialist, "coder");
+
+    stubReply('{"specialist": "operator"}', "Which app?");
+    const elsewhere = await runTurn("launch the app for me", [], registry, store.startSession());
+    assert.notEqual(elsewhere.specialist, "coder", "nothing was made there");
+
+    stubReply('{"specialist": "operator"}', "Which app?");
+    const named = await runTurn("launch the Notes app", [], registry, sessionId);
+    assert.notEqual(named.specialist, "coder", "an app that is named is a computer app");
+  });
+});

@@ -33,6 +33,8 @@ That includes making an app, which is one more way to spend a cloud key. Whoever
 
 And it includes changing an app you already have: adding, renaming or removing its fields. The change is made on a working copy and applied by one request that names the review it answers (`POST /apps/drafts/<id>/approve`); the review is one the same holder can ask for. A change never rewrites a row, the app as it was is kept in its folder, and the last change can be undone the same way (`POST /apps/<app>/undo-change`, then the approve), but here too nothing asks first.
 
+It does not include a shell. The desktop window has a [terminal](projects.md#a-terminal-in-the-window), and its shells belong to the window: no route starts one, types into one or reads one, so the key reaches the coder's allowlisted commands and nothing wider.
+
 `/ping` is the one unauthenticated route. It returns `{"ok":true}` and nothing else — no tool count, no model, no version — so clients can check liveness before they have a key.
 
 ---

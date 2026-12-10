@@ -89,6 +89,30 @@ describe("opening", () => {
     assert.equal(apps.editorCommand(ed("nova", null), "/p"), process.platform === "darwin" ? null : null, "no launcher and no bundle: nothing to run");
   });
 
+  test("a file of a folder opens with the folder first, so the editor shows the tree", () => {
+    // The folder is the window, the file a tab in it. Each launcher keeps
+    // its own line syntax for the file.
+    assert.deepEqual(apps.editorCommand(ed("codium", "/bin/codium"), "/p/src/a.js", 12, "/p"), { bin: "/bin/codium", args: ["/p", "-g", "/p/src/a.js:12"] });
+    assert.deepEqual(apps.editorCommand(ed("codium", "/bin/codium"), "/p/src/a.js", undefined, "/p"), { bin: "/bin/codium", args: ["/p", "/p/src/a.js"] });
+    assert.deepEqual(apps.editorCommand(ed("zed", "/bin/zed"), "/p/a.js", 12, "/p"), { bin: "/bin/zed", args: ["/p", "/p/a.js:12"] });
+    assert.deepEqual(apps.editorCommand(ed("nova", "/bin/nova"), "/p/a.js", 12, "/p"), { bin: "/bin/nova", args: ["/p", "-l", "12", "/p/a.js"] });
+    assert.deepEqual(apps.editorCommand(ed("bbedit", "/bin/bbedit"), "/p/a.js", 12, "/p"), { bin: "/bin/bbedit", args: ["/p", "+12", "/p/a.js"] });
+    if (process.platform === "darwin") {
+      assert.deepEqual(apps.editorCommand(ed("nova", null, "/Apps/Nova.app"), "/p/a.js", 12, "/p"), { bin: "open", args: ["-a", "/Apps/Nova.app", "/p", "/p/a.js"] });
+    }
+    // The folder itself, asked for with itself as its folder, is named once.
+    assert.deepEqual(apps.editorCommand(ed("codium", "/bin/codium"), "/p", undefined, "/p"), { bin: "/bin/codium", args: ["/p"] });
+    assert.deepEqual(apps.editorCommand(ed("codium", "/bin/codium"), "/p/a.js", 3, null), { bin: "/bin/codium", args: ["-g", "/p/a.js:3"] });
+
+    const launched: Array<{ bin: string; args: string[] }> = [];
+    const one = probe({ cursor: { app: true } });
+    const opened = apps.openInEditor("/p/src/a.js", { probe: one, launch: (bin, args) => launched.push({ bin, args }), folder: "/p" });
+    assert.deepEqual([opened.ok, opened.ok && opened.folder], [true, "/p"]);
+    assert.deepEqual(launched.at(-1)?.args, ["/p", "/p/src/a.js"]);
+    const alone = apps.openInEditor("/p/a.md", { probe: one, launch: (bin, args) => launched.push({ bin, args }) });
+    assert.deepEqual([alone.ok && alone.folder, launched.at(-1)?.args], [null, ["/p/a.md"]]);
+  });
+
   test("openInEditor launches the chosen editor and refuses honestly otherwise", () => {
     const launched: Array<{ bin: string; args: string[] }> = [];
     const launch = (bin: string, args: string[]) => launched.push({ bin, args });

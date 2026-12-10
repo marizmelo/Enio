@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AppWindow,
+  Code,
   FileText,
   Files,
   FolderOpen,
@@ -13,9 +14,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { useThumbnail } from "@/components/AttachmentChips";
 import { groupByDay, listAssets, removeAsset } from "@/lib/assets";
+import { openInEditor } from "@/lib/computer-apps";
 import { cn } from "@/lib/utils";
 
-const ICONS = { document: FileText, image: ImageIcon, app: AppWindow, email: Mail, files: Files, linked: Link2 };
+const ICONS = { document: FileText, image: ImageIcon, app: AppWindow, code: Code, email: Mail, files: Files, linked: Link2 };
 
 const size = (bytes) =>
   bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
@@ -33,9 +35,12 @@ const clock = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeri
  * not: the origin is kept with the asset, not with the transcript.
  *
  * Opening does what the thing is. A document opens beside the chat, where
- * it can be read and changed; a picture opens in the viewer; an app opens
- * its page in the browser; files that live in a folder you attached open
- * in their own app, because they are yours and not Enio's copy.
+ * it can be read and changed; a picture opens in the viewer; a page that
+ * stands on its own opens in the browser; a project (something with a
+ * toolchain, which a browser shows as a blank tab) opens as its folder in
+ * the code editor, where it can be run; files that live in a folder you
+ * attached open in their own app, because they are yours and not Enio's
+ * copy.
  */
 export function AssetsPanel({ active, project, onOpenDocument, onOpenImage, onOpenConversation }) {
   const [assets, setAssets] = useState(null);
@@ -60,9 +65,26 @@ export function AssetsPanel({ active, project, onOpenDocument, onOpenImage, onOp
     }
   }, [active, refresh]);
 
+  // The asset's folder in the code editor, with its first file as a tab.
+  // The agent works out the folder from the file. With no editor found, or
+  // several and none chosen, the reason is said here and the folder is
+  // shown in Finder, so a press is never nothing.
+  const inEditor = async (asset) => {
+    const entry = asset.entry ?? asset.files[0]?.path;
+    if (!entry) return window.maple?.revealProjectPath(asset.location);
+    try {
+      await openInEditor(entry);
+      setError("");
+    } catch (err) {
+      setError(String(err?.message ?? err));
+      window.maple?.revealProjectPath(asset.location);
+    }
+  };
+
   const open = async (asset) => {
     const entry = asset.entry ?? asset.files[0]?.path;
     if (!entry) return window.maple?.revealProjectPath(asset.location);
+    if (asset.kind === "code") return inEditor(asset);
     // Outside the workspace: a file in a folder you attached.
     if (entry.startsWith("/")) {
       const result = await window.maple?.openFoundFile?.(entry);
@@ -134,6 +156,7 @@ export function AssetsPanel({ active, project, onOpenDocument, onOpenImage, onOp
                   asset={asset}
                   armed={armed === asset.id}
                   onOpen={() => open(asset)}
+                  onEdit={() => inEditor(asset)}
                   onRemove={asset.legacy ? null : () => remove(asset)}
                   onOpenConversation={onOpenConversation}
                 />
@@ -146,7 +169,7 @@ export function AssetsPanel({ active, project, onOpenDocument, onOpenImage, onOp
   );
 }
 
-function AssetRow({ asset, armed, onOpen, onRemove, onOpenConversation }) {
+function AssetRow({ asset, armed, onOpen, onEdit, onRemove, onOpenConversation }) {
   const Icon = ICONS[asset.kind] ?? FileText;
   const picture = asset.kind === "image" && asset.entry && !asset.entry.startsWith("/") ? asset.entry : "";
   const thumb = useThumbnail(picture);
@@ -165,7 +188,7 @@ function AssetRow({ asset, armed, onOpen, onRemove, onOpenConversation }) {
         type="button"
         onClick={onOpen}
         className="flex min-w-0 flex-1 items-start gap-2.5 text-left hover:opacity-80"
-        title="Open"
+        title={asset.kind === "code" ? "Open its folder in your code editor" : "Open"}
       >
         {thumb ? (
           <img src={thumb} alt="" className="size-9 shrink-0 rounded object-cover" />
@@ -215,6 +238,19 @@ function AssetRow({ asset, armed, onOpen, onRemove, onOpenConversation }) {
           onClick={() => onOpenConversation?.(asset.conversation.id, asset.project?.id ?? null)}
         >
           <MessageSquare className="size-3.5" />
+        </Button>
+      )}
+      {/* A page or a set of files is still source: its folder in the editor
+          is one press away. A project's own click already does this. */}
+      {(asset.kind === "app" || asset.kind === "files") && asset.files.length > 1 && (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-7 shrink-0"
+          title="Open its folder in your code editor"
+          onClick={onEdit}
+        >
+          <Code className="size-3.5" />
         </Button>
       )}
       <Button

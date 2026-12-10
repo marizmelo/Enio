@@ -133,3 +133,70 @@ describe("the context budget follows the model", () => {
     settings.setModelId(settings.MAPLE);
   });
 });
+
+describe("a switch this Enio cannot make", () => {
+  const managed = { managed: true, server: "MLX via mlx-lm (default) at http://127.0.0.1:8090/v1", pinned: null };
+
+  test("its own server, with nothing fixed at launch, can be switched", () => {
+    assert.equal(settings.cannotSwitchFor(managed), null);
+  });
+
+  test("a server Enio did not start is said to be where the model is chosen", () => {
+    const why = settings.cannotSwitchFor({ managed: false, server: "llama.cpp server at http://127.0.0.1:8091/v1", pinned: "local" });
+    assert.match(why ?? "", /did not start/);
+    assert.match(why ?? "", /llama\.cpp server at http:\/\/127\.0\.0\.1:8091\/v1/);
+    // That reason comes first: with the server somebody else's, the name is beside the point.
+    assert.doesNotMatch(why ?? "", /ENIO_MODEL/);
+  });
+
+  test("a model fixed at launch is named, with the way out", () => {
+    const why = settings.cannotSwitchFor({ ...managed, pinned: "local" });
+    assert.match(why ?? "", /fixed to local/);
+    assert.match(why ?? "", /ENIO_MODEL/);
+    assert.match(why ?? "", /without that setting/);
+  });
+
+  test("the live reading follows what the launch said, read when asked", () => {
+    // This suite runs on the default backend, so only the name decides.
+    assert.equal(settings.cannotSwitch(), null);
+    process.env.ENIO_MODEL = "local";
+    try {
+      assert.match(settings.cannotSwitch() ?? "", /fixed to local/);
+      process.env.ENIO_MODEL = "   ";
+      assert.equal(settings.cannotSwitch(), null, "an empty name fixes nothing");
+    } finally {
+      delete process.env.ENIO_MODEL;
+    }
+    process.env.MAPLE_MODEL = "old-name";
+    try {
+      assert.match(settings.cannotSwitch() ?? "", /fixed to old-name/, "the variable's old name counts too");
+    } finally {
+      delete process.env.MAPLE_MODEL;
+    }
+  });
+
+  test("refused, the switch writes nothing: the machine's choice is as it was", async () => {
+    // What happened: the pick was saved, no server could be started, and
+    // "put the old one back" wrote the launch's name into the machine file.
+    const { readFileSync, existsSync } = await import("node:fs");
+    const { switchModel } = await import("./runtime.js");
+    const file = join(process.env.ENIO_MACHINE_STATE_DIR!, "model.json");
+    settings.setModelId("mlx-community/Qwen3-4B-Instruct-2507-4bit");
+    const before = readFileSync(file, "utf8");
+    process.env.ENIO_MODEL = "local";
+    const said: string[] = [];
+    try {
+      await assert.rejects(
+        switchModel("maple", { log: (m: string) => said.push(m), confirm: async () => false } as never),
+        (err: unknown) => err instanceof settings.SwitchRefused && /fixed to local/.test((err as Error).message),
+      );
+    } finally {
+      delete process.env.ENIO_MODEL;
+    }
+    assert.ok(existsSync(file));
+    assert.equal(readFileSync(file, "utf8"), before);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /"local"/);
+    assert.deepEqual(said, [], "nothing was stopped or started either");
+    assert.equal(settings.currentModelId(), "mlx-community/Qwen3-4B-Instruct-2507-4bit");
+  });
+});

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Thinking } from "@/components/Thinking";
 import { Widget } from "@/components/Widget";
@@ -7,11 +7,13 @@ import { SendToAi } from "@/components/SendToAi";
 import { SourcesFooter } from "@/components/Sources";
 import { MessageActions } from "@/components/MessageActions";
 import { saveExemplar } from "@/lib/conversations";
-import { FileText, Info, Plug } from "lucide-react";
+import { ChevronDown, ChevronRight, Code, FileText, Info, Plug, SquareTerminal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { escapeHtml, renderMarkdownish } from "@/lib/markdown";
 import { panelDestination } from "@/lib/panels";
-import { openInEditor } from "@/lib/computer-apps";
+import { folderOf, getApps, openInEditor, storeFolder } from "@/lib/computer-apps";
+import { cdInFull } from "@/lib/store-paths";
+import { openTerminalAt, terminalAvailable, toTerminal } from "@/lib/terminal";
 import { RememberPopover } from "@/components/RememberPopover";
 
 /**
@@ -68,13 +70,24 @@ export function Message({
   const [openTool, setOpenTool] = useState(null);
   const isUser = role === "user";
   const waiting = streaming && !isUser && !error && content.length === 0;
+  // Where the store is on disk, for a command in the reply that steps into
+  // it (lib/store-paths.js). Asked only by a reply that names the store.
+  const [storeRoot, setStoreRoot] = useState("");
+  const namesStore = !isUser && content.includes("assets/");
+  useEffect(() => {
+    let live = true;
+    if (namesStore) storeFolder().then((f) => live && setStoreRoot(f));
+    return () => {
+      live = false;
+    };
+  }, [namesStore]);
 
   // A created file named in the reply becomes a live link to the canvas.
   // Exact, not guessed: only paths this turn's tools actually wrote are
   // linkified, so prose that merely resembles a filename stays prose. Runs
   // on the rendered HTML because the paths were escaped with everything
   // else, making the escaped string a safe literal to match.
-  let html = renderMarkdownish(content);
+  let html = renderMarkdownish(isUser ? content : cdInFull(content, storeRoot));
   const linked = new Set();
   if (!isUser) {
     for (const a of artifacts) {
@@ -298,22 +311,7 @@ export function Message({
       {/* Files this reply created, as buttons rather than prose: the text
           may name the file, but a name in a sentence is not a way to open
           it. Click pins the file in the canvas. */}
-      {!isUser && chipArtifacts.length > 0 && (
-        <div className="flex max-w-[85%] flex-wrap gap-1.5">
-          {chipArtifacts.map((a) => (
-            <button
-              key={a.path}
-              type="button"
-              title="Open in canvas"
-              onClick={() => onOpenArtifact?.(a.path)}
-              className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
-            >
-              <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="font-mono">{a.path}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {!isUser && <MadeFiles artifacts={artifacts} chips={chipArtifacts} onOpenArtifact={onOpenArtifact} />}
 
       {/* A handoff file's next step is leaving the machine, so the reply
           that wrote one gets a send button — keyed on the filename the
@@ -389,6 +387,145 @@ export function Message({
  * markup they get: a tool's honest "not yours" is more useful when the
  * remedy is a click away rather than a name to go looking for.
  */
+/** A file that is read, not run: it belongs in the canvas. */
+const READ_NOT_RUN = /\.(md|markdown|txt|pdf|docx?|rtf|eml|csv|png|jpe?g|gif|webp|bmp|tiff?|svg)$/i;
+
+/**
+ * What a reply made, under it.
+ *
+ * One file, or a set of documents, is a chip each: a click pins it in the
+ * canvas. Several files with source among them are an app, and six chips
+ * with a long path each said nothing about how to work on it: one press
+ * opens the whole folder in the code editor instead (the agent works out
+ * the folder from the file), with the files a line below for whoever wants
+ * one of them in the canvas, and the folder's full path under it for a
+ * terminal. With no code editor on the machine there is nothing to press,
+ * so the chips stay, over the same path.
+ */
+function MadeFiles({ artifacts, chips, onOpenArtifact }) {
+  const [apps, setApps] = useState(null);
+  const [folder, setFolder] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [listed, setListed] = useState(false);
+  const [error, setError] = useState("");
+  const asApp = artifacts.length > 1 && artifacts.some((a) => !READ_NOT_RUN.test(a.path));
+  const first = artifacts[0]?.path ?? "";
+  useEffect(() => {
+    let live = true;
+    if (asApp) {
+      getApps().then((a) => live && setApps(a));
+      // A file that has since gone has no folder to name; the line stays away.
+      folderOf(first).then((f) => live && setFolder(f)).catch(() => {});
+    }
+    return () => {
+      live = false;
+    };
+  }, [asApp, first]);
+
+  const list = (items) => (
+    <div className="flex max-w-[85%] flex-wrap gap-1.5">
+      {items.map((a) => (
+        <button
+          key={a.path}
+          type="button"
+          title="Open in canvas"
+          onClick={() => onOpenArtifact?.(a.path)}
+          className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
+        >
+          <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="font-mono">{a.path}</span>
+        </button>
+      ))}
+    </div>
+  );
+  if (!asApp) return chips.length > 0 ? list(chips) : null;
+
+  // The reply names its files as the tools address them, relative to a
+  // workspace a terminal is not in. This is the folder in full, and a
+  // press copies it.
+  const where = folder ? (
+    <button
+      type="button"
+      data-testid="made-folder"
+      title="Copy this path"
+      onClick={async () => {
+        await window.maple?.copyText?.(folder);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+      className="max-w-full truncate text-left font-mono text-[11px] text-muted-foreground hover:text-foreground"
+    >
+      {copied ? "Copied" : folder}
+    </button>
+  ) : null;
+
+  // A shell of the person's own in that folder, where what was made is
+  // installed and started. Only in the desktop window, which has the shells.
+  const terminal =
+    folder && terminalAvailable() ? (
+      <button
+        type="button"
+        data-testid="made-terminal"
+        onClick={() => openTerminalAt(folder)}
+        title="Opens a terminal in the folder these files are in"
+        className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
+      >
+        <SquareTerminal className="size-3.5 shrink-0 text-muted-foreground" />
+        Terminal
+      </button>
+    ) : null;
+
+  // Found, or several found and none chosen: the press says which is missing.
+  const editor = apps && apps.choice !== "none";
+  if (!editor) {
+    return (
+      <div className="flex max-w-[85%] flex-col gap-1.5" data-testid="made-app">
+        {chips.length > 0 && list(chips)}
+        {terminal && <div>{terminal}</div>}
+        {where}
+      </div>
+    );
+  }
+
+  const open = async () => {
+    try {
+      await openInEditor(first);
+      setError("");
+    } catch (err) {
+      setError(String(err?.message ?? err));
+    }
+  };
+  const Chevron = listed ? ChevronDown : ChevronRight;
+  return (
+    <div className="flex max-w-[85%] flex-col gap-1.5" data-testid="made-app">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={open}
+          title="Opens the folder these files are in"
+          className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
+        >
+          <Code className="size-3.5 shrink-0 text-muted-foreground" />
+          {apps.editor ? `Open in ${apps.editor.name}` : "Open in your code editor"}
+        </button>
+        {terminal}
+        <button
+          type="button"
+          onClick={() => setListed((v) => !v)}
+          aria-expanded={listed}
+          className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          <Chevron className="size-3" />
+          {artifacts.length} files
+        </button>
+      </div>
+      {where}
+      {error && <p className="text-[11px] text-destructive">{error}</p>}
+      {listed && list(artifacts)}
+    </div>
+  );
+}
+
 function noticeWithLinks(text, onOpenPanel) {
   const parts = [];
   // Two link kinds: a part of the app, and a path to hand to the editor
@@ -452,7 +589,18 @@ function onBodyClick(event, onOpenArtifact, onOpenPanel) {
     window.maple?.openExternal(href);
     return;
   }
+  if (runCodeBlock(event)) return;
   copyCodeBlock(event);
+}
+
+// The block's text as it is drawn, which is the path in full where the
+// model wrote one from the workspace (store-paths.js).
+function runCodeBlock(event) {
+  const button = event.target.closest("[data-run-code]");
+  if (!button) return false;
+  const code = button.closest("div")?.parentElement?.querySelector("code");
+  if (code) toTerminal(code.textContent ?? "");
+  return true;
 }
 
 async function copyCodeBlock(event) {

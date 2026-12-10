@@ -10656,3 +10656,91 @@ many rows or many options, a view whose rows are cut by a limit, and a
 board in a reply's card, which is not drawn there at all. Tab was not
 walked through a board by hand; the rows were focused by script.
 
+## A terminal in the window, for the person (December 2026)
+
+**What was asked:** an integrated terminal. The coder had written a React
+app into the store, the reply said `cd assets/2026-…` and `npm install`,
+and the owner had to find the folder from another program to run it.
+
+**What this reverses.** "No terminal tool, and no hidden one either"
+(above) declined an embedded terminal as "a real product bought to solve
+a once-per-provider moment", and named its condition: routine operation
+that demands a tty. Running what the coder wrote is that: a dev server is
+a long-lived interactive process, and it is needed every time an app is
+made, not once per provider. The other half of that entry stands
+unchanged: there is no terminal for the model.
+
+**Chose:** xterm.js for the drawing and node-pty for the shell, a login
+shell of the person's own, in tabs along the bottom of the desktop window,
+opened at the open project's folder, the workspace, or the folder of what
+a reply made. The shells live in the window's main process behind its own
+bridge.
+
+**Rejected.** A shell behind the agent's HTTP endpoint, streamed to the
+page: the page already talks to the agent, so it was the least new code,
+and it would have made the bearer token an unrestricted shell for anybody
+on the far end of a tunnel, where today it reaches an allowlist. A
+terminal the model can type into or read: the allowlist and the approval
+sheet are the whole of how a model's command is held, and a pty has
+neither. Letting the coder "see the error in the terminal" is the same
+thing by the back door. Pipes with no pty (`child_process`): no prompt
+editing, no colours, no Ctrl+C that reaches the program, and every dev
+server detects it and prints differently. Opening Terminal.app at the
+folder: one line of code and it was the fallback considered, but it is
+another window to arrange, it cannot be put beside the reply, and the
+owner asked for it inside. A vertical panel group around the window's
+panels: showing the terminal would have re-keyed the group above it. A
+rewrite of the reply's stored text to full paths: the model reads the
+thread next turn and its tools take the relative form, so only what is
+drawn is changed.
+
+**Not built.** The same button on a row in Assets (the list is a dialog
+over the window, and a terminal opened under it is not seen). Links in
+the output, search, split panes, a setting for the shell or the font. The
+packaged app: node-pty is the first native module in the desktop build,
+it is listed to be unpacked from the asar, and nobody has run `npm run
+dist` and opened the result. The terminal knows only the folder it opened
+in: **+** opens the next tab there, not where the shell has since gone.
+
+**Appearance, the same day.** The stylesheet said "no theme switcher,
+deliberately: an agent window that disagrees with the rest of the desktop
+looks broken". The owner saw the dark window during a check and asked for
+a switch. It is Electron's `nativeTheme.themeSource`, which moves the
+media query the stylesheet already reads, so there is still one set of
+colours and no class; the default is the system's, which is the old
+behaviour. Kept by the main process (`window.json` in the data folder),
+because a choice read by the page is a flash of the other one at launch.
+Rejected: a `.dark` class toggled by the page, which needs every
+`prefers-color-scheme` rule in the window written a second time.
+
+**What Enio knows of a terminal (the same day).** Asked whether Enio could
+be aware of what runs there, four levels were laid out and three built:
+the window knows what runs in each tab and on which port; the harness is
+told where a program of the person's listens, and refuses the coder a
+second server in that folder; and a button puts the end of a tab's text in
+the message box for the person to send. Declined: the model reading the
+terminal unasked or typing into it, which goes round the allowlist and the
+approval sheet, and puts whatever is on the screen, keys included, in a
+prompt nobody read. Also declined: telling the model about a running
+server with a line in its prompt. That is the cheaper build, and it moves
+what the measured model is shown on every such turn with no replay behind
+it; a refusal at the one call that matters changes nothing on any other
+turn. Not built: shell integration (marks round each command, so that
+"the last command and its output" could be taken exactly, with its exit
+code), which means writing into the person's shell startup.
+
+**A reply's command, to the terminal's prompt (the same day).** Asked
+whether a block of bash in a reply could offer the terminal. Built as a
+button that puts the command at the prompt and stops; the person presses
+Return. Declined: a Run button that runs it. That is the model's text
+executed in an unrestricted shell on one click, which is the shell the
+allowlist exists to keep from the model, with a button for a wall. At the
+prompt the command is read where it will run, can be edited, and is the
+person's from then on. Also declined: typing the lines as keys (each line
+end is a Return), and putting text into a tab where a program runs (it
+becomes that program's input). Driven against a stand-in terminal bridge
+in a plain browser: a new tab when there was none, the same tab when it
+was free, a new one when a server ran in front, and a loop refused by a
+shell that marks no paste. Not checked: a real zsh in the Electron
+window, where the paste is marked and held; bash 3.2, which marks none
+and so takes only one-line commands.

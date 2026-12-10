@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { catalogueModel } from "./model-catalogue.js";
+import { catalogueModel, type CatalogueModel } from "./model-catalogue.js";
 import { venvPythonPath } from "./runtime.js";
 
 /**
@@ -47,16 +47,35 @@ export function downloadScriptPath(): string {
 export class DownloadRefused extends Error {}
 
 /**
+ * What the download script is told: the repo, and for an entry that names
+ * its files, the commit and those files and nothing else.
+ *
+ * The second half is a boundary as much as a saving. A GGUF repo holds
+ * every quantisation of a model side by side, and the one in the catalogue
+ * is about a terabyte: "fetch the repo" would have been a download that
+ * fills the disk, started by one click. Built here from the catalogue entry
+ * and never from the request, so the route still cannot be made to fetch
+ * anything the list does not name.
+ */
+export function downloadArgs(model: Pick<CatalogueModel, "id" | "files" | "revision">): string[] {
+  if (!model.files?.length) return [model.id];
+  if (!model.revision) throw new DownloadRefused(`${model.id} names its files but not the commit they were checked at`);
+  return [model.id, "--revision", model.revision, ...model.files];
+}
+
+/**
  * Start fetching a catalogued model. Returns once the process is spawned, not
  * once it finishes -- a 17GB download outlives any reasonable request.
  */
 export function startDownload(id: string): DownloadState {
-  if (!catalogueModel(id)) {
+  const entry = catalogueModel(id);
+  if (!entry) {
     // The closed list is the security boundary, not just a curation aid: this
     // id arrives in an HTTP body, and accepting an arbitrary one turns the
     // endpoint into "download anything to this machine".
     throw new DownloadRefused(`${id} is not in the model catalogue`);
   }
+  const args = downloadArgs(entry);
   if (current && (current.status === "planning" || current.status === "downloading")) {
     if (current.id === id) return downloadState()!;
     throw new DownloadRefused(`Already downloading ${current.id}`);
@@ -77,7 +96,7 @@ export function startDownload(id: string): DownloadState {
   };
   current = state;
 
-  const child = spawn(python, [downloadScriptPath(), id], { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(python, [downloadScriptPath(), ...args], { stdio: ["ignore", "pipe", "pipe"] });
   state.child = child;
 
   let stdout = "";
