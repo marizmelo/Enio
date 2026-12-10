@@ -2,14 +2,16 @@ import { relative } from "node:path";
 import { config } from "./config.js";
 import { complete } from "./model.js";
 import { buildMemoryBlock, logMessage, retractLastAssistantMessage, saveFoldSummary } from "./memory/store.js";
-import { lastSpecialist, lastTurnsCalled, recordTurn, type StepRecord } from "./memory/traces.js";
+import { lastSpecialist, lastTurnsCalled, recordTurn, writesBySession, type StepRecord } from "./memory/traces.js";
 import { exemplarBlock, preferenceBlock } from "./memory/learning.js";
 import { DEFAULT_SPECIALIST, getSpecialist, route, toolsFor, lastRouteDecision } from "./specialists.js";
 import { skillCatalogue } from "./skills.js";
 import { invokedSkillBlock } from "./mentions.js";
 import type { Skill } from "./skills.js";
-import { replacesWholeFile, safePath } from "./tools/fs.js";
+import { replacesWholeFile, safePath, sameFileThere, SAME_AS_BEFORE } from "./tools/fs.js";
 import { runsWhatItMade } from "./run-made.js";
+import { writesAsCalls, WRITE_TOOLS, type TracedTurn } from "./earlier-writes.js";
+import { filesToReadFirst, onlyGreets, sourceFiles } from "./made-project.js";
 import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
 import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
@@ -1221,6 +1223,36 @@ export function filesShownAsDone(text: string): { file: string; body: string }[]
   return out;
 }
 
+/** A reply that is one to three paths and nothing else, however bracketed. */
+export function onlyPaths(text: string): boolean {
+  const t = text.trim();
+  return t.length > 0 && t.length < 400 && /^(?:[\s[\]"'`,*-]*[\w.@/-]+\.\w{1,8}[\s[\]"'`,*-]*){1,3}$/.test(t);
+}
+
+/**
+ * Files a reply says are changed now, each with the code it shows for
+ * that: `filesShownAsDone`, and also "The `App.jsx` file now uses the
+ * `delete` class:" over one line. Asked only of a turn that wrote some
+ * OTHER file. "Make delete button red" was a rule for a `delete` class
+ * written into the stylesheet and a reply saying App.jsx now wore that
+ * class, over the line it would have; App.jsx was never touched and the
+ * button stayed as it was, six runs of six with the file in view or not.
+ */
+const NOW_HAS = /\bnow\s+(?:uses|has|includes|contains|imports|applies|shows|renders|calls|wears|passes|sets)\b/i;
+export function filesSaidChanged(text: string): { file: string; body: string }[] {
+  const out: { file: string; body: string }[] = [];
+  for (const m of text.matchAll(/```([^\n]*)\n([\s\S]*?)```/g)) {
+    // A model writing JSX into markdown escapes its quotes; the file does not.
+    const body = m[2]!.trim().replace(/\\"/g, '"');
+    if (SHELL_FENCE.test(m[1]!.trim()) || body.replace(/\s+/g, "").length < 12) continue;
+    const lead = text.slice(0, m.index).split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
+    if (!(SHOWN_DONE.test(lead) || NOW_HAS.test(lead)) || NOT_YET.test(lead)) continue;
+    const [file] = fileTokens(lead);
+    if (file) out.push({ file, body });
+  }
+  return out;
+}
+
 /**
  * Whole files a reply holds, each with where it goes: a block of code
  * whose first line is a comment that is a path and nothing else.
@@ -1691,6 +1723,19 @@ function projectBlock(): string {
           `Use these names as the first path segment. "${sole.alias}/" is the project's code folder: new code files go there (a plain path like src/app.js means ${sole.alias}/src/app.js). A document (.md, .txt) is not code: give it a plain file name with no folder and it is saved as an asset; write_file prints its path.`
         : `Use these names as the first path segment. A file you create with a plain relative path is saved as an asset; write_file prints the path to use for it from then on.`,
     );
+    // What the code folder is made of, by name: the model was otherwise
+    // told where the project is and nothing of what is in it, and wrote
+    // `import './App.css'` into a project that has no such file.
+    if (sole && !attachmentMissing(sole)) {
+      const maxFiles = Math.min(60, Math.max(12, Math.round(contextBudget() / 200)));
+      const files = sourceFiles(sole.path, maxFiles + 1);
+      if (files.length > 0) {
+        lines.push(
+          `Files in ${sole.alias}/: ${files.slice(0, maxFiles).join(", ")}${files.length > maxFiles ? ", and more" : ""}. ` +
+            "A file not in this list is not there: do not import or edit one without creating it.",
+        );
+      }
+    }
   }
   return lines.join("\n");
 }
@@ -3000,10 +3045,21 @@ async function runTurnInner(
   // Earlier forms are shown to the keeper as the calls they were
   // (formsAsCalls). By identity, not by index: compaction below splices.
   const thisTurn = { role: "user" as const, content: userInput };
+  // The coder's earlier writes likewise (earlier-writes.ts), read from the
+  // trace once: the turns before this one do not change while it runs.
+  let writesBefore: TracedTurn[] | null | undefined;
   const keeperSees = (messages: Message[]): Message[] => {
-    if (specialistName !== KEEPER || !turnApp) return messages;
     const from = messages.indexOf(thisTurn);
-    return from < 0 ? messages : formsAsCalls(messages, from, turnApp);
+    if (from < 0) return messages;
+    if (specialistName === KEEPER && turnApp) return formsAsCalls(messages, from, turnApp);
+    if (specialistName !== "coder") return messages;
+    const held = WRITE_TOOLS.filter((name) => allowedToolNames.has(name));
+    if (held.length === 0) return messages;
+    if (writesBefore === undefined) writesBefore = writesBySession(sessionId, held);
+    // A tenth of the budget, in characters. The fold above counted the
+    // thread as text and does not see what this adds, so it is kept to a
+    // share that a thread at the fold's own ceiling can carry.
+    return writesBefore ? writesAsCalls(messages, from, writesBefore, Math.floor(contextBudget() * 4 * 0.1)) : messages;
   };
   history.push(thisTurn);
   logMessage(sessionId, "user", userInput);
@@ -3559,6 +3615,42 @@ async function runTurnInner(
     }
   }
 
+  // In a code project the files being worked on are read before the
+  // coder's first word. Replayed on the 4B, a change to a file it had not
+  // read was made to its memory of the file: a stylesheet imported that
+  // the project never had, a class styled that no element wears. Asked to
+  // read first it does not, and read FOR it after it has answered it calls
+  // nothing (DECISIONS.md), so the look comes first and is the harness's.
+  // Newest edit first, whole files, within a share of the budget.
+  const readFirst = new Set<StepRecord>();
+  {
+    const project = activeProject();
+    const folders = project?.type === "code" ? project.attachments.filter((a) => a.kind === "folder") : [];
+    const sole = folders.length === 1 && !attachmentMissing(folders[0]!) ? folders[0]! : null;
+    if (specialistName === "coder" && sole && allowedToolNames.has("read_file") && !overrides.step && !onlyGreets(userInput)) {
+      // Not a file the turn already holds: one attached to it, or one a
+      // look before this (the search for a named file) has printed.
+      const inView = [
+        ...(overrides.files ?? []),
+        ...history.filter((m) => m.role === "tool").map((m) => String(m.content ?? "")),
+      ].join("\n");
+      const paths = filesToReadFirst(sole.path, Math.floor(contextBudget() * 4 * 0.15))
+        .filter((f) => !inView.includes(f))
+        .map((f) => `${sole.alias}/${f}`);
+      if (paths.length > 0) {
+        const from = steps.length;
+        const calls: ToolCall[] = paths.map((path, i) => ({
+          id: `seed_read_${i + 1}`,
+          type: "function",
+          function: { name: "read_file", arguments: JSON.stringify({ path }) },
+        }));
+        history.push({ role: "assistant", content: null, tool_calls: calls });
+        await runToolCalls(calls);
+        for (const st of steps.slice(from)) readFirst.add(st);
+      }
+    }
+  }
+
   for (let iteration = 0; iteration < config.maxToolIterations; iteration++) {
     const isLast = iteration === config.maxToolIterations - 1;
     iterations = iteration + 1;
@@ -3757,7 +3849,10 @@ async function runTurnInner(
   // tool calls. One corrective round, with tools, so the model can either do
   // the thing (open_app, propose_plan) or retract. The correction streams
   // after the fabricated text; the notice is what tells the user why.
-  const toolRanThisTurn = steps.some(ranTool);
+  // The reads the harness made before the first word are not the model
+  // having done anything: counted, "I will now launch it" with nothing
+  // called would pass as a turn in which a tool ran.
+  const toolRanThisTurn = steps.some((st) => ranTool(st) && !readFirst.has(st));
   const heldLiveTools = activeTools.filter((t) => LIVE_TOOLS.has(t.name)).map((t) => t.name);
   // The researcher exists to look things up; a substantive answer from it
   // with no lookup is answering from training data, whatever the wording.
@@ -3795,6 +3890,56 @@ async function runTurnInner(
     ? filesShownAsDone(reply).filter((f) => !holdsAlready(f.file, f.body))
     : [];
   const codeInReply = canWrite && (narratesCodeInsteadOfWriting(reply) || shownUnwritten.length > 0);
+  // A file the reply says is changed, in a turn that wrote another and not
+  // that one, when the file does not hold what the reply shows for it.
+  const wroteNames = steps
+    .filter((st) => st.kind === "tool" && wroteDocument(st.name) && !st.error)
+    .map((st) => {
+      try {
+        return String((JSON.parse(st.args ?? "{}") as { path?: unknown }).path ?? "").split("/").at(-1) ?? "";
+      } catch {
+        return "";
+      }
+    });
+  const codeFolder = (() => {
+    const p = activeProject();
+    const folders = p?.type === "code" ? p.attachments.filter((a) => a.kind === "folder") : [];
+    return folders.length === 1 ? folders[0]!.path : undefined;
+  })();
+  const saidChanged =
+    specialistName === "coder" && wroteThisTurn && !codeInReply && activeTools.some((t) => t.name === "edit_file" || t.name === "write_file")
+      ? filesSaidChanged(reply).filter(
+          (f) => !wroteNames.includes(f.file.split("/").at(-1)!) && !holdsAlready(f.file, f.body, codeFolder),
+        )
+      : [];
+  // "I have now updated the CSS to meet your requirements" over a snippet,
+  // with nothing written and nothing run: 2 runs of 2 in a code project,
+  // where the files had just been read for it. The general check for a
+  // claimed action has no verb of editing, and is every agent's; this one
+  // is the coder's, and only the model's own "I have now …".
+  const SAYS_CHANGED_NOW =
+    /\bI(?:'ve| have) (?:now|just) (?:\w+ly )?(?:updated|changed|modified|fixed|edited|rewritten|written|applied|implemented|added|made|styled|set)\b/i;
+  const changedNothing =
+    specialistName === "coder" &&
+    !codeInReply &&
+    activeTools.some((t) => t.name === "edit_file" || t.name === "write_file") &&
+    !steps.some((st) => st.kind === "tool" && !st.error && st.name !== "read_file") &&
+    SAYS_CHANGED_NOW.test(reply);
+  const claimedOtherFile = saidChanged.length > 0 || changedNothing;
+  const saidOf = [...new Set(saidChanged.map((f) => f.file.split("/").at(-1)!))];
+  // Whether this turn has read that file as it is. A file rewritten in a
+  // reply with no read behind it is the model's memory of the file: asked
+  // to change one heading, it gave back an App.jsx of 162 lines for one of
+  // 87, importing a stylesheet the project does not have.
+  const readThisTurn = (path: string, upTo = steps.length): boolean =>
+    steps.slice(0, upTo).some((st) => {
+      if (st.kind !== "tool" || st.name !== "read_file" || st.error || /^Error\b/.test(st.output ?? "")) return false;
+      try {
+        return sameFileThere(String((JSON.parse(st.args ?? "{}") as { path?: unknown }).path ?? ""), path);
+      } catch {
+        return false;
+      }
+    });
   // The promise counts even when a tool DID run: reading the file and then
   // announcing the write leaves the file exactly as empty as saying nothing.
   const promisedWrite = canWrite && !codeInReply && promisesToWriteWithoutWriting(reply);
@@ -3997,11 +4142,11 @@ async function runTurnInner(
     askedOwnerThisTurn() !== "agent";
   const stale =
     disclaimed || answeredFromMemory || codeInReply || promisedWrite || composedUnasked ||
-    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniedUnlooked || deniesCalendar || misownedAccount || announcedLookup || unreadAsked || promisedAction || keeperIdle;
+    fabricatedCurrent || inventedNames.length > 0 || quotedUnreadMail || deniesMailAccount || deniedUnlooked || deniesCalendar || misownedAccount || announcedLookup || unreadAsked || promisedAction || keeperIdle || claimedOtherFile;
   if (
     !harnessFinal &&
     reply.trim() &&
-    (!toolRanThisTurn || codeInReply || promisedWrite || composedUnasked || inventedNames.length > 0 || deniesMailAccount || misownedAccount || announcedLookup || unreadAsked || wroteOutAfterReading || promisedAction) &&
+    (!toolRanThisTurn || codeInReply || promisedWrite || claimedOtherFile || composedUnasked || inventedNames.length > 0 || deniesMailAccount || misownedAccount || announcedLookup || unreadAsked || wroteOutAfterReading || promisedAction) &&
     (claimsUnperformedAction(reply) || stale)
   ) {
     // Withdraw, don't append. The first version streamed the correction
@@ -4035,6 +4180,10 @@ async function runTurnInner(
         ? "That answer came from memory, not from a search. Looking it up."
         : codeInReply
           ? "That reply contained the code instead of writing it to files. Writing the files."
+          : claimedOtherFile
+            ? changedNothing
+              ? "That reply said the change was made, and nothing was written. Making it."
+              : `That reply said ${saidOf.join(" and ")} was changed, and nothing wrote it. Making that change.`
           : promisedWrite
             ? "That reply said it would write the file, then stopped without writing it. Writing it."
             : composedUnasked
@@ -4231,6 +4380,16 @@ async function runTurnInner(
                 "in this conversation says this — so that title and date came from your training " +
                 "data, which is out of date. Do not invent names, dates or numbers. Say plainly " +
                 "that you cannot check this from here, and that asking @researcher can.)"
+            : claimedOtherFile
+              ? changedNothing
+                ? "(You said the change was made, but this turn wrote nothing: every file is as it was. " +
+                  "Make the change now with edit_file, with old_string copied exactly from the file as it is. " +
+                  "Then say in one sentence what you changed, and no code.)"
+                : // What was written and what was not, by name, and the call.
+                `(You said ${saidOf.map((f) => `\`${f}\``).join(" and ")} was changed, but this turn wrote only ` +
+                `${[...new Set(wroteNames)].map((f) => `\`${f}\``).join(" and ")}: ${saidOf.length === 1 ? "that file is" : "those files are"} as ` +
+                "before. Make that change now with edit_file, with old_string copied exactly from the file as it is. " +
+                "Then say in one sentence what you changed, and no code.)"
             : promisedWrite
               ? // Planning IS the failure here, so the correction forbids one
                 // more round of it: the next thing out of the model has to be
@@ -4385,13 +4544,16 @@ async function runTurnInner(
     // "Did anything actually run" -- or, for the code-in-reply case, "did
     // anything actually get WRITTEN": a correction that ran a read and then
     // narrated the code again has still created nothing.
-    const wroteAfterCorrection = steps.some(
-      (st) => st.kind === "tool" && wroteDocument(st.name) && !st.error,
+    // After the correction: a turn sent back for a file it said it had
+    // changed has already written another, and that write is not this one.
+    // And a write that left its file exactly as it was is not one at all.
+    const wroteAfterCorrection = steps.slice(stepsBeforeCorrection).some(
+      (st) => st.kind === "tool" && wroteDocument(st.name) && !st.error && !(st.output ?? "").includes(SAME_AS_BEFORE),
     );
     // Both write failures are judged on whether a write happened, not on
     // whether anything ran: a correction that read the file and narrated
     // again has still created nothing.
-    const owedAWrite = codeInReply || promisedWrite;
+    const owedAWrite = codeInReply || promisedWrite || claimedOtherFile;
     // Each failure has its own success test. A write failure is judged on
     // whether a write happened; an unrequested draft on whether the fix
     // still drafts -- its correction is a pure re-answer, so "did a tool
@@ -4508,8 +4670,8 @@ async function runTurnInner(
             // what a tool already answered or refused. A call the harness
             // refused is something to report, so it counts here though it
             // ran nothing -- only a turn with no call at all is floored.
-            !steps.some((st) => st.kind === "tool")
-          : !steps.some(ranTool);
+            !steps.some((st) => st.kind === "tool" && !readFirst.has(st))
+          : !steps.some((st) => ranTool(st) && !readFirst.has(st));
     // The search the harness made, or, for a hand-off after a look, the
     // last one the turn made itself.
     const seededMail = unreadAsked
@@ -4526,15 +4688,40 @@ async function runTurnInner(
           .replace(/[,:] listed so you can see whether[^\n]*?nothing in them goes into a message you write\./, ".")
           .trim()
       : "";
-    // The files were in the reply, whole, each under its own path, and the
-    // retry wrote nothing: the harness makes those calls (filesNamedInReply)
+    // The files were in the reply, whole, each under its own path, and
+    // nothing was written: the harness makes those calls (filesNamedInReply)
     // through the tool itself, so the sandbox, the stash of the version
     // before and the asset's record are the tool's as for any write. Only
-    // over a file that is there and only with text long enough to be all
-    // of it (replacesWholeFile).
+    // over a file that is there, only with text long enough to be all of it
+    // (replacesWholeFile), and only a file this turn read before the reply
+    // that holds it. Written unread, what the reply holds is the file as
+    // the model remembers it: replayed on the 4B, four of five such
+    // App.jsx imported a stylesheet the project never had.
+    // Told to make the call "then say which path you wrote", the model said
+    // exactly that: `["assets/…/src/index.css"]` was the whole reply, three
+    // turns of eight, under a change that had been made. What was written
+    // is the harness's to say, from the calls.
+    if (!floorNeeded && owedAWrite && wroteAfterCorrection && !harnessFinal && onlyPaths(reply)) {
+      const wrote = steps
+        .slice(stepsBeforeCorrection)
+        .filter((st) => st.kind === "tool" && wroteDocument(st.name) && !st.error && !(st.output ?? "").includes(SAME_AS_BEFORE))
+        .map((st) => {
+          try {
+            return String((JSON.parse(st.args ?? "{}") as { path?: unknown }).path ?? "").split("/").at(-1) ?? "";
+          } catch {
+            return "";
+          }
+        })
+        .filter(Boolean);
+      if (wrote.length > 0) reply = `Wrote ${[...new Set(wrote)].map((f) => `\`${f}\``).join(" and ")}.`;
+    }
     let writtenFromReply: string[] = [];
     if (floorNeeded && codeInReply && !harnessFinal) {
-      const named = filesNamedInReply(withdrawn).filter((f) => replacesWholeFile(f.path, f.content));
+      // The answer written after the correction when it holds files;
+      // else the first one, for the files it was written with in view.
+      const fromRetry = rewritten && reply !== withdrawn ? filesNamedInReply(reply).filter((f) => readThisTurn(f.path)) : [];
+      const fromFirst = filesNamedInReply(withdrawn).filter((f) => readThisTurn(f.path, stepsBeforeCorrection));
+      const named = (fromRetry.length > 0 ? fromRetry : fromFirst).filter((f) => replacesWholeFile(f.path, f.content));
       if (named.length > 0) {
         const from = steps.length;
         const calls: ToolCall[] = named.map((f, i) => ({
@@ -4558,9 +4745,18 @@ async function runTurnInner(
         ? "I had put the code in my reply and not in the files, so it has now been written from there:\n\n" +
           writtenFromReply.map((p) => `- \`${p}\``).join("\n") +
           "\n\nThe version of each file from before is kept. It has not been run or built."
+        : claimedOtherFile
+        ? changedNothing
+          ? "I said that change was made, and it was not: nothing was written, and every file is as before."
+          : // What is true of each file, and nothing else: the first reply
+          // said more than was done, and the retry did not do it.
+          `I changed ${[...new Set(wroteNames)].map((f) => `\`${f}\``).join(" and ")}. I also said ` +
+          `${saidOf.map((f) => `\`${f}\``).join(" and ")} was changed, and it was not: ` +
+          `${saidOf.length === 1 ? "that file is" : "those files are"} as before, so the change is not finished.`
         : codeInReply
-        ? "I wrote that code into the reply instead of into files, so nothing was created. " +
-          "Ask again and I will write the files with write_file."
+        ? // No "ask again and I will": replayed, asking again was the same
+          // reply, 12 turns of 12.
+          "I wrote that code into the reply instead of into files, so nothing was created and no file was changed."
         : composedUnasked
           ? "I drafted an email nobody asked for. Ask again and I will just answer — " +
             "say reply or send when you want mail written."

@@ -111,6 +111,44 @@ export function lastTurnsCalled(
   }
 }
 
+/**
+ * What each turn of a conversation asked, answered and wrote, oldest first.
+ *
+ * For showing an agent its earlier writes as the calls they were
+ * (earlier-writes.ts): the thread reaches a turn as text, and this is the
+ * only record of what was called behind a reply. A step that failed is
+ * left out, because nothing was written by it. Null when the trace cannot
+ * be read, which the caller takes as nothing to show.
+ */
+export function writesBySession(
+  sessionId: string,
+  tools: readonly string[],
+): Array<{ question: string; reply: string; writes: Array<{ name: string; args: string; output: string }> }> | null {
+  if (tools.length === 0) return [];
+  try {
+    const db = getDb();
+    const turns = db
+      .prepare(`SELECT id, question, reply FROM turns WHERE session_id = ? ORDER BY id`)
+      .all(sessionId) as Array<{ id: number; question: string; reply: string | null }>;
+    const marks = tools.map(() => "?").join(", ");
+    const steps = db.prepare(
+      `SELECT name, args, output FROM turn_steps
+        WHERE turn_id = ? AND kind = 'tool' AND error IS NULL AND name IN (${marks}) ORDER BY seq`,
+    );
+    return turns.map((t) => ({
+      question: t.question,
+      reply: t.reply ?? "",
+      writes: (steps.all(t.id, ...tools) as Array<{ name: string; args: string | null; output: string | null }>).map((s) => ({
+        name: s.name,
+        args: s.args ?? "",
+        output: s.output ?? "",
+      })),
+    }));
+  } catch {
+    return null;
+  }
+}
+
 export function recordTurn(turn: TurnRecord): number {
   const db = getDb();
 

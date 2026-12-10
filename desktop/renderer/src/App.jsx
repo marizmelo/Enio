@@ -1746,6 +1746,11 @@ export function App() {
                       : null
                   }
                   sessionId={conversationId}
+                  projectId={project?.id ?? null}
+                  // "Open as a project" under a reply: the agent has opened
+                  // it and moved this conversation into it, so the window
+                  // only takes the scope. The thread stays where it is.
+                  onProjectOpened={async () => setProject(await currentProject().catch(() => null))}
                   streaming={streaming && i === messages.length - 1 && m.role === "assistant"}
                   onOpenFile={(names, index) =>
                     setViewing({ files: names.map((path) => ({ path })), index })

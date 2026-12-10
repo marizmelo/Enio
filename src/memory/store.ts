@@ -33,6 +33,20 @@ export function startSession(parent: string | null = null): string {
   return id;
 }
 
+/**
+ * Move a conversation into a project, when it belongs to none. A
+ * conversation is stamped with the project it was started under; this is
+ * the one other way in, and it is a person's press: "Open as a project"
+ * under a reply that made a code folder (made-project.ts). One that
+ * already has a project keeps it.
+ */
+export function adoptConversation(sessionId: string, projectId: string): boolean {
+  const done = getDb()
+    .prepare(`UPDATE sessions SET project_id = ? WHERE id = ? AND project_id IS NULL`)
+    .run(projectId, sessionId);
+  return Number(done.changes) > 0;
+}
+
 export function logMessage(sessionId: string, role: string, content: string): void {
   if (!content.trim()) return;
   getDb()

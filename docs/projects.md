@@ -29,6 +29,31 @@ belongs to it, and reopening it from history brings the project back. The
 project itself, its instructions and every attached file stay exactly as
 they were.
 
+## A project from what Enio built
+
+Ask for an app in an ordinary conversation ("build me a todo app in
+React") and Enio makes a folder for it among its assets, with no project
+round it. Under that reply, beside **Open in your editor** and
+**Terminal**, is **Open as a project**. One press makes a code project of
+that folder, opens it, and moves the conversation into it, so you stay
+where you are with the project's chip now showing.
+
+It is worth pressing before you ask for changes. In a code project Enio:
+
+- knows which files the folder holds, by name, and is told that a file
+  not on that list is not there;
+- reads the files you last changed before it answers, so a change is made
+  to the file as it is and not as it was three messages ago;
+- runs commands in that folder, and after an edit runs the project's
+  check when it has one ([Editing and verification](#editing-and-verification)).
+
+Nothing does this for you: a project is only ever opened by you. The
+button makes the project the first time and opens the same one after
+that. If the folder holds more than one app, the project is the one the
+file belongs to (the nearest folder above it with a `package.json` or the
+like). Leaving the project and deleting it work as for any other; the
+folder and its files stay among your assets.
+
 ## Not a mode
 
 Tools like Claude Code make the folder the identity: you `cd` in and enter

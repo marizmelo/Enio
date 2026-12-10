@@ -117,6 +117,7 @@ import {
 } from "./project.js";
 import { buildIndexInBackground } from "./project-index.js";
 import { latestSessionForProject } from "./memory/store.js";
+import { openMadeAsProject } from "./made-project.js";
 import { recordFlowOutcome, type FlowStepResult } from "./flow.js";
 import { draftView, listDrafts } from "./outbox.js";
 import { embeddingsDegraded } from "./memory/embed.js";
@@ -1075,6 +1076,24 @@ async function handle(
         type: body?.type,
         description: body?.description,
       });
+      sendJson(res, 200, { project: projectDetail(project) });
+    } catch (err) {
+      sendJson(res, 400, { error: { message: (err as Error).message } });
+    }
+    return;
+  }
+
+  // A code folder Enio made, opened as a project: the press on the card
+  // under the reply that made it. The body says which file and which
+  // conversation; the folder is the store's to work out (made-project.ts).
+  if (url.pathname === "/projects/from-made" && req.method === "POST") {
+    try {
+      const body = JSON.parse((await readBody(req)) || "{}") as { path?: unknown; conversationId?: unknown };
+      const project = openMadeAsProject(
+        String(body?.path ?? ""),
+        typeof body?.conversationId === "string" ? body.conversationId : null,
+      );
+      buildIndexInBackground(project);
       sendJson(res, 200, { project: projectDetail(project) });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });

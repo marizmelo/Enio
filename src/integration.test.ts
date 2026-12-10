@@ -2221,10 +2221,13 @@ describe("the coder writing code into the reply instead of files", () => {
   });
 });
 
-describe("whole files in a reply, each under its own path, when the retry writes nothing", () => {
+describe("files rewritten in a reply, each under its own path, with nothing written", () => {
   // The owner's "make delete button red": all of App.jsx and index.css in
   // the reply, then "I have now correctly written the updated files" with
-  // no call, and the turn ended on "nothing was created".
+  // no call. Replayed on the model, what such a reply holds is the file as
+  // the model remembers it: for one heading, an App.jsx of 162 lines where
+  // the file had 87, importing a stylesheet that was never there. So the
+  // harness writes only a file the turn read before the reply.
   const file = (first: string, n = 30) => [first, ...Array.from({ length: n }, (_, i) => `const v${i} = ${i};`)].join("\n");
   const turn = async (replies: { content: string }[], ask = "make the delete button red") => {
     const registry = await buildRegistry();
@@ -2244,25 +2247,57 @@ describe("whole files in a reply, each under its own path, when the retry writes
     nodeFs.writeFileSync(at(rel), text);
   };
   const read = (rel: string) => nodeFs.readFileSync(at(rel), "utf8");
+  const pasted = (app: string, js: string, css: string) =>
+    "### ✅ Updated `App.jsx` with red delete button:\n\n```jsx\n// " + app + "/src/App.jsx\n" + file(js) + "\n```\n\n" +
+    "### ✅ Updated `index.css`:\n\n```css\n/* " + app + "/src/index.css */\n" + file(css, 12) + "\n```\n\nTo run:\n```bash\nnpm run dev\n```";
 
-  test("the harness makes the write, and says so in place of 'nothing was created'", async () => {
+  test("read this turn and then written out whole: the harness makes the write", async () => {
     put("redapp/src/App.jsx", file("export const old = true;"));
     put("redapp/src/index.css", file("/* old */", 12));
-    const reply =
-      "### ✅ Updated `App.jsx` with red delete button:\n\n```jsx\n// redapp/src/App.jsx\n" + file("export const red = true;") + "\n```\n\n" +
-      "### ✅ Updated `index.css`:\n\n```css\n/* redapp/src/index.css */\n" + file(".delete { color: red }", 12) + "\n```\n\nTo run:\n```bash\nnpm run dev\n```";
     const { result, notices, seen } = await turn([
-      { content: reply },
+      { toolCalls: [
+        { name: "read_file", args: { path: "redapp/src/App.jsx" } },
+        { name: "read_file", args: { path: "redapp/src/index.css" } },
+      ] } as never,
+      { content: pasted("redapp", "export const red = true;", ".delete { color: red }") },
       { content: "I have now correctly written the updated files to the project folder." },
     ]);
     assert.ok(notices.some((n) => /contained the code instead of writing it/.test(n)), notices.join(" | "));
-    assert.deepEqual(seen, ["write_file", "write_file"]);
+    assert.deepEqual(seen, ["read_file", "read_file", "write_file", "write_file"]);
     assert.match(read("redapp/src/App.jsx"), /^export const red = true;\nconst v0 = 0;/, "the file, without the line that named it");
     assert.match(read("redapp/src/index.css"), /^\.delete \{ color: red \}/);
     assert.match(result.reply, /^I had put the code in my reply and not in the files, so it has now been written from there:/);
     assert.match(result.reply, /- `redapp\/src\/App\.jsx`\n- `redapp\/src\/index\.css`/);
     assert.match(result.reply, /The version of each file from before is kept\. It has not been run or built\./);
     assert.doesNotMatch(result.reply, /nothing was created|correctly written/);
+  });
+
+  test("written out unread, it is the model's memory of the file, and the harness never writes it", async () => {
+    put("redapp5/src/App.jsx", file("export const old = true;"));
+    put("redapp5/src/index.css", file("/* old */", 12));
+    const { result, seen } = await turn([
+      { content: pasted("redapp5", "export const fromMemory = true;", ".memory { color: red }") },
+      { content: "I have now correctly written the updated files to the project folder." },
+    ]);
+    assert.deepEqual(seen, []);
+    assert.match(read("redapp5/src/App.jsx"), /^export const old = true;/);
+    assert.match(read("redapp5/src/index.css"), /^\/\* old \*\//);
+    assert.match(result.reply, /nothing was created/);
+  });
+
+  test("one of two read: only that one is written", async () => {
+    put("redapp6/src/App.jsx", file("export const old = true;"));
+    put("redapp6/src/index.css", file("/* old */", 12));
+    const { result, seen } = await turn([
+      { toolCall: { name: "read_file", args: { path: "redapp6/src/index.css" } } } as never,
+      { content: pasted("redapp6", "export const fromMemory = true;", ".delete { color: red }") },
+      { content: "Done." },
+    ]);
+    assert.deepEqual(seen, ["read_file", "write_file"]);
+    assert.match(read("redapp6/src/App.jsx"), /^export const old = true;/);
+    assert.match(read("redapp6/src/index.css"), /^\.delete \{ color: red \}/);
+    assert.match(result.reply, /- `redapp6\/src\/index\.css`/);
+    assert.doesNotMatch(result.reply, /App\.jsx/);
   });
 
   test("a piece of a file under the file's name never replaces the file", async () => {
@@ -2299,6 +2334,47 @@ describe("whole files in a reply, each under its own path, when the retry writes
   });
 });
 
+describe("the coder's earlier writes, in the thread it is shown", () => {
+  test("a turn that wrote a file reaches the next turn as the call, its result and a reply without the code", async () => {
+    // The thread comes back from the window as text. What the first turn
+    // called is in the trace, and that is what the second turn is shown.
+    const registry = await buildRegistry();
+    const sessionId = store.startSession();
+    const css = ".delete {\n  color: crimson;\n  border: 0;\n  background: none;\n}\n";
+    const said = "✅ Updated `earlier.css`:\n```css\n" + css + "```\n\nReload the page to see it.";
+    scriptModel([{ toolCall: { name: "write_file", args: { path: "earlier.css", content: css } } }, { content: said }]);
+    const first = await runTurn("write earlier.css with a style for the delete button", [], registry, sessionId, {}, { specialist: "coder" });
+    assert.equal(first.reply, said);
+
+    const sent: Array<Array<{ role: string; content: unknown; tool_calls?: Array<{ function: { name: string; arguments: string } }> }>> = [];
+    scriptModel([{ content: "It is crimson." }], (body) => sent.push(body.messages as never));
+    const thread = [
+      { role: "user" as const, content: "write earlier.css with a style for the delete button" },
+      { role: "assistant" as const, content: first.reply },
+    ];
+    await runTurn("what colour is it?", thread, registry, sessionId, {}, { specialist: "coder" });
+    const seen = sent[0]!.filter((m) => m.role !== "system");
+    assert.deepEqual(seen.map((m) => m.role), ["user", "assistant", "tool", "assistant", "user"]);
+    assert.equal(seen[1]!.tool_calls![0]!.function.name, "write_file");
+    assert.deepEqual(JSON.parse(seen[1]!.tool_calls![0]!.function.arguments), { path: "earlier.css", content: css });
+    assert.match(String(seen[2]!.content), /^Wrote \d+ bytes to /);
+    assert.equal(seen[3]!.content, "✅ Updated `earlier.css`.\n\nReload the page to see it.");
+    // The thread the caller holds is as it was: this is what the model is
+    // shown, not what the conversation is.
+    assert.ok(thread.some((m) => m.role === "assistant" && m.content === said));
+
+    // Another agent is shown the thread as text, as before.
+    const other: typeof sent = [];
+    scriptModel([{ content: "Hello." }], (body) => other.push(body.messages as never));
+    const again = [
+      { role: "user" as const, content: "write earlier.css with a style for the delete button" },
+      { role: "assistant" as const, content: said },
+    ];
+    await runTurn("hello there", again, registry, sessionId, {}, { specialist: "generalist" });
+    assert.deepEqual(other[0]!.filter((m) => m.role !== "system").map((m) => m.role), ["user", "assistant", "user"]);
+  });
+});
+
 describe("the coder saying it will run something and running nothing", () => {
   test("ends on the commands it wrote, for the person to run, and not on an offer of a plan", async () => {
     // The owner's "this app assets/…/react-todo-app/": "I will now launch
@@ -2313,6 +2389,229 @@ describe("the coder saying it will run something and running nothing", () => {
     assert.match(result.reply, /^I said I would run that, and I ran nothing: nothing has changed on your computer\./);
     assert.match(result.reply, /```bash\ncd app\nnpm install\nnpm run dev\n```/);
     assert.doesNotMatch(result.reply, /propose a plan|I will now launch/);
+  });
+});
+
+describe("a code project's files, read before the coder's first word", () => {
+  // Replayed on the 4B: a change to a file it had not read was made to its
+  // memory of the file. So in a code project the look is the harness's,
+  // and it comes first.
+  const project = projectApi;
+  const lines = (first: string, n = 30) => [first, ...Array.from({ length: n }, (_, i) => `const v${i} = ${i};`)].join("\n");
+  const inProject = async (name: string, run: (root: string) => Promise<void>) => {
+    const root = join(scratch, name);
+    mkdirSync(join(root, "src"), { recursive: true });
+    mkdirSync(join(root, "node_modules", "react"), { recursive: true });
+    writeFileSync(join(root, "package.json"), '{"name":"t"}');
+    writeFileSync(join(root, "node_modules", "react", "index.js"), "module.exports = {};");
+    writeFileSync(join(root, "src", "App.jsx"), lines("export const old = true;"));
+    writeFileSync(join(root, "src", "index.css"), lines("/* old */", 12));
+    const p = project.createProject({ name, type: "code" });
+    project.attachPath(p.id, root, "the app");
+    project.openProject(p.id);
+    try {
+      await run(root);
+    } finally {
+      project.closeProject();
+    }
+  };
+
+  test("the first thing the model is sent holds the files, and the prompt says what the folder is made of", async () => {
+    await inProject("readfirst1", async () => {
+      const registry = await buildRegistry();
+      const sent: Array<{ messages: Message[] }> = [];
+      scriptModel([{ content: "The heading is in App.jsx." }], (body) => sent.push(body as never));
+      const seen: string[] = [];
+      await runTurn("where is the heading?", [], registry, store.startSession(), { onToolStart: (n) => seen.push(n) }, { specialist: "coder" });
+      assert.deepEqual(seen, ["read_file", "read_file"]);
+      const first = sent[0]!.messages;
+      const calls = first.find((m) => m.role === "assistant" && m.tool_calls)!.tool_calls!;
+      assert.deepEqual(calls.map((c) => JSON.parse(c.function.arguments).path).sort(), ["readfirst1/src/App.jsx", "readfirst1/src/index.css"]);
+      assert.ok(first.some((m) => m.role === "tool" && /export const old = true;/.test(String(m.content))));
+      assert.match(String(first[0]!.content), /Files in readfirst1\/: package\.json, src\/App\.jsx, src\/index\.css\. A file not in this list is not there/);
+      assert.doesNotMatch(String(first[0]!.content), /node_modules/);
+    });
+  });
+
+  test("a file written out whole with the real one in view is written by the harness when the retry writes nothing", async () => {
+    await inProject("readfirst2", async (root) => {
+      const registry = await buildRegistry();
+      scriptModel([
+        { content: "### ✅ Updated `App.jsx`:\n\n```jsx\n// readfirst2/src/App.jsx\n" + lines("export const red = true;") + "\n```" },
+        { content: "I have now written the file." },
+      ]);
+      const seen: string[] = [];
+      const result = await runTurn("make the delete button red", [], registry, store.startSession(), { onToolStart: (n) => seen.push(n) }, { specialist: "coder" });
+      assert.deepEqual(seen, ["read_file", "read_file", "write_file"]);
+      assert.match(nodeFs.readFileSync(join(root, "src", "App.jsx"), "utf8"), /^export const red = true;/);
+      assert.match(result.reply, /^I had put the code in my reply and not in the files, so it has now been written from there:/);
+    });
+  });
+
+  test("the harness's look is not the model having done anything", async () => {
+    await inProject("readfirst3", async () => {
+      const registry = await buildRegistry();
+      const said = "I will now launch the app for you by running the dev server.\n\n```bash\nnpm run dev\n```\n\nThe app is now running.";
+      scriptModel([{ content: said }, { content: said }, { content: said }]);
+      const result = await runTurn("launch this app", [], registry, store.startSession(), {}, { specialist: "coder" });
+      assert.match(result.reply, /^I said I would run that, and I ran nothing/);
+    });
+  });
+
+  test("pasted unread, in a project too, nothing is written and the reply promises nothing", async () => {
+    await inProject("readfirst4", async (root) => {
+      // Too large to be read first: the look is not made, so the paste is blind.
+      writeFileSync(join(root, "src", "App.jsx"), lines("export const old = true;", 900));
+      writeFileSync(join(root, "src", "index.css"), lines("/* old */", 900));
+      const registry = await buildRegistry();
+      scriptModel([
+        { content: "### ✅ Updated `App.jsx`:\n\n```jsx\n// readfirst4/src/App.jsx\n" + lines("export const fromMemory = true;", 900) + "\n```" },
+        { content: "I have now written the file." },
+      ]);
+      const seen: string[] = [];
+      const result = await runTurn("make the delete button red", [], registry, store.startSession(), { onToolStart: (n) => seen.push(n) }, { specialist: "coder" });
+      assert.deepEqual(seen, []);
+      assert.match(nodeFs.readFileSync(join(root, "src", "App.jsx"), "utf8"), /^export const old = true;/);
+      assert.equal(result.reply, "I wrote that code into the reply instead of into files, so nothing was created and no file was changed.");
+    });
+  });
+});
+
+describe("a reply that says a file was changed, in a turn that wrote another", () => {
+  // The owner's "make delete button red", replayed: a rule for a `delete`
+  // class written into index.css, and a reply saying App.jsx now wore the
+  // class. App.jsx was never touched.
+  const project = projectApi;
+  const css = ".todo-item button {\n  color: black;\n}\n";
+  const jsx = "export default function App() {\n  return <button onClick={() => removeTodo(todo.id)}>Delete</button>;\n}\n";
+  const said =
+    "The delete button is now **red**:\n\n✅ Updated `index.css` to add a `.delete` class.\n\n" +
+    "✅ The `App.jsx` file now uses the `delete` class in the delete button:\n\n" +
+    '```jsx\n<button onClick={() => removeTodo(todo.id)} className=\\"delete\\">Delete</button>\n```\n\nAll delete buttons now appear red.';
+  const setUp = (name: string) => {
+    const root = join(scratch, name);
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "package.json"), '{"name":"t"}');
+    writeFileSync(join(root, "src", "App.jsx"), jsx);
+    writeFileSync(join(root, "src", "index.css"), css);
+    const p = project.createProject({ name, type: "code" });
+    project.attachPath(p.id, root, "the app");
+    project.openProject(p.id);
+    return root;
+  };
+  const cssEdit = (name: string) => ({
+    toolCall: { name: "edit_file", args: { path: `${name}/src/index.css`, old_string: "  color: black;\n}", new_string: "  color: black;\n}\n\n.todo-item button.delete {\n  background: red;\n}" } },
+  });
+
+  test("it is sent back for that file, and the edit it then makes is the answer", async () => {
+    const root = setUp("saidchanged1");
+    try {
+      const registry = await buildRegistry();
+      const sent: string[] = [];
+      scriptModel([
+        cssEdit("saidchanged1") as never,
+        { content: said },
+        { toolCall: { name: "edit_file", args: { path: "saidchanged1/src/App.jsx", old_string: "<button onClick={() => removeTodo(todo.id)}>", new_string: '<button onClick={() => removeTodo(todo.id)} className="delete">' } } } as never,
+        { content: "Gave the delete button the `delete` class in App.jsx." },
+      ], (body) => sent.push(JSON.stringify(body.messages)));
+      const notices: string[] = [];
+      const result = await runTurn("make delete button red", [], registry, store.startSession(), { onNotice: (n) => notices.push(n) }, { specialist: "coder" });
+      assert.ok(notices.some((n) => /said App\.jsx was changed, and nothing wrote it/.test(n)), notices.join(" | "));
+      assert.match(sent[2]!, /You said `App\.jsx` was changed, but this turn wrote only `index\.css`/);
+      assert.match(nodeFs.readFileSync(join(root, "src", "App.jsx"), "utf8"), /className="delete"/);
+      assert.equal(result.reply, "Gave the delete button the `delete` class in App.jsx.");
+    } finally {
+      project.closeProject();
+    }
+  });
+
+  test("when it does not, the reply says which file was changed and which was not", async () => {
+    const root = setUp("saidchanged2");
+    try {
+      const registry = await buildRegistry();
+      scriptModel([cssEdit("saidchanged2") as never, { content: said }, { content: "The App.jsx file has been updated." }]);
+      const result = await runTurn("make delete button red", [], registry, store.startSession(), {}, { specialist: "coder" });
+      assert.equal(nodeFs.readFileSync(join(root, "src", "App.jsx"), "utf8"), jsx);
+      assert.equal(
+        result.reply,
+        "I changed `index.css`. I also said `App.jsx` was changed, and it was not: that file is as before, so the change is not finished.",
+      );
+    } finally {
+      project.closeProject();
+    }
+  });
+
+  test("said to be changed with nothing written at all: sent back, and the floor says nothing was written", async () => {
+    const root = setUp("saidchanged4");
+    try {
+      const registry = await buildRegistry();
+      const sent: string[] = [];
+      const claim = "I have now updated the CSS to meet your requirements:\n\n✅ **Add button is now green**\n\n### ✅ Updated CSS snippet:\n\n```css\n.todo-input button {\n  background: green;\n}\n```";
+      scriptModel([{ content: claim }, { content: "I have now updated the CSS." }], (body) => sent.push(JSON.stringify(body.messages)));
+      const result = await runTurn("the add button should be green", [], registry, store.startSession(), {}, { specialist: "coder" });
+      assert.match(sent[1]!, /You said the change was made, but this turn wrote nothing/);
+      assert.equal(nodeFs.readFileSync(join(root, "src", "index.css"), "utf8"), css);
+      assert.equal(result.reply, "I said that change was made, and it was not: nothing was written, and every file is as before.");
+    } finally {
+      project.closeProject();
+    }
+  });
+
+  test("sent back to write, a reply that is only the path becomes the harness's sentence", async () => {
+    const root = setUp("saidchanged6");
+    try {
+      const registry = await buildRegistry();
+      scriptModel([
+        { content: "I have now updated the CSS so the button is red." },
+        { toolCall: { name: "write_file", args: { path: "saidchanged6/src/index.css", content: ".todo-item button {\n  color: red;\n}\n" } } } as never,
+        { content: '["saidchanged6/src/index.css"]' },
+      ]);
+      const result = await runTurn("make delete button red", [], registry, store.startSession(), {}, { specialist: "coder" });
+      assert.match(nodeFs.readFileSync(join(root, "src", "index.css"), "utf8"), /color: red/);
+      assert.equal(result.reply, "Wrote `index.css`.");
+    } finally {
+      project.closeProject();
+    }
+  });
+
+  test("a file written back exactly as it was is not the change that was owed", async () => {
+    const root = setUp("saidchanged5");
+    try {
+      const registry = await buildRegistry();
+      const claim = "I have now updated the CSS so the count shows under the list.";
+      scriptModel([
+        { content: claim },
+        { toolCall: { name: "write_file", args: { path: "saidchanged5/src/index.css", content: css } } } as never,
+        { content: claim },
+      ]);
+      const result = await runTurn("show how many todos are left", [], registry, store.startSession(), {}, { specialist: "coder" });
+      assert.equal(nodeFs.readFileSync(join(root, "src", "index.css"), "utf8"), css);
+      assert.equal(result.reply, "I said that change was made, and it was not: nothing was written, and every file is as before.");
+    } finally {
+      project.closeProject();
+    }
+  });
+
+  test("a reply that shows what the turn did write, or what the file already holds, is left alone", async () => {
+    const root = setUp("saidchanged3");
+    try {
+      const registry = await buildRegistry();
+      scriptModel([
+        cssEdit("saidchanged3") as never,
+        {
+          content:
+            "✅ Updated `index.css`:\n\n```css\n.todo-item button.delete {\n  background: red;\n}\n```\n\n" +
+            "The `App.jsx` file now has the button as before:\n\n```jsx\n<button onClick={() => removeTodo(todo.id)}>Delete</button>\n```",
+        },
+      ]);
+      const notices: string[] = [];
+      const result = await runTurn("add a delete class to the css", [], registry, store.startSession(), { onNotice: (n) => notices.push(n) }, { specialist: "coder" });
+      assert.deepEqual(notices.filter((n) => /nothing wrote it/.test(n)), []);
+      assert.match(result.reply, /^✅ Updated `index\.css`/);
+      assert.equal(nodeFs.readFileSync(join(root, "src", "App.jsx"), "utf8"), jsx);
+    } finally {
+      project.closeProject();
+    }
   });
 });
 

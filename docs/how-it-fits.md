@@ -500,6 +500,7 @@ More in [Projects](projects.md), [Chatting](chatting.md).
 | Feature | What it does | How to reach it |
 |---|---|---|
 | **Projects** | Standing context for a body of work: description, instructions, and attached files and folders with notes. | Briefcase icon in the status bar: create a project, attach with the picker, write instructions, and open it.<br>**Needs:** Caps: name 60, description 200, instructions 600, note 120 characters<br>**You:** Only you create, attach and open; no tool can |
+| **A project from what Enio built** | Makes a code project of a folder Enio made in a conversation, opens it, and moves the conversation into it. In a code project Enio is told the folder's files by name and reads the ones last changed before it answers. | **Open as a project**, under the reply that made the code.<br>**You:** Only your press does this; no tool can |
 | **Project commands** | Creates a project, attaches paths to it and opens it from a terminal. | `enio project new game --type code --desc "..."`; `enio project attach game ~/code/platformer --note "..."`; `enio project open game`. |
 | **Active project chip** | Shows which project is active; leaving lands you in a fresh chat outside the project. | The chip in the status bar; press **×** to leave. |
 | **Project types** | `general`, `code` or `planning`: a template and a routing prior, never a hard mode. | Pass `--type` to `enio project new`, or pick it in the menu beside the name in the app; the project editor changes it later. |

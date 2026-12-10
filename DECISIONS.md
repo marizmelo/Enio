@@ -10744,3 +10744,97 @@ was free, a new one when a server ran in front, and a loop refused by a
 shell that marks no paste. Not checked: a real zsh in the Electron
 window, where the paste is marked and held; bash 3.2, which marks none
 and so takes only one-line commands.
+
+### The coder's earlier writes, shown as calls; reading for it, declined (December 2026)
+
+The owner's evening with the coder ended on replies that said "✅ Updated"
+over code nothing had written. The keeper had the same fault and the same
+cause: a thread reaches a turn as text, so what the model sees of its own
+past is prose that claims a write, and it answers the next request in that
+shape. Measured before anything was changed, by replaying follow-up
+requests in the owner's own thread against the 4B, each in a scratch copy
+of the app: the first response was prose holding whole files in 14 turns of
+14, median 101 seconds, and every one ended on the harness writing those
+files from the reply.
+
+Built: `writesAsCalls`, the keeper's `formsAsCalls` for the coder, read
+from the trace and not from the wording of a reply (a coder's reply has no
+fixed wording to read back). Small changes became calls: a heading in one
+line, 6 of 6; a colour in one `edit_file`, 6 of 6, in a third of the time
+at best. Larger changes did not move, 12 of 12 still pasted.
+
+The same replays showed what the harness's write at the floor had been
+writing: the file as the model remembered it. Four of five kept `App.jsx`
+imported a stylesheet that does not exist. So that write is now held to a
+file the turn read first, which in practice means it rarely fires.
+
+Declined, each after a replay:
+
+- **Reading the files for it and asking again, with its answer in view.**
+  The harness made the `read_file` calls and the correction said to make
+  the change in the file as it is. The model answered "I have now added
+  the button" and called nothing, 2 of 2.
+- **The same with its first answer taken out**, as a step run again is: a
+  clean request, the reads, one line. "I added a Clear Completed button",
+  nothing called, 6 of 6, on the request it was written for and on one it
+  was not. Taken out again: it cost a round and wrote nothing.
+- **Keeping the old write for the sake of a result.** It gave the person a
+  button and an app that no longer built. "Nothing was created" is the
+  worse-looking and better outcome.
+- **A larger share of the budget for the calls.** Not tried. Fifteen
+  turns had writes and a tenth of the budget shows the newest three,
+  which made that thread about a quarter longer in characters; whether
+  showing more would move the larger changes is a replay nobody has run.
+
+Open: a request that needs a whole file rewritten still ends on nothing.
+What has not been tried is refusing the first response before it is
+finished (a reply that opens "I will now add…" with a fence of JSX is
+known to be this by its first two hundred characters, and it is a hundred
+seconds of writing), and offering the model `write_file` alone on the
+retry. The replay script lives in a scratch folder; it should be a
+script in `scripts/` before the next change here.
+
+### A made code folder as a project, by a press (December 2026)
+
+The owner's question after the entry above: why is what Enio built not a
+project, with its folder and the fact that it is code always in view?
+It should be. A folder in the asset store had none of what a code project
+has: nowhere for a command to run, no meaning for a bare path, no check
+after an edit, nothing telling the router it was code. So the reply that
+made the code carries **Open as a project**, the project's prompt names
+its files, and the files last changed are read before the coder's first
+word. CLAUDE.md has the rules; this is what was weighed.
+
+- **Automatic, declined; the owner chose the card.** Opening a project for
+  every folder of code the coder makes would have been the model's act
+  deciding what scope every later turn runs in, which is the thing "defined
+  and opened by the user, never by the model" exists to prevent. One press
+  costs one press.
+- **Reading before the first word, where reading after the answer had
+  failed twice.** The two declined above showed the model its files after
+  it had already answered. Before it has said anything there is no answer
+  to defend. It is 15% of the budget on every coder turn in a code
+  project, spent whether or not the request needed a file.
+- **Names in the prompt, not sizes or dates.** Anything that changes when a
+  file is edited would change the system message on every turn of an
+  evening of edits, and the model server reads a request again from its
+  first changed character.
+- **Moving the folder out of the asset store on the press.** Not done. The
+  project attaches the folder where it is; a home the person picks is a
+  move of files a reply's links and the asset's record point at.
+
+Measured on the 4B, eight requests once each in the owner's thread with
+the project open: files right in six, two that changed nothing and now say
+so, median 219 seconds, first response a call in one of eight. Before the
+project the larger changes were written in none of twelve. The repeats in
+these replays are not samples: the same request on the same build returned
+the same first response, so every count in this entry and the one above is
+a count of requests, a handful.
+
+What it did not fix is the shape of the turn. Seven of eight answered in
+prose first and wrote only when sent back, with `write_file` and the whole
+file. Still open, and now the larger half: refusing that first response as
+it starts, or offering `write_file` and `edit_file` alone on the first
+round of a request that asks for a change. And the same replay on
+Qwen4-35B, which has not been run.
+
