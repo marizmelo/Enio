@@ -5,6 +5,8 @@ import { readBody, sendJson } from "../http-util.js";
 import { appsStatus, openInEditor, setEditor } from "../computer-apps.js";
 import { safePath } from "../tools/fs.js";
 import { editorFolder } from "../assets.js";
+import { madeCode, projectHolding } from "../made-project.js";
+import { activeProject } from "../project.js";
 
 /**
  * The apps on this computer that Enio hands work to, over the authed
@@ -48,7 +50,15 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     try {
       const abs = safePath(String(url.searchParams.get("path") ?? ""));
       const isFolder = statSync(abs).isDirectory();
-      sendJson(res, 200, { folder: editorFolder(abs) ?? (isFolder ? abs : dirname(abs)) });
+      // Whether that folder is a code project Enio made, and the project
+      // it is already attached to: what the card under the reply offers.
+      const made = isFolder ? null : madeCode(String(url.searchParams.get("path") ?? ""));
+      const held = made ? projectHolding(made.folder) : null;
+      sendJson(res, 200, {
+        folder: editorFolder(abs) ?? (isFolder ? abs : dirname(abs)),
+        code: Boolean(made),
+        project: held ? { id: held.id, name: held.name, open: activeProject()?.id === held.id } : null,
+      });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }

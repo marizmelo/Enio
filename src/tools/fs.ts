@@ -207,6 +207,19 @@ export function replacesWholeFile(path: string, content: string): boolean {
   }
 }
 
+/** Whether two paths, as a tool would be given them, are one file that is there. */
+/** What write_file says of a write that left the file as it was. */
+export const SAME_AS_BEFORE = "the file already held exactly this, so nothing changed";
+
+export function sameFileThere(a: string, b: string): boolean {
+  try {
+    const target = safePath(a);
+    return target === safePath(b) && existsSync(target) && statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function mountHolding(abs: string): { alias: string; path: string } | null {
   for (const list of [activeProject()?.attachments ?? [], conversationMounts()]) {
     for (const a of list) {
@@ -457,7 +470,11 @@ export const fsTools: BuiltinTool[] = [
       }
       const head =
         `Wrote ${content.length} bytes to ${rel(target)}` +
-        (kept ? ` (previous version kept: ${kept})` : "");
+        (kept ? ` (previous version kept: ${kept})` : "") +
+        // Said, because it is otherwise a write like any other: asked to
+        // show a count of todos, the model wrote two files back exactly as
+        // they were and the turn passed as one that had done its work.
+        (previous === content ? ` (${SAME_AS_BEFORE})` : "");
 
       // write_file replaces the whole file, so a model that regenerates a
       // long file to change one line can drop the rest of it -- silently,

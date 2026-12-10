@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2264 tests, no model server needed — the model is stubbed
+npm test          # 2293 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -507,6 +507,39 @@ always-loaded project field (description, instructions, notes) is hard-capped
 at save time, sized to the smallest supported context budget — refuse
 overflow, never truncate, and never size anything off the model's identity
 instead of `contextBudget()`.
+
+**A code folder Enio made becomes a project by one press, and a code
+project's files are read before the coder's first word.** "Build me a todo
+app" made a folder in the asset store with no project round it, and the
+evening after was a list of what a code project has and that folder did
+not: where a command runs, what a bare path means, a check after an edit,
+a router that knows it is code. The card under the reply that made the
+code has **Open as a project** (`src/made-project.ts`, `POST
+/projects/from-made`): a code project of that one folder, opened, with the
+conversation moved into it (`adoptConversation`), which is the one way a
+conversation comes to belong to a project it was not started under. Five
+things not to undo. It is a person's press and nothing else reaches it:
+the rule above is unchanged, and `made-project.test.ts` walks the sources
+for any other caller and for a tool that makes, attaches to or opens a
+project. The folder is the store's to work out from the file, never the
+request's, and only a folder the store holds as code is taken, so the
+route cannot be made to attach anything else; it is the nearest folder
+above the file with a toolchain's file in it, because the owner's asset
+held two apps. A second press opens the same project. In a code project
+with one folder the prompt names its files (`sourceFiles`: names only, in
+a fixed order, nothing installed, built or binary; names and not sizes,
+which would change the prompt on every edit) and says a file not on the
+list is not there. And the files last changed are read by the harness
+before the model's first round (`filesToReadFirst`: whole files, newest
+first, within 15% of the budget, never cut, configuration left out), for
+every coder turn there but a bare greeting (`onlyGreets`) and a step of an
+automation. Those reads are not the model having done anything: they are
+kept out of every "did a tool run" check (`readFirst`), or "I will now
+launch it" with nothing called passes as a turn that acted. What it
+measured is under "Things that have bitten before". Not built: a project
+for a folder that is not code, moving the folder out of the asset store
+to a home the person picks, and the same reads for a code project of
+several folders.
 
 **Everything Enio creates is an asset, and its origin lives with it.** A new
 file with no stated home goes into this turn's dated folder under
@@ -1364,6 +1397,8 @@ src/
   packs.ts        app packs: loads packs/, compiles an action's script, the per-app switch
   assets.ts       the dated store of what Enio made, each with its origin
   followup.ts     completes a follow-up's search query from its thread
+  earlier-writes.ts  the coder's earlier writes, shown to it as the calls they were
+  made-project.ts  a code folder Enio made, opened as a project by a press; its file list and what is read first
   tasks.ts        scheduler
   suggest.ts      mines traces for what's worth automating
   vision.ts       images → text
@@ -2348,8 +2383,7 @@ for staleness.
   `main.jsx`" over the code, the thread reaches the next turn as text,
   and the next reply has that shape with no call behind it: four turns of
   eight. That is the keeper's lesson ("An earlier form is shown to the
-  keeper as the call it was") and likely the same fix, not built and not
-  measured.
+  keeper as the call it was"), and the fix is the next entry but one.
 - "Make delete button red" came back as all of `App.jsx` and all of
   `index.css` in the reply, each under a comment that was its path, 102
   seconds of writing. Sent back to make the calls, the model said "I have
@@ -2366,10 +2400,83 @@ for staleness.
   decide from a call. Only a path with a folder in it, and a path named
   twice is not taken. And only after the retry: a retry that writes is
   left to it. The model's own "✅ Updated" text is not kept as the reply,
-  because it also says what was not done. `integration.test.ts` runs the
-  owner's turn against a scripted model; it has not been run on the 4B,
-  and what the next turn makes of the harness's sentence in the thread
-  has not been seen.
+  because it also says what was not done. And only a file the turn read
+  before the reply that holds it (`readThisTurn`), which is the fourth
+  thing and was found by running it: replayed on the 4B in the owner's
+  thread, 14 turns of 14 ended on this write, and what was written was
+  the file as the model remembered it. For "change the heading to My
+  Tasks" an `App.jsx` of 87 lines became one of 162; four of the five
+  kept imported `./App.css`, which the project never had, and the
+  stylesheet went from 154 lines to 108. An app that does not build is
+  worse than "nothing was created", so written unread it is left unwritten
+  and the floor says so. What that costs is in the next entry.
+- The coder is shown its earlier writes as the calls they were. A thread
+  reaches a turn as text, so an evening of real writes was fifteen replies
+  reading "✅ Updated `App.jsx`" over the code, and the next request was
+  answered in that shape with nothing called: on the 4B, in the owner's
+  own thread, the first response was prose of 5,000 to 8,000 characters
+  in 14 turns of 14. `writesAsCalls` (`earlier-writes.ts`) turns each
+  earlier turn whose `write_file` or `edit_file` is in the trace back into
+  that call, its result, and the reply with the repeated code taken out,
+  at the model boundary and for the coder only (`keeperSees` in
+  `agent.ts`). With it a small change is a small edit: the heading is one
+  line changed, right, 6 turns of 6, and "make delete button red" is one
+  `edit_file` in 35 to 82 seconds where it was two files pasted in 100.
+  Four things not to undo. A turn is matched to the trace by its question
+  and reply word for word, and one that is not stays as text: a call the
+  model is shown has to have happened. Newest first, whole turns, within a
+  tenth of the context budget, because the fold counted the thread as text
+  and does not see what this adds. The result shown is the tool's own
+  first line. And it changes what the coder reads on every turn after a
+  write, so replay before touching it: the script and its runs were kept
+  in a scratch folder and are not in the repo, which is a gap. Not fixed
+  by this, and measured: a larger change ("add a button that clears the
+  completed todos", "show how many todos are left") was still the whole
+  file pasted from memory, 12 turns of 12, and with the rule above that
+  turn ended on "nothing was created" after two minutes where it used to
+  end on a rewritten file. Reading the files for the model and asking
+  again was built twice and taken out: with its first answer in view it
+  said "I have now added the button" and called nothing (2 of 2), and
+  with the answer hidden the same (6 of 6). And the red delete button was
+  not red: the edit styled a `delete` class without looking at `App.jsx`,
+  where the button has none, and the reply said it was done. The next
+  entry is what moved both. One thing about every count here: the same
+  request on the same build came back with the same first response,
+  character for character, so "6 of 6" is two requests three times and
+  not six samples.
+- With the folder open as a code project and its files read before the
+  first word, a larger change is made, slowly, and what is not made is
+  said. Eight requests on the 4B in the owner's thread, once each, the
+  project open ("A code folder Enio made becomes a project", above): the
+  files ended right in six. The heading was one line edited in 59
+  seconds. The delete button is red, by the rule the button really has;
+  the Add button is Create; the heading is centred; the page is dark; and
+  the button that clears completed todos works, where before the project
+  those were pasted from memory and nothing was written. Three things
+  that count against it. The first response was a call in one turn of
+  eight: the other seven answered in prose, were sent back, and then
+  wrote the whole file with `write_file`, so the median was 219 seconds
+  and the clearing button took six minutes and rewrote the stylesheet
+  too, dropping one rule and adding a selector that matches nothing.
+  Reading the files gave the model the file as it is, and did not make it
+  edit. Two requests changed nothing, and that is where three checks came
+  from, each a reply that stood before: "I have now updated the CSS" over
+  a snippet with nothing called (`changedNothing`, the coder's own, since
+  the general check for a claimed action has no verb of editing); two
+  files written back exactly as they were, which counted as the write
+  that was owed (`SAME_AS_BEFORE`, said in `write_file`'s own result and
+  not counted); and a reply saying `App.jsx` now wore a class in a turn
+  that wrote only the stylesheet (`filesSaidChanged`). Each sends the
+  turn back once and then ends on a sentence that says which file is as
+  before. And a turn sent back to write answered "then say which path you
+  wrote" with the path in brackets as its whole reply, three turns of
+  eight; that reply is now the harness's "Wrote `index.css`."
+  (`onlyPaths`). What the model reads is fragile here: with the project
+  one folder higher, the same two requests opened with a call and took 67
+  to 145 seconds, and one of them was the wrong change. Not replayed: the
+  path-only reply, and the check for another file, which stopped
+  happening once the prompt moved and is held by tests on the recorded
+  reply alone. The replay is still a scratch script.
 - "Launch the app for me", after an evening of the coder building a React
   app, went to the operator: launching an app is its work, and the router
   is shown the message and not what the conversation made. The operator

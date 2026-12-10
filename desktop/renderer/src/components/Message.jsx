@@ -7,11 +7,11 @@ import { SendToAi } from "@/components/SendToAi";
 import { SourcesFooter } from "@/components/Sources";
 import { MessageActions } from "@/components/MessageActions";
 import { saveExemplar } from "@/lib/conversations";
-import { ChevronDown, ChevronRight, Code, FileText, Info, Plug, SquareTerminal } from "lucide-react";
+import { ChevronDown, ChevronRight, Code, FileText, FolderOpen, Info, Plug, SquareTerminal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { escapeHtml, renderMarkdownish } from "@/lib/markdown";
 import { panelDestination } from "@/lib/panels";
-import { folderOf, getApps, openInEditor, storeFolder } from "@/lib/computer-apps";
+import { getApps, madeAt, openAsProject, openInEditor, storeFolder } from "@/lib/computer-apps";
 import { cdInFull } from "@/lib/store-paths";
 import { openTerminalAt, terminalAvailable, toTerminal } from "@/lib/terminal";
 import { RememberPopover } from "@/components/RememberPopover";
@@ -58,6 +58,8 @@ export function Message({
   // filed under it). Absent on user messages, which are not rememberable.
   question = null,
   sessionId = null,
+  projectId = null,
+  onProjectOpened,
   // Where the answer's substance came from: web | files | memory | model.
   // Stated by the harness from what ran, never by the reply.
   basis = null,
@@ -311,7 +313,7 @@ export function Message({
       {/* Files this reply created, as buttons rather than prose: the text
           may name the file, but a name in a sentence is not a way to open
           it. Click pins the file in the canvas. */}
-      {!isUser && <MadeFiles artifacts={artifacts} chips={chipArtifacts} onOpenArtifact={onOpenArtifact} />}
+      {!isUser && <MadeFiles artifacts={artifacts} chips={chipArtifacts} sessionId={sessionId} projectId={projectId} onProjectOpened={onProjectOpened} onOpenArtifact={onOpenArtifact} />}
 
       {/* A handoff file's next step is leaving the machine, so the reply
           that wrote one gets a send button — keyed on the filename the
@@ -402,9 +404,12 @@ const READ_NOT_RUN = /\.(md|markdown|txt|pdf|docx?|rtf|eml|csv|png|jpe?g|gif|web
  * terminal. With no code editor on the machine there is nothing to press,
  * so the chips stay, over the same path.
  */
-function MadeFiles({ artifacts, chips, onOpenArtifact }) {
+function MadeFiles({ artifacts, chips, onOpenArtifact, sessionId, projectId, onProjectOpened }) {
   const [apps, setApps] = useState(null);
   const [folder, setFolder] = useState("");
+  // Whether this is a code project, and the project its folder is in.
+  const [made, setMade] = useState({ code: false, project: null });
+  const [opening, setOpening] = useState(false);
   const [copied, setCopied] = useState(false);
   const [listed, setListed] = useState(false);
   const [error, setError] = useState("");
@@ -415,12 +420,19 @@ function MadeFiles({ artifacts, chips, onOpenArtifact }) {
     if (asApp) {
       getApps().then((a) => live && setApps(a));
       // A file that has since gone has no folder to name; the line stays away.
-      folderOf(first).then((f) => live && setFolder(f)).catch(() => {});
+      madeAt(first)
+        .then((m) => {
+          if (!live) return;
+          setFolder(m.folder);
+          setMade({ code: m.code, project: m.project });
+        })
+        .catch(() => {});
     }
     return () => {
       live = false;
     };
-  }, [asApp, first]);
+    // Asked again when the open project changes: the line says which.
+  }, [asApp, first, projectId]);
 
   const list = (items) => (
     <div className="flex max-w-[85%] flex-wrap gap-1.5">
@@ -475,14 +487,62 @@ function MadeFiles({ artifacts, chips, onOpenArtifact }) {
       </button>
     ) : null;
 
+  // A code folder with no project round it is worked on blind: nothing
+  // says where a command runs or what a bare path means, and nothing
+  // checks an edit. One press makes it a project and opens it; the
+  // conversation moves into it. Never done unasked (a project is opened by
+  // a person), so it is a button and stays one.
+  const inProject = made.project && made.project.id === projectId;
+  const asProject = async () => {
+    setOpening(true);
+    try {
+      const opened = await openAsProject(first, sessionId);
+      setMade({ code: true, project: { id: opened.id, name: opened.name, open: true } });
+      setError("");
+      onProjectOpened?.(opened);
+    } catch (err) {
+      setError(String(err?.message ?? err));
+    } finally {
+      setOpening(false);
+    }
+  };
+  const project = !made.code ? null : inProject ? (
+    <span data-testid="made-in-project" className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+      <FolderOpen className="size-3" />
+      In project {made.project.name}
+    </span>
+  ) : (
+    <button
+      type="button"
+      data-testid="made-project"
+      onClick={asProject}
+      disabled={opening}
+      title={
+        made.project
+          ? "Opens the project this folder is in"
+          : "Makes a project of this folder and opens it, so Enio works in it: commands run there and edits are checked"
+      }
+      className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted disabled:opacity-60"
+    >
+      <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
+      {made.project ? `Open project ${made.project.name}` : "Open as a project"}
+    </button>
+  );
+
   // Found, or several found and none chosen: the press says which is missing.
   const editor = apps && apps.choice !== "none";
   if (!editor) {
     return (
       <div className="flex max-w-[85%] flex-col gap-1.5" data-testid="made-app">
         {chips.length > 0 && list(chips)}
-        {terminal && <div>{terminal}</div>}
+        {(terminal || project) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {terminal}
+            {project}
+          </div>
+        )}
         {where}
+        {error && <p className="text-[11px] text-destructive">{error}</p>}
       </div>
     );
   }
@@ -509,6 +569,7 @@ function MadeFiles({ artifacts, chips, onOpenArtifact }) {
           {apps.editor ? `Open in ${apps.editor.name}` : "Open in your code editor"}
         </button>
         {terminal}
+        {project}
         <button
           type="button"
           onClick={() => setListed((v) => !v)}
