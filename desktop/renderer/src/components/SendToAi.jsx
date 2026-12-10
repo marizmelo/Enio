@@ -46,7 +46,7 @@ const mmss = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function SendToAi({ path, onOpenArtifact }) {
+export function SendToAi({ path, onOpenArtifact, onDone = undefined }) {
   // "Remember what it found": the bigger model's answer, distilled into
   // facts the user ticks, each stamped with the provider as its origin —
   // the expert becomes a source the ledger can count.
@@ -82,7 +82,12 @@ export function SendToAi({ path, onOpenArtifact }) {
       try {
         const { runs } = await fetchHandoffs();
         const mine = runs.find((r) => r.id === run.id);
-        if (mine && mine.status !== "running") setRun(mine);
+        if (mine && mine.status !== "running") {
+          setRun(mine);
+          // Whoever drew this button for a purpose of its own (Teach) reads
+          // the answer when there is one. The run is theirs to read once.
+          if (mine.status === "done") onDone?.(mine);
+        }
       } catch {
         /* next tick retries; the run is server-side either way */
       }

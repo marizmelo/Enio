@@ -167,6 +167,47 @@ If a custom agent's instructions say one thing and an axis says another,
 both are in the prompt and the axis, coming later, tends to win at this
 model size; the tab lists any standing preference a choice argues with.
 
+## Teaching it from a reply that missed
+
+Under every reply there is a **Teach** button (the graduation cap). It is for
+a reply that was wrong, and it asks a bigger model two things at once: what
+the reply should have been, and whether the miss was the model's or Enio's.
+
+It takes three presses, and each one is yours:
+
+1. **Write the file.** Say what was wrong, or leave that empty. Enio writes a
+   file from its own record of that turn: your request, each step it took,
+   its reply, the tools that agent has, and the instructions it was given.
+   The instructions include whatever memory recalled for that turn, so read
+   the file. It opens beside the conversation. Nothing has been sent.
+2. **Ask.** The same button a cloud hand-off has, with the same choices: an
+   installed provider CLI, a saved key, or copy and paste. This is the only
+   step where anything leaves the computer.
+3. **Keep as an example**, when one is offered. The corrected reply is shown
+   in a box you can edit, and is saved as a good answer for that request,
+   exactly as the thumbs-up saves one.
+
+Between the second and third, Enio reads the answer and says whose miss it
+was. That is not the bigger model's opinion: the file asks it what it would
+have *done* with the same instructions and the same tools, and Enio looks at
+which tool it reached for.
+
+| What the bigger model would have done | What Enio says | What is offered |
+|---|---|---|
+| Called a tool that agent has, or answered without one | The model's: what the turn was given was enough | Keep the reply as an example |
+| Called a tool another agent has | The request went to the wrong agent | Ask again, starting with that agent's name |
+| Called a tool no agent has | Something Enio cannot do yet | Nothing to keep |
+| Said the instructions or tools were not enough | Enio's to change, with what was missing in the bigger model's words | Nothing to keep |
+
+An example is offered only for the first row, because an example cannot give
+an agent a tool or an instruction it never had; it would teach the model to
+answer without one. When the corrected reply was written without the result
+of a tool that never ran, the box says so above it.
+
+It is one answer from one model about one reply. Take it as a pointer to
+look, not as a measurement: the small model does not answer the same way
+twice, so a reply that missed once may be right the next time it is asked.
+
 ## Seeing what it knows
 
 The desktop app has a **Memory** button in the status bar. It lists everything
