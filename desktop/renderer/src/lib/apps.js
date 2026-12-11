@@ -120,6 +120,10 @@ export const deleteRemoved = (key) => call(`/apps/removed/${enc(key)}`, { method
  */
 /** Who can draft: Enio, then each provider with a key. Never a key. */
 export const listAuthors = () => call("/apps/authors").then((d) => d.authors ?? []);
+/** Who can write, and who the menu opens on: whoever answers the
+ *  conversation. An agent from before `current` says nothing, and that is
+ *  Enio. */
+export const listWriters = () => call("/apps/authors").then((d) => ({ authors: d.authors ?? [], current: d.current ?? "enio" }));
 /** { text, shown }: the exact text drafting with `by` would send off this
  *  computer, and the mark of that text, which the start has to name. Both
  *  are empty for Enio's own model. Sends nothing itself. */
@@ -185,8 +189,8 @@ export const undoAppChange = (appId) => call(`/apps/${enc(appId)}/undo-change`, 
 /** { draft, notes }: the working copy after Enio's own model made the change
  *  that was described. Saved to the working copy and nothing more. `signal`
  *  breaks the request off. */
-export const reviseChange = (draftId, rev, instruction, signal) =>
-  call(`/apps/drafts/${enc(draftId)}/revise`, { ...json("POST", { rev, instruction }), signal }).then((d) => ({ draft: d.draft, notes: d.notes ?? [] }));
+export const reviseChange = (draftId, rev, instruction, signal, by = "enio") =>
+  call(`/apps/drafts/${enc(draftId)}/revise`, { ...json("POST", { rev, instruction, by }), signal }).then((d) => ({ draft: d.draft, notes: d.notes ?? [] }));
 
 /**
  * A form's choices, held to the options its fields have now. A choice that

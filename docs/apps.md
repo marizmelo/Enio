@@ -133,8 +133,13 @@ example "the books I read, when I finished each and who I lent it to". The
 box has the keyboard when **New app** opens, so you can start typing: the
 name is something a draft writes for you, and you can change it afterwards.
 
-**Written by** says who writes the draft. It reads **Enio** every time the
-editor opens. Press **Draft**.
+Under the box a line says who writes the draft: "Written by Enio's own
+model, on this computer.", or the cloud model by name. It is whoever answers
+your conversations, so it is Enio's own model unless you have
+[a cloud model turned on for chat](models.md#a-cloud-model-answers-the-conversation).
+There is nothing to pick here: to have another write it, change who answers
+in the model menu at the foot of the window. (See "With a cloud model" below
+for what a provider is sent and where you read it first.) Press **Draft**.
 
 - While it writes the line says "Enio is writing it." and **Cancel** is
   beside the button. The rest of the editor stays open, and the writing goes
@@ -307,12 +312,14 @@ that it could not set up a routine.
 
 ### With a cloud model
 
-With a key saved under **Connections → Cloud models**, or one from Enio's
-environment that you switched on there, that provider is in the **Written
-by** menu beside the model that would answer. With no key the last row is
-**Cloud model keys…**, which opens Connections.
+A cloud model writes the draft while it is the one answering your
+conversations: save a key under **Connections → Cloud models** (or switch on
+one from Enio's environment there), then pick that provider under **Who
+answers** in the model menu at the foot of the window. A saved key alone
+changes nothing, and Grok, which cannot answer a conversation yet, cannot
+write a draft this way.
 
-Pick a provider and, before anything is sent, the editor names it and its
+Before anything is sent, the editor names the provider and its
 model in a line that reads "This sends the text below to …, with your key.
 Nothing else leaves this computer." Under it is the exact text, in a box.
 Read it. The button, now **Draft with** and the provider's name, stays off
@@ -337,9 +344,8 @@ One press is one request, billed to your key. If the text changed between
 the showing and the press, nothing is sent: "The text that would be sent is
 not the text that was shown. Read it again, then draft."
 
-The choice is not remembered. The menu is back on **Enio** the next time the
-editor opens, so a draft never goes to a provider because of what you picked
-another day. An answer that was cut off, or is not something an app can be
+Who writes follows who answers and nothing else: with the cloud model
+turned off again, the next draft is Enio's own. An answer that was cut off, or is not something an app can be
 made from, is a failed draft and is never patched up. A provider's refusal
 is said in one sentence, with the key taken out of anything it quotes.
 Drafts from a cloud model have not been measured either. Read them the same
@@ -659,7 +665,17 @@ hand. Nothing changes in the app until you review it and approve." Type it,
 for example "Add a rating to books", in 400 characters or fewer, and press
 **Change**.
 
-Enio's own model works it out; there is no choice of a cloud model here. It
+Whoever answers your conversations works it out: Enio's own model, unless
+you have
+[a cloud model turned on for chat](models.md#a-cloud-model-answers-the-conversation).
+A line under the box says who, as it does for a new app, and there is
+nothing to pick. With a provider a second line says what leaves: "This sends what you type here and the names of what this
+app keeps (its things, their fields and their options) to …, with your key.
+No record leaves this computer." The provider is asked once and billed to
+your key. If it fails, or answers with something that is not a change, the
+line says so and that Enio's own model was not asked instead.
+
+Either way it
 returns a short list of edits (add this field, rename that one) and not the
 whole app again, so what you did not mention cannot change. The edits are
 made on the working copy only: "Changed below. Read it through: nothing
@@ -674,7 +690,7 @@ cannot work a change out: "Enio's model could not work out that change. Make
 it by hand below." **Cancel** stops it, and so does leaving the editor.
 
 How often a described change comes out as you meant it has not been measured
-yet. The review is where you find out, before anything is changed.
+yet, on Enio's model or on a cloud one. The review is where you find out, before anything is changed.
 
 ## What an app is on disk
 
@@ -747,9 +763,11 @@ uses Contacts the same way when you tick **A person from your Contacts**.
   browses them yet.
 - **Making or changing an app from chat or the terminal.** Both are done in
   the Apps window only.
-- **A cloud model for a described change**, and the command-line agents
-  (Claude Code, Codex, Gemini CLI, Copilot) as who writes a draft. Only a
-  provider that holds a key is in the menu.
+- **The command-line agents** (Claude Code, Codex, Gemini CLI, Copilot) as
+  who writes a draft or a described change, and **a writer of its own for
+  apps**: who writes is who answers your conversations. There was a menu to
+  pick another for one draft, and it was a second place to make the same
+  choice.
 - **Picture and file fields** in an app you make. **Contacts** is the only
   app one of yours can use.
 - **More than one row from a step of an automation.** A step adds, changes

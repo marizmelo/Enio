@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { apiProviders, askProvider, isApiProvider } from "../cloud.js";
+import { apiProviders, askProvider, cloudChat, isApiProvider } from "../cloud.js";
 import { ModelUnreachableError, complete, repairJson } from "../model.js";
 import { currentModelLabel } from "../model-settings.js";
 import { neutralizeControlTokens } from "../sanitize.js";
@@ -1129,6 +1129,20 @@ const ENIO = "enio";
 /** Enio first, always; then every provider holding a usable key. */
 export function authors(): Author[] {
   return [{ id: ENIO, name: "Enio", model: currentModelLabel(), kind: "local" }, ...apiProviders().map((p) => ({ id: p.id, name: p.name, model: p.model, kind: "api" as const }))];
+}
+
+/**
+ * Who the "Written by" menu opens on: whoever answers the conversation.
+ * That is Enio's own model unless a person has a cloud model turned on for
+ * chat, and then it is that provider, while it still holds a key.
+ *
+ * It is where the menu starts and nothing more. No start reads it: who
+ * writes is still named in every press, a press that names nobody is
+ * Enio's, and a provider that fails is not followed by another writer.
+ */
+export function currentAuthor(): string {
+  const on = cloudChat()?.id;
+  return on && apiProviders().some((p) => p.id === on) ? on : ENIO;
 }
 
 export interface AuthorRun {

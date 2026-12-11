@@ -11,6 +11,9 @@ node_modules/
 
 # Secrets — never commit the API key
 token
+# A cloud model's key. It lives in the machine's state folder, outside this
+# checkout; listed in case that folder is ever pointed inside it.
+cloud.json
 *.pem
 .env
 .env.*

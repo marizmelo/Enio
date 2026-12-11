@@ -3,6 +3,7 @@ import { stdin, stdout } from "node:process";
 import { config } from "./config.js";
 import { activeProject } from "./project.js";
 import { runTurn } from "./agent.js";
+import { cloudChat } from "./cloud.js";
 import { inWords } from "./panels.js";
 import { serverIsUp } from "./model.js";
 import { claimModelServer } from "./runtime.js";
@@ -206,6 +207,11 @@ export async function repl(opts: { showThinking: boolean; resume?: string }): Pr
         onApp(app) {
           stdout.write(dim(`  → ${app.name}\n`));
         },
+        // Said on every turn a cloud model answers, in the line the window
+        // has a badge for: this conversation is leaving the machine.
+        onCloud(by) {
+          stdout.write(yellow(`  ☁ ${by.model} through the ${by.name}: this conversation is sent to the provider\n`));
+        },
         onReasoning(delta) {
           if (!showThinking) return;
           if (!inThinking) {
@@ -249,6 +255,9 @@ export async function repl(opts: { showThinking: boolean; resume?: string }): Pr
         skills: mentions.skills,
         files: mentions.files,
         servers: mentions.servers,
+        // A message typed here is a message to the conversation, as one
+        // sent from the window is, and the setting is one setting.
+        cloud: cloudChat()?.id ?? null,
       });
       lastExchange = { question: turn.question, answer: turn.reply };
       stdout.write(streamedAny ? "\n\n" : dim("\n(no response)\n\n"));

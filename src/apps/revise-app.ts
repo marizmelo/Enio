@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiProviders, askProvider } from "../cloud.js";
 import { ModelUnreachableError, complete, repairJson } from "../model.js";
 import { contextBudget } from "../model-settings.js";
 import { neutralizeControlTokens } from "../sanitize.js";
@@ -877,7 +878,41 @@ const TOO_LONG = "Enio's model took too long, so nothing was changed.";
  *  everything waiting behind it for the model, until the person gave up. */
 const DEADLINE_MS = 90_000;
 
-export type ReviseCode = "empty" | "cannot" | "too_large" | "nothing" | "refused" | "floor" | "unreached" | "errored" | "cancelled" | "too_long";
+/* A provider working the change out, in place of Enio's model: the sentences
+ * that are true of it. Each one says nothing was changed, and the two that
+ * end a failed send say Enio's own model was not asked instead, because it
+ * was not: a press that named a provider is answered by that provider or by
+ * nobody (CLAUDE.md, "No cloud model stands behind Enio's own"). */
+const NO_KEY = "That cloud model has no key saved, so nothing was sent and nothing was changed. Pick who writes it again.";
+const CLOUD_STOPPED = "That was stopped before an answer came back, so nothing was changed.";
+const cloudSlow = (name: string): string => `${name} took too long, so nothing was changed. Enio's own model was not asked instead.`;
+const cloudFailed = (name: string, error: string): string =>
+  `${name} did not work the change out: ${error.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "")}. Nothing was changed, and Enio's own model was not asked instead.`;
+const cloudFloor = (name: string): string => `${name} did not answer with a change this app can take. Say it another way, or make it by hand below.`;
+/** What a provider may be sent of an app, in characters. Past it nothing is
+ *  sent: the list is the whole app's, and half of it is an app the reply
+ *  cannot name the rest of. */
+const CLOUD_TEXT_MAX = 60_000;
+const TOO_MUCH_CLOUD = "This app has more in it than is sent to a cloud model at once, so the change was not worked out. Make it by hand below.";
+
+export type ReviseCode = "empty" | "cannot" | "too_large" | "nothing" | "refused" | "floor" | "unreached" | "errored" | "cancelled" | "too_long" | "no_key";
+
+/**
+ * Everything a provider is sent for a described change, and it is this one
+ * string: the fixed instructions, the names of what the app keeps (its
+ * things, their fields and the options of those, each with its handle), and
+ * the request as it was typed. No row, no value, no path, nothing of
+ * another app.
+ *
+ * There is no mark on it as a draft's text has (author.ts, `markOf`). That
+ * mark exists because a draft's text reads other apps' folders, which can
+ * change between the look and the press. This text is the working copy at
+ * one revision and the sentence typed, the press names both, and a press
+ * for a revision that moved is refused before anything is asked.
+ */
+export function changeText(design: Design, instruction: string): string {
+  return `${REVISE_SYSTEM(handlesOf(design).text)}\n\nRequest: ${tidy(instruction)}`;
+}
 
 /** One ask, as it went: for the bench to print, and for a test to count. */
 export interface Asked {
@@ -915,8 +950,14 @@ export type Revised = ({ ok: true; design: Design; notes: string[]; ops: AppOp[]
  * One deadline covers the whole press, both asks: the person is waiting on
  * one button. `copy` is what the working copy knows (CopyFacts); the bench
  * and a test give none.
+ *
+ * `by` is a provider's id when the press named one, and null for Enio's
+ * model. A provider is asked once: a second ask is a second billed request
+ * nobody pressed for, so a reply that does not read ends there. What is
+ * refused before any model is asked is refused before a provider too, and
+ * its reply is read, held to the handles and applied by the same code.
  */
-export async function reviseDesign(design: Design, instruction: string, signal?: AbortSignal, deadlineMs: number = DEADLINE_MS, copy: CopyFacts = {}): Promise<Revised> {
+export async function reviseDesign(design: Design, instruction: string, signal?: AbortSignal, deadlineMs: number = DEADLINE_MS, copy: CopyFacts = {}, by: string | null = null): Promise<Revised> {
   const asks: Asked[] = [];
   const fail = (code: ReviseCode, reason: string): Revised => ({ ok: false, code, reason, asks });
   const want = tidy(instruction);
@@ -926,10 +967,14 @@ export async function reviseDesign(design: Design, instruction: string, signal?:
   const handles = handlesOf(design);
   if (handles.things.length === 0) return fail("empty", "There is nothing in this app to change yet.");
   const system = REVISE_SYSTEM(handles.text);
+  // Who was named, looked up before anything is measured against Enio's
+  // model: its budget says nothing about what a provider can be shown.
+  const provider = by === null ? null : (apiProviders().find((p) => p.id === by) ?? false);
+  if (provider === false) return fail("no_key", NO_KEY);
   // The list grows with the app and the budget follows the model, so what
   // fits is asked each time and never assumed. Four characters to a token
   // is rough; the room left for the reply is its whole ceiling.
-  if ((system.length + AGAIN.length + want.length + 16) / 4 + REPLY_TOKENS > contextBudget()) return fail("too_large", TOO_MUCH);
+  if (!provider && (system.length + AGAIN.length + want.length + 16) / 4 + REPLY_TOKENS > contextBudget()) return fail("too_large", TOO_MUCH);
 
   const fresh = (copy.fresh ?? []).map((label) => label.toLowerCase());
   const labelAt = (handle: string): string => {
@@ -944,6 +989,44 @@ export async function reviseDesign(design: Design, instruction: string, signal?:
 
   const deadline = AbortSignal.timeout(deadlineMs);
   const either = signal ? AbortSignal.any([signal, deadline]) : deadline;
+
+  if (provider) {
+    const outgoing = changeText(design, want);
+    if (outgoing.length > CLOUD_TEXT_MAX) return fail("too_large", TOO_MUCH_CLOUD);
+    const started = Date.now();
+    let sent: Awaited<ReturnType<typeof askProvider>>;
+    try {
+      either.throwIfAborted();
+      sent = await askProvider(provider.id, outgoing, either);
+    } catch (err) {
+      if (signal?.aborted) return fail("cancelled", CLOUD_STOPPED);
+      if (deadline.aborted) return fail("too_long", cloudSlow(provider.name));
+      return fail("errored", cloudFailed(provider.name, err instanceof Error ? err.message : String(err)));
+    }
+    // A request broken off can come back as a failed send and not a throw.
+    if (signal?.aborted) return fail("cancelled", CLOUD_STOPPED);
+    if (deadline.aborted) return fail("too_long", cloudSlow(provider.name));
+    if (!sent.ok) return fail("errored", cloudFailed(provider.name, sent.error));
+    const asked: Asked = { raw: sent.output, truncated: false, seconds: (Date.now() - started) / 1000, ops: null, refused: null };
+    asks.push(asked);
+    const read = readOps(sent.output, false, handles, design);
+    if (!read.ok) {
+      asked.refused = read.reason;
+      return fail("floor", cloudFloor(provider.name));
+    }
+    asked.ops = read.ops;
+    if (read.ops.length === 0) return nothing(read.kinded);
+    const applied = applyOps(design, read.ops);
+    if (!applied.ok) {
+      asked.refused = applied.reason;
+      return fail("refused", applied.reason);
+    }
+    if (applied.design === design) return nothing(read.kinded);
+    const notes = [...read.notes, ...applied.notes.filter((note) => !read.notes.includes(note))];
+    if (read.kinded.length > 0 && !notes.includes(kindSaid(read.kinded))) notes.push(kindSaid(read.kinded));
+    return { ok: true, design: applied.design, ops: read.ops, notes, asks };
+  }
+
   let refused: string | null = null;
   for (const again of [false, true]) {
     refused = null;
@@ -1038,7 +1121,7 @@ export function copyFacts(draft: Draft): CopyFacts {
   };
 }
 
-export async function reviseApp(draftId: string, rev: number, instruction: string, signal?: AbortSignal): Promise<{ ok: true; draft: Draft; notes: string[] } | { ok: false; code: string; reason: string }> {
+export async function reviseApp(draftId: string, rev: number, instruction: string, signal?: AbortSignal, by: string | null = null): Promise<{ ok: true; draft: Draft; notes: string[] } | { ok: false; code: string; reason: string }> {
   const draft = getDraft(draftId);
   if (!draft) return { ok: false, code: "not_found", reason: "Those changes are no longer there." };
   const edits = draft.edits;
@@ -1049,7 +1132,7 @@ export async function reviseApp(draftId: string, rev: number, instruction: strin
   if (!app) return { ok: false, code: "stale", reason: "The app these changes were for is no longer there. Discard them." };
   if (app.manifest.version !== edits.version) return { ok: false, code: "stale", reason: `${plain(app.manifest.name)} changed since these changes were started. Discard them and start again.` };
 
-  const revised = await reviseDesign(draft.design, instruction, signal, DEADLINE_MS, copyFacts(draft));
+  const revised = await reviseDesign(draft.design, instruction, signal, DEADLINE_MS, copyFacts(draft), by);
   if (!revised.ok) return { ok: false, code: revised.code, reason: revised.reason };
   // A disk that refuses the save is answered as every other press on a
   // working copy answers it: what was thrown names a file on this

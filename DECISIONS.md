@@ -10838,3 +10838,180 @@ it starts, or offering `write_file` and `edit_file` alone on the first
 round of a request that asks for a change. And the same replay on
 Qwen4-35B, which has not been run.
 
+### A cloud model answers the conversation (December 2026)
+
+The owner's ask, in their words: "I want to be able to use Enio with a
+cloud model (passing entire context of what enio can do for the frontier
+model and let it make the calls on what to reply and do based on enio's
+capabilities". Until now a key could do two things, both a press on text a
+person had read: send a hand-off file, and draft an app. This is a third
+and it is a different kind: a setting that stands, under which each message
+to a conversation, and what Enio's tools return for it, goes to a provider.
+
+It reverses something written down twice. August rejected "a frontier API
+key wired in as an automatic fallback", and CLAUDE.md said Enio's model is
+never backed by a cloud model. Read closely, neither is what was built:
+nothing falls back, in either direction, and nothing starts it but a
+person's press on a switch that says what it does. What is given up is the
+narrower rule those entries had grown into, that the only thing which ever
+leaves is a file somebody read first. The owner asked for exactly that to
+be given up, for the conversations they choose.
+
+Four questions were put to the owner before any code, and answered:
+
+- **One global setting**, on until turned off, over a switch per
+  conversation or per message. It is the one the owner picked; per
+  conversation was the alternative offered. What makes a standing setting
+  bearable is that it is said on every reply (a filled badge with the
+  model's name, kept with the turn so a reopened conversation still says
+  it) and in the model menu's own name while it is on.
+- **One agent holding every tool**, over the router with the model swapped
+  underneath. The specialists exist because a small model picks badly past
+  a handful of tools; a frontier model does not, and routed it would have
+  been shown six tools of forty and the same disjointness that makes "search
+  the web and email me a summary" a draft of an automation here. It is told
+  the division anyway (each agent, what it is for, which tools are its), as
+  a guide to which tool is for what.
+- **Every gate kept**, over a "trusted model" mode with fewer. The gates
+  were never about the model being small. The outbox, the form a person
+  saves, the plan a person approves, the three environment switches, the
+  project only a person opens: each is about who decides an irreversible
+  thing, and a better model reading a hostile page is steered less often,
+  not never. What was dropped is the other list, the compensation: seeded
+  searches, held replies, withdrawals, second askings, floor replies, the
+  grounding notice. Those were measured on the 4B and nobody has measured
+  them on anything else.
+- **Chat turns only.** A step of an automation, a scheduled run, the
+  heartbeat, memory extraction, routing and app drafting stay on Enio's own
+  model. A schedule that sends the inbox to a provider every morning is the
+  quiet send August was about, however it was switched on.
+
+Decided without asking, because a second set of questions was waved off:
+Claude, OpenAI and Gemini can answer and Grok cannot; the switch is in the
+model menu; the terminal's chat honours the setting and prints a line on
+every such turn.
+
+What was weighed in the building:
+
+- **Inside the turn loop, not a second loop beside it.** The cloud rounds
+  call the same `runToolCalls`, so the same `executeCall` and the same
+  checks in front of it. A separate loop would have been shorter to write
+  and would have had its own copy of every gate, each one a place for the
+  two to drift. The price is a thousand-line `else` left at its old
+  indentation.
+- **The loop is told, it does not look.** `runTurn` could have read the
+  setting itself. Then every caller is a cloud turn the day the switch is
+  on, and "chat turns only" is a list of exceptions somebody has to keep.
+  The two callers where a person's message arrives pass the provider; the
+  loop ignores it for a step or an unattended run regardless.
+- **Raw `fetch`, not the providers' SDKs.** The hand-off already speaks to
+  four providers through one keyed sender with `redirect: "error"`, a scrub
+  of the key in front of anything shown, and a stand-in `fetch` in every
+  test. Three SDKs would be three more places a key is held and three
+  transports the tests cannot stand in for.
+- **No fallback model on a refusal.** Anthropic offers a server-side
+  fallback for a refused request. Not sent: the owner chose no fallback,
+  the model answering is the one named on the reply, and a model the person
+  set by hand may not take the parameter. A refusal is the sentence
+  "declined this request".
+- **Tool input not streamed eagerly.** With the provider checking a call's
+  input before it arrives, the harness's own checks read arguments that are
+  whole. A call cut off at the length limit is not run.
+- **Google asked for a whole answer.** Its page for the OpenAI-shaped
+  endpoint shows tools in a request that is not streamed and streaming in
+  one with no tools. Whatever a call carries is sent back with it
+  untouched, which is where that page says the model's own state rides;
+  no page showed its shape. Unverified against the real endpoint.
+- **Grok left out.** Its reference does not name the streamed events of a
+  tool call. A row of `API_TARGETS` says whether a provider can answer a
+  turn (`turns`), so adding it later is one field and its reader.
+- **No fold.** The summary of a long thread is written by Enio's own model
+  and sized to its budget. A cloud turn sends the thread as it is, and past
+  400,000 characters leaves the oldest messages out and says so. A summary
+  written by the provider is the obvious next thing and was not built.
+- **The app is still the harness's to pick**, by the lookup a turn in an
+  app uses, kept to its sure cases. Handing the model every app's tools was
+  the alternative: four tools per app, or four tools that take an app's
+  name the model writes, which is the choice the keeper was built to take
+  away.
+
+Not built: a switch per conversation; a provider summary of a long thread;
+images sent as images (the provider gets the text Enio read off one); an
+automation step answered by a cloud model; a spend limit or a count of
+what a day cost; the same for a CLI agent signed in as the person.
+
+**Run against stand-ins only.** No request in this work went to a provider.
+The bodies are written from each provider's reference as fetched in
+December 2026, and `cloud-chat.test.ts` holds them to those shapes. What
+that cannot show: whether a real model, given forty tools and this prompt,
+plans with the gates or argues with them; what a turn costs; whether
+Gemini's endpoint accepts the calls sent back to it. The first real turn is
+the test, and it should be the owner's, on a conversation they do not mind
+sending.
+
+### Making and changing an app follow who answers (December 2026)
+
+The owner, the day cloud chat first ran: "creating an app (and editing), can
+it just use Enio's current model by default?" With Gemini turned on for
+chat, **Written by** still opened on Enio for a new app, and a described
+change had no choice at all: Enio's model only.
+
+**Chosen.** The window's menu opens on whoever answers the conversation, for
+a draft and for a described change. That is all the setting does here. The
+agent says who that is (`current` on `GET /apps/authors`, from
+`currentAuthor`), the window puts the menu there once when the editor
+opens, and every press still names its writer. A described change takes a
+provider in `by` and sends it one text once (`changeText`): the fixed
+instructions, the handles of what the app keeps, the request.
+
+**Declined:**
+
+- **The route picking the writer from the setting.** A `revise` or `author`
+  request that names nobody would then be a billed send for every caller
+  the day chat is turned on: a window packaged before this, a script, a
+  test. Nobody named is Enio's model, as it was.
+- **Remembering the pick.** Still kept nowhere. What moved is where the
+  menu starts, and it starts from a setting the person made on purpose and
+  can see in the status bar.
+- **Dropping the read-before-send for a draft.** The text and its mark are
+  as they were. With the menu opening on a provider the text is simply
+  there when the editor opens.
+- **A preview and a mark for a described change.** The mark on a draft is
+  there because its text reads other apps' folders, which can move between
+  the look and the press. A change's text is the working copy at one
+  revision and the sentence typed; the press names both and a moved
+  revision is refused before anything is asked. The window says in a line
+  what leaves, under the menu.
+- **A second ask of a provider.** Enio's model is asked again from the
+  start when a reply does not read. A provider is not: that is a second
+  billed request nobody pressed for. It ends on a sentence.
+- **Enio's model when the provider fails.** No fallback, either way, here
+  as in chat. The sentence says it was not asked.
+- **Following the setting while the editor is open.** The menu is set once.
+  A setting changed behind an open editor does not move a choice the person
+  is looking at.
+
+Not built: what an app does, drafted by a cloud model; a CLI agent as the
+writer; a described change from chat.
+
+**The menus were then taken out, the same day.** The owner, looking at
+them: "does it make sense to have the menu selector for who should write the
+app or modifications for app?" It did not. A menu that opens on the current
+model and can then be changed is the model menu again, in a second place,
+and it had grown rules only a menu needs: the pick is not remembered, the
+menu is set once, it does not move under an open editor. Each editor now
+has a line that says who writes ("Written by Enio's own model, on this
+computer.", or the provider and its model) and where to change it, and the
+window sends that writer in the press. It follows the setting while the
+editor is open, because the line always says who it is. Lost on purpose:
+a cloud model for one draft while chat stays on this computer (turn it on,
+draft, turn it off), and Grok as a writer, which can draft and cannot
+answer a conversation. Unchanged: the agent. `by` is still named in every
+press and a request that names nobody is Enio's model, so the three
+"declined" points above about the route stand; the two about the menu's
+memory and its moving are now about nothing.
+
+**Run against stand-ins only**, both paths. `REVISE_SYSTEM` was written for
+the 4B and has not been replayed on it (`scripts/change-bench.mjs` is still
+unrun) or on any provider, so nothing says how a frontier model reads it.
+The window's two lines were linted and bundled, not driven.

@@ -7,7 +7,7 @@ import { SendToAi } from "@/components/SendToAi";
 import { SourcesFooter } from "@/components/Sources";
 import { MessageActions } from "@/components/MessageActions";
 import { saveExemplar } from "@/lib/conversations";
-import { ChevronDown, ChevronRight, Code, FileText, FolderOpen, Info, Plug, SquareTerminal } from "lucide-react";
+import { ChevronDown, ChevronRight, Cloud, Code, FileText, FolderOpen, Info, Plug, SquareTerminal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { escapeHtml, renderMarkdownish } from "@/lib/markdown";
 import { panelDestination } from "@/lib/panels";
@@ -27,6 +27,8 @@ export function Message({
   agent = null,
   /** The app of Enio's own the turn was in, when it was in one. */
   app = null,
+  /** The cloud model that answered in place of Enio's own, when one did. */
+  cloud = null,
   tools = [],
   /** The same calls with what each one was and how it went, so a badge can
    *  be opened. Absent on a turn that predates this, which is why the badge
@@ -110,7 +112,7 @@ export function Message({
   return (
     <div className={cn("flex flex-col gap-1.5", isUser ? "items-end" : "items-start")}>
       {isUser && files.length > 0 && <AttachmentPreviews names={files} onOpen={onOpenFile} />}
-      {(agent || app || tools.length > 0) && (
+      {(agent || app || cloud || tools.length > 0) && (
         <div className="flex flex-wrap gap-1">
           {/* Who answered, stated by the harness rather than by the reply --
               the router's pick decides which tools even existed this turn,
@@ -121,11 +123,25 @@ export function Message({
               name says nothing to the person who asked Contacts; the route
               is still on the trace for anybody debugging. No "@": an app is
               not something a message is addressed to that way. */}
+          {/* A cloud model answered: the conversation and what the tools
+              returned were sent to its provider. Said on every such reply
+              and filled, where the other labels are outlines, because it
+              is the one that says something left this computer. */}
+          {cloud && (
+            <Badge
+              className="gap-1 text-[11px]"
+              data-testid="reply-cloud"
+              title={`Answered by ${cloud.model || "a cloud model"} through the ${cloud.name}. This conversation, and what Enio's tools returned in it, was sent to the provider.`}
+            >
+              <Cloud className="size-3" />
+              {cloud.model || cloud.name}
+            </Badge>
+          )}
           {app ? (
-            <Badge variant="outline" className="text-[11px]" data-testid="reply-app" title={agent ? `Answered by the ${agent} agent` : undefined}>
+            <Badge variant="outline" className="text-[11px]" data-testid="reply-app" title={agent && !cloud ? `Answered by the ${agent} agent` : undefined}>
               {app.name}
             </Badge>
-          ) : agent ? (
+          ) : cloud ? null : agent ? (
             <Badge variant="outline" className="text-[11px]">
               @{agent}
             </Badge>

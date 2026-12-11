@@ -694,6 +694,7 @@ export function App() {
       calls: m.calls ?? [],
       agent: m.agent ?? null,
       app: m.app ?? null,
+      cloud: m.cloud ?? null,
       sources: m.sources ?? [],
       artifacts: m.artifacts ?? [],
       // Provenance and the face's label, as the server restored them. The
@@ -973,6 +974,8 @@ export function App() {
       // The app the turn was in, when it was in one: what the reply is
       // labelled with in place of the agent.
       let inApp = null;
+      // The cloud model that answered, when one did: the reply says so.
+      let cloudBy = null;
       let thinking = 0;
       // Text streamed but not yet handed to the voice.
       let unspoken = "";
@@ -1013,6 +1016,8 @@ export function App() {
             direct({ type: "route", agent: event.route });
           } else if (event.type === "app") {
             inApp = event.app;
+          } else if (event.type === "cloud") {
+            cloudBy = event.by;
           } else if (event.type === "artifact") {
             for (const item of event.items ?? []) {
               if (!item.path) continue;
@@ -1115,6 +1120,7 @@ export function App() {
               artifacts: [...artifacts],
               agent,
               app: inApp,
+              cloud: cloudBy,
               sources: sources.map((s) => ({ ...s })),
               thinking,
               notices: [...notices],

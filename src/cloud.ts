@@ -56,6 +56,16 @@ const CLI_TARGETS = [
  * own list of models is asked for, which is also the check that costs
  * nothing; null where the provider documents no such list. `chatOnly`
  * keeps that list to models that can be asked this way.
+ *
+ * `turns` is whether the provider can answer a chat turn of Enio's, which
+ * is a request with tools in it, and how its answer arrives. "stream" where
+ * the provider's reference gives the streamed form of a tool call
+ * (Anthropic's `input_json_delta`, OpenAI's `delta.tool_calls`). "whole"
+ * for Google: its page for this endpoint shows a function call only in an
+ * answer that is not streamed, so that is the form asked for. Null for
+ * xAI, whose reference does not name the events of a streamed Responses
+ * answer at all: a hand-off reads its text either way, and a tool call
+ * read by guesswork is a tool run by guesswork.
  */
 const API_TARGETS = [
   {
@@ -68,6 +78,7 @@ const API_TARGETS = [
     models: "https://api.anthropic.com/v1/models?limit=100",
     chatOnly: null,
     model: "claude-opus-5-5",
+    turns: "stream",
     keysAt: "https://platform.claude.com/settings/keys",
   },
   {
@@ -82,6 +93,7 @@ const API_TARGETS = [
     // a chat request with "model not found".
     chatOnly: /^(?:gpt-|o\d|chatgpt-)/,
     model: "gpt-4o",
+    turns: "stream",
     keysAt: "https://platform.openai.com/api-keys",
   },
   {
@@ -96,6 +108,7 @@ const API_TARGETS = [
     models: "https://generativelanguage.googleapis.com/v1beta/openai/models",
     chatOnly: /gemini/,
     model: "gemini-4-hydrogen",
+    turns: "whole",
     keysAt: "https://aistudio.google.com/apikey",
   },
   {
@@ -108,6 +121,7 @@ const API_TARGETS = [
     models: null,
     chatOnly: null,
     model: "grok-4.7",
+    turns: null,
     keysAt: "https://console.x.ai",
   },
 ] as const;
@@ -137,6 +151,8 @@ export interface CloudTarget {
   envOffered?: string | null;
   /** Whether the provider can be asked which models the key can use. */
   canCheck?: boolean;
+  /** Whether the provider can answer a chat turn of Enio's (cloud-chat.ts). */
+  canChat?: boolean;
 }
 
 interface CloudSettings {
@@ -148,6 +164,10 @@ interface CloudSettings {
   models: Record<string, string>;
   /** Providers whose exported key the person said to use. */
   env: Record<string, boolean>;
+  /** The provider that answers chat turns in place of Enio's own model
+   *  (cloud-chat.ts). Null, which is how a new installation starts, means
+   *  Enio's own model answers and nothing of a conversation leaves. */
+  chat: string | null;
 }
 
 const FILE = () => join(config.dataDir, "cloud.json");
@@ -155,9 +175,17 @@ const FILE = () => join(config.dataDir, "cloud.json");
 function read(): CloudSettings {
   try {
     const parsed = JSON.parse(readFileSync(FILE(), "utf8")) as Partial<CloudSettings>;
-    return { target: parsed.target ?? null, keys: parsed.keys ?? {}, models: parsed.models ?? {}, env: parsed.env ?? {} };
+    return {
+      target: parsed.target ?? null,
+      keys: parsed.keys ?? {},
+      models: parsed.models ?? {},
+      env: parsed.env ?? {},
+      // Held to the list on the way in: a hand-edited file must not name a
+      // provider that cannot answer a turn.
+      chat: typeof parsed.chat === "string" && API_TARGETS.some((t) => t.id === parsed.chat && t.turns !== null) ? parsed.chat : null,
+    };
   } catch {
-    return { target: null, keys: {}, models: {}, env: {} };
+    return { target: null, keys: {}, models: {}, env: {}, chat: null };
   }
 }
 
@@ -220,6 +248,7 @@ export async function cloudTargets(): Promise<CloudTarget[]> {
       keyFrom: held.from,
       envOffered: !settings.keys[t.id] && !settings.env[t.id] && process.env[t.env] ? t.env : null,
       canCheck: t.models !== null,
+      canChat: t.turns !== null,
     };
   });
   return [...clis, ...apis];
@@ -282,7 +311,13 @@ export function setCloudKey(provider: string, key: string): void {
   // A target that just lost its key would fail on the next send with a
   // confusing error; unsetting it here makes the state honest instead.
   const target = settings.target === provider && !clean ? null : settings.target;
-  write({ ...settings, target, keys });
+  // And chat goes back to Enio's own model when the key that answered it
+  // is taken away, unless an exported key the person allowed still stands
+  // behind it. Left set, every message would end on "no key" until
+  // somebody found the switch.
+  const stillHeld = clean || (settings.env[provider] && process.env[API_TARGETS.find((t) => t.id === provider)!.env]);
+  const chat = settings.chat === provider && !stillHeld ? null : settings.chat;
+  write({ ...settings, target, chat, keys });
 }
 
 /** Say whether a key exported in the environment may be used for a provider. */
@@ -625,6 +660,113 @@ function fromResponses(api: ApiTarget, events: Array<Record<string, unknown>>): 
   }
   const state = status === "completed" ? "done" : status === "incomplete" ? "length" : "unfinished";
   return judge(api, whole || deltas, state, failed);
+}
+
+/* ───────────────────────────────────────────── a cloud model in chat ── */
+
+/**
+ * The provider that answers chat turns in place of Enio's own model, or
+ * null when Enio's own does.
+ *
+ * This is the one send that is not a press on a payload somebody read. It
+ * is a setting a person turns on, in one place, and from then on each
+ * message they send in a conversation is answered by the provider: the
+ * conversation, what Enio keeps about them, and the result of every tool
+ * the model calls go to it, on every round. That is the reverse of what
+ * the note at the top of this file was written to refuse, and it is done
+ * on purpose (DECISIONS.md, "A cloud model answers the conversation"). What
+ * is kept from that note: it is never a fallback, in either direction; no
+ * tool, automation or schedule reaches it (cloud.test.ts walks the
+ * sources); and the key is never handed out of this file.
+ *
+ * It names the provider even when its key has since stopped being usable.
+ * The turn then ends on a sentence saying so: answering from Enio's own
+ * model instead would be the quiet switch the setting exists to rule out.
+ */
+export function cloudChat(): { id: string; name: string; model: string } | null {
+  const chat = read().chat;
+  return chat ? chatProvider(chat) : null;
+}
+
+/** A provider that can answer a chat turn, as it is named to the person:
+ *  what it is called and the model that would answer. */
+export function chatProvider(id: string): { id: string; name: string; model: string } | null {
+  const api = API_TARGETS.find((t) => t.id === id && t.turns !== null);
+  if (!api) return null;
+  return { id: api.id, name: api.name, model: read().models[api.id] || api.model };
+}
+
+/** Turn chat by a provider on, or (null) back to Enio's own model. */
+export function setCloudChat(provider: string | null): void {
+  const settings = read();
+  if (provider === null) {
+    write({ ...settings, chat: null });
+    return;
+  }
+  const api = API_TARGETS.find((t) => t.id === provider);
+  if (!api) throw new Error(`Unknown provider "${provider}".`);
+  if (api.turns === null) throw new Error(`${api.name} cannot answer in chat: Enio cannot read a tool call from it yet.`);
+  // Refused here, where the person is looking at the switch, and not left
+  // to fail on their next message.
+  const held = heldKey(settings, api);
+  if (!held.key) throw new Error(held.why ? `${api.label}: ${held.why}.` : `Save a key for ${api.label} first.`);
+  write({ ...settings, chat: api.id });
+}
+
+/** A frontier model can take minutes over one round of a turn. */
+const CHAT_TIMEOUT_MS = 15 * 60_000;
+
+export type ChatOpened =
+  | {
+      ok: true;
+      res: Response;
+      label: string;
+      model: string;
+      /** The shape of the request and the answer (API_TARGETS). */
+      style: "messages" | "chat";
+      /** Whether the answer arrives in one piece, not as a stream. */
+      whole: boolean;
+      /** Text about to be shown, with the key taken out of it. Applied
+       *  before any cut, for the reason callApi does it in that order. */
+      clean: (text: string) => string;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Open one round of a chat turn with the provider: the request goes out
+ * with the key, and the answer is handed back unread.
+ *
+ * The key stays in this file. The caller builds the body from the model's
+ * name and reads the answer (cloud-chat.ts); it is given a way to take
+ * the key out of text, never the key. Like every other request here, it
+ * goes to the provider's own address and nowhere that address points.
+ */
+export async function openChat(provider: string, bodyFor: (model: string, style: "messages" | "chat", whole: boolean) => unknown, signal?: AbortSignal): Promise<ChatOpened> {
+  const api = API_TARGETS.find((t) => t.id === provider);
+  if (!api || api.turns === null) return { ok: false, error: `"${provider}" cannot answer in chat.` };
+  const settings = read();
+  const held = heldKey(settings, api);
+  if (!held.key) return { ok: false, error: held.why ? `${api.label}: ${held.why}.` : `No API key for ${api.label}.` };
+  const key = held.key;
+  const model = settings.models[api.id] || api.model;
+  const whole = api.turns === "whole";
+  const limit = AbortSignal.timeout(CHAT_TIMEOUT_MS);
+  const stop = signal ? AbortSignal.any([signal, limit]) : limit;
+  try {
+    const res = await fetch(api.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders(api, key) },
+      body: JSON.stringify(bodyFor(model, api.style, whole)),
+      redirect: "error",
+      signal: stop,
+    });
+    if (!res.ok) return { ok: false, error: providerError(api, res.status, await res.text().catch(() => ""), key) };
+    return { ok: true, res, label: api.label, model, style: api.style, whole, clean: (text) => scrub(text, key) };
+  } catch (err) {
+    if (signal?.aborted) return { ok: false, error: "cancelled" };
+    if (limit.aborted) return { ok: false, error: `${api.label} took longer than 15 minutes and was stopped.` };
+    return { ok: false, error: scrub(`Could not reach ${api.label}: ${(err as Error).message}`, key) };
+  }
 }
 
 /** Whether a handoff file exists to send — used to decide if the button shows. */
