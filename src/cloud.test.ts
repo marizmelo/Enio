@@ -26,6 +26,11 @@ after(() => rmSync(scratch, { recursive: true, force: true }));
  * quietness was, so what has to hold here is that every send stays a
  * deliberate act: nothing configured by default, no tool able to reach it,
  * and a key that goes in and never comes back out.
+ *
+ * A cloud model answering the conversation itself is the other thing a key
+ * can do, and it is held in cloud-chat.test.ts: off until a person turns
+ * it on, never a fallback, never a tool. What this file holds is unchanged
+ * by it.
  */
 describe("cloud targets", () => {
   test("nothing is set up until someone says so", () => {

@@ -356,6 +356,68 @@ Enio's own API key (the one `enio token` prints, not a provider's), who can
 also send other text to the provider. Keep Enio's key to yourself (see
 [Remote access](remote-access.md)) and the decision, and the data, stay yours.
 
+## A cloud model answers the conversation
+
+Everything above sends one file on one press. This is the other thing a
+saved key can do, and it is a different kind of choice: you turn it on, and
+from then on a cloud model answers your messages in place of the model on
+this computer, until you turn it off.
+
+**It is off until you turn it on.** Saving a key does not turn it on.
+
+**To turn it on:** open the model menu in the status bar. Under **Who
+answers**, pick **Claude API**, **OpenAI API** or **Gemini API** (only the
+ones that hold a key are listed; with none, **Add a key to use a cloud
+model…** opens the place to save one). To turn it off, pick **This
+computer** in the same menu. While it is on, the name in the status bar is
+the cloud model's, with a cloud beside it.
+
+**What changes while it is on:**
+
+- Each message you send, the conversation before it, what Enio remembers
+  that is relevant to it, and the notes of an open project are sent to the
+  provider. So is what Enio's tools return while the model works: a file it
+  reads, a page it fetches, the result of an inbox search. That is the point
+  of the mode, and it is the cost. The provider bills your key for it.
+- The cloud model is told everything Enio can do and holds every tool at
+  once, where Enio's own model works through one [agent](agents.md) at a
+  time. The tools still run on this computer.
+- Every reply it wrote carries a filled badge with the model's name, and
+  still does when you open the conversation again later. In the terminal's
+  chat each such turn prints a line saying so.
+
+**What does not change:** everything that asks you first still asks you
+first. A message is written for you to send, never sent. A record in one of
+your [apps](apps.md) is a form you save. Anything that changes your Mac is
+a plan you approve, and only with [computer control](mac-control.md) on. A
+tool that is switched off is switched off for the cloud model too.
+
+**What it does not cover.** Automations, scheduled runs and watches still
+run on the model on this computer, including an automation you start from
+a cloud conversation. So does what Enio saves to memory after a reply.
+
+**Making or changing an app by describing it** follows this choice: while a
+cloud model answers your conversations, it also writes the draft of a new
+app and a described change in the [app editor](apps.md), and a line there
+says so. It is still a press of yours each time, with what is sent said
+beside it. To have Enio's own model write one, pick **This computer** first.
+
+**If the provider fails**, the reply says so, and that Enio's own model was
+not asked instead. Nothing switches over on its own in either direction.
+
+Limits worth knowing: a very long conversation is sent from its newest end,
+with a notice saying how many of the oldest messages were left out; a
+picture reaches the provider as the text Enio read from it, not as a
+picture; one turn takes at most 24 rounds of tool calls; Grok cannot be
+picked here. With Gemini a reply appears all at once, not word by word.
+
+Whoever holds Enio's own API key can turn this on (see
+[Remote access](remote-access.md)).
+
+This is new and has been run only against stand-ins for the providers, not
+against a real one. Try it first on a conversation you would not mind
+sending.
+
 ## Apple Intelligence: the model your Mac already has
 
 On macOS 26 and later with Apple Intelligence turned on, enio can run on

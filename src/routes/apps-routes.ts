@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
 import { appsStatus } from "../computer-apps.js";
 import { syncIndex } from "../apps/cross-index.js";
-import { authorRun, authors, cancelAuthor, previewAuthor, startAuthor, useProposal, type StartResult, type UseResult } from "../apps/author.js";
+import { authorRun, authors, cancelAuthor, currentAuthor, previewAuthor, startAuthor, useProposal, type StartResult, type UseResult } from "../apps/author.js";
 import { approveChange, mendInterrupted, previewChange, startUndo, type ApproveResult } from "../apps/change.js";
 import { DRAFT_ID, NOT_OVER_A_CHANGE, addDraft, changeOf, createDraft, discardDraft, getDraft, listChanges, listDrafts, putBack, putBackField, deleteRemoved, removedDirOf, removedApps, saveDescription, saveDoes, saveDraft, startChange, viewDraft } from "../apps/drafts.js";
 import { automationOf, deleteOwned, ownAutomation, ownedAt, scheduleOwned, unscheduleOwned } from "../apps/automation.js";
@@ -68,14 +68,16 @@ import type { RouteContext } from "./index.js";
  * the before and after the person was shown. What that before and after
  * is, and every check behind the press, is apps/change.ts. A change
  * described in words (`revise`, apps/revise-app.ts) is asked of Enio's own
- * model and of nothing else, and it only saves to the working copy: it is
- * reviewed and approved like a change made by hand. No tool, no step of an
- * automation and no schedule reaches any of these either.
+ * model unless the press names a provider (`by`), and it only saves to the
+ * working copy: it is reviewed and approved like a change made by hand. No
+ * tool, no step of an automation and no schedule reaches any of these
+ * either.
  *
  * Whoever holds the bearer token can read and change every row
- * (docs/remote-access.md says so). They can also start a draft with a cloud
- * model that holds a key, which sends the description with that key, and
- * change what an app keeps.
+ * (docs/remote-access.md says so). They can also start a draft or a
+ * described change with a cloud model that holds a key, which sends the
+ * description, or the request and the names of what the app keeps, with
+ * that key, and change what an app keeps.
  */
 
 /** The automation an app owned, deleted after the app. A failure here is
@@ -532,7 +534,9 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
   // Never a key. "authors" is a reserved id too, so this is no app's path.
   if (parts[0] === "authors") {
     if (parts.length !== 1 || req.method !== "GET") return false;
-    sendJson(res, 200, { authors: authors() });
+    // `current` is where the window's menu opens: who answers the
+    // conversation. It picks nothing; every start still names its writer.
+    sendJson(res, 200, { authors: authors(), current: currentAuthor() });
     return true;
   }
 
@@ -771,11 +775,14 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       return true;
     }
 
-    // A change described in words, worked out by Enio's own model and by
-    // no other: there is no `by` to name, and nothing here reads one. What
-    // comes of it is saved to the working copy at the revision named, and
-    // that is all; it reaches the app through the same review and the same
-    // press as a change made by hand.
+    // A change described in words, worked out by whoever the press named:
+    // a provider's id in `by`, and Enio's own model for "enio" or nothing.
+    // Nothing here picks for the caller (a window from before `by` sends
+    // none and is answered by Enio's model, as it always was), and a
+    // provider that fails is not followed by Enio. What comes of it is
+    // saved to the working copy at the revision named, and that is all; it
+    // reaches the app through the same review and the same press as a
+    // change made by hand.
     if (parts.length === 3 && parts[2] === "revise") {
       if (req.method !== "POST") return false;
       const body = await bodyOf(req);
@@ -790,7 +797,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       revising.set(id, held.add(control));
       let done: Awaited<ReturnType<typeof reviseApp>>;
       try {
-        done = await reviseApp(id, Number(body.rev), textOf(body.instruction), control.signal);
+        const by = textOf(body.by).trim();
+        done = await reviseApp(id, Number(body.rev), textOf(body.instruction), control.signal, by && by !== "enio" ? by : null);
       } finally {
         held.delete(control);
         if (held.size === 0) revising.delete(id);

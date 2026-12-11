@@ -934,6 +934,8 @@ export interface StoredMessage {
   /** The app of Enio's own the turn was in, when it was in one: what the
    *  reply is labelled with in place of the agent. */
   app?: { id: string; name: string };
+  /** The cloud model that answered, when one did (answered_by). */
+  cloud?: { provider: string; name: string; model: string };
   /** Where the answer's substance came from, as the harness recorded it. */
   basis?: "web" | "files" | "memory" | "conversation" | "model";
   /** The mood label the harness gave the reply, for a client with a face. */
@@ -1037,6 +1039,16 @@ export function conversationMessages(sessionId: string): StoredMessage[] {
       try {
         const a = JSON.parse(step.args || "{}") as { id?: unknown; name?: unknown };
         if (typeof a.id === "string" && typeof a.name === "string" && a.name) target.app = { id: a.id, name: a.name };
+      } catch {
+        /* an unreadable label leaves the reply with its agent's */
+      }
+    }
+    // The cloud model that answered, likewise: what left the machine is
+    // said on the reply for as long as the reply is kept.
+    if (step.kind === "harness" && step.name === "answered_by") {
+      try {
+        const a = JSON.parse(step.args || "{}") as { provider?: unknown; name?: unknown; model?: unknown };
+        if (typeof a.provider === "string" && typeof a.name === "string" && a.name) target.cloud = { provider: a.provider, name: a.name, model: typeof a.model === "string" ? a.model : "" };
       } catch {
         /* an unreadable label leaves the reply with its agent's */
       }

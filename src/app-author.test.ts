@@ -2032,25 +2032,36 @@ describe("nothing but a person's press reaches it", () => {
     assert.ok(imports("apps/author.ts").includes("cloud.ts") && imports("apps/author.ts").includes("apps/drafts.ts"), "and their imports are read");
   });
 
-  test("a send to a cloud model is written in two places only", () => {
+  test("a send of a file, a draft or a described change to a cloud model is written in three places only", () => {
     // By the bare word, wherever it stands: in an import, taken off `await import(…)`, in a
     // comment. Read only where it was imported by name or called on the module, a tool could
     // take a sender four other ways and this passed. A file that only talks about one is on the
     // list too, which is the price of a list nobody has to reason about.
     const naming = (word: string): string[] => code.filter((file) => new RegExp(`\\b${word}\\b`).test(source(file))).sort();
-    assert.deepEqual(naming("askProvider"), ["apps/author.ts", "cloud.ts", "handoffs.ts"]);
+    // The third is a change to an app described in words, when the press named a provider
+    // (apps/revise-app.ts): what it sends, and that it sends once, is held in app-revise.test.ts.
+    assert.deepEqual(naming("askProvider"), ["apps/author.ts", "apps/revise-app.ts", "cloud.ts", "handoffs.ts"]);
     // The other two ways out of cloud.ts: the hand-off's send, and what both go through.
     assert.deepEqual(naming("sendToCloud"), ["cloud.ts", "routes/cloud-routes.ts"]);
     assert.deepEqual(naming("callApi"), ["cloud.ts"]);
 
     // A sender under another name is still in cloud.ts. Of everything a tool, a turn, an
-    // automation or a schedule can reach, one file names that module, and takes one thing
-    // from it: the names of the keys the shell must run without.
+    // automation or a schedule can reach, two files name that module. The shell takes the
+    // names of the keys it must run without. And the turn loop reaches it through one file,
+    // cloud-chat.ts, which takes the one request a chat turn makes (openChat) and who would
+    // answer it: the third send, a conversation answered by a cloud model because a person
+    // turned that on. Who may start one is held in cloud-chat.test.ts; what is held here is
+    // that it is the only new way, and that neither of the two senders below is on it.
     assert.ok(never.length > 10, `${never.length} files`);
     const reached = reachedFrom(never);
-    assert.deepEqual([...reached].filter((file) => imports(file).includes("cloud.ts")).sort(), ["tools/shell.ts"]);
-    const shell = [...source("tools/shell.ts").matchAll(/^.*cloud\.js.*$/gm)].map((hit) => hit[0].trim()).filter((line) => !line.startsWith("*") && !line.startsWith("//"));
-    assert.deepEqual(shell, ['import { CLOUD_KEY_ENVS } from "../cloud.js";']);
+    assert.deepEqual([...reached].filter((file) => imports(file).includes("cloud.ts")).sort(), ["cloud-chat.ts", "tools/shell.ts"]);
+    const takes = (file: string): string[] => [...source(file).matchAll(/^.*cloud\.js.*$/gm)].map((hit) => hit[0].trim()).filter((line) => !line.startsWith("*") && !line.startsWith("//"));
+    assert.deepEqual(takes("tools/shell.ts"), ['import { CLOUD_KEY_ENVS } from "../cloud.js";']);
+    assert.deepEqual(takes("cloud-chat.ts"), ['import { chatProvider, openChat } from "./cloud.js";']);
+    assert.deepEqual(naming("openChat"), ["cloud-chat.ts", "cloud.ts"]);
+    // One file imports that one, and it is the turn loop: no tool, and neither of the
+    // modules that run with nobody there.
+    assert.deepEqual(code.filter((file) => imports(file).includes("cloud-chat.ts")), ["agent.ts"]);
     // handoffs.ts is the other caller of a sender, and they do not reach that either.
     assert.ok(!reached.has("handoffs.ts"));
 

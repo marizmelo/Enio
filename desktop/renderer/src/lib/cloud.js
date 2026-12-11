@@ -27,6 +27,13 @@ export const allowCloudEnvKey = (provider, use) =>
   call("/cloud/env", { method: "POST", body: JSON.stringify({ provider, use }) });
 export const saveCloudModel = (provider, model) =>
   call("/cloud/model", { method: "POST", body: JSON.stringify({ provider, model }) });
+/**
+ * Which provider answers the conversation, or null for Enio's own model.
+ * While one is set every message, and what Enio's tools return for it, is
+ * sent to that provider: the one setting here that is not a single send.
+ */
+export const saveCloudChat = (provider) =>
+  call("/cloud/chat", { method: "POST", body: JSON.stringify({ provider }) });
 /** Ask the provider what this key can use: { ok, models } or { ok: false, error }. */
 export const checkCloudKey = (provider) => call("/cloud/check", { method: "POST", body: JSON.stringify({ provider }) });
 

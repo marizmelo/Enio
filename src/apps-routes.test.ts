@@ -97,6 +97,7 @@ const r = await import("./apps/records.js");
 const x = await import("./apps/cross-index.js");
 const store = await import("./memory/store.js");
 const author = await import("./apps/author.js");
+const revise = await import("./apps/revise-app.js");
 const dr = await import("./apps/drafts.js");
 const c = await import("./apps/change.js");
 const v = await import("./apps/versions.js");
@@ -577,15 +578,23 @@ test("who can draft: Enio, and a cloud model only once it holds a key, and never
   const at = asked.length;
   const alone = await call("GET", "/apps/authors");
   assert.equal(alone.status, 200, JSON.stringify(alone.json));
-  assert.deepEqual(Object.keys(alone.json), ["authors"], "the list, and not an app called authors");
+  assert.deepEqual(Object.keys(alone.json), ["authors", "current"], "the list, and not an app called authors");
   assert.deepEqual(alone.json.authors, [{ id: "enio", name: "Enio", model: author.authors()[0]!.model, kind: "local" }]);
   assert.ok(alone.json.authors[0].model);
+  assert.equal(alone.json.current, "enio");
 
   cloud.setCloudKey("anthropic", KEY);
   const two = await call("GET", "/apps/authors");
   assert.deepEqual(two.json.authors.map((w: { id: string; name: string; kind: string }) => [w.id, w.name, w.kind]), [["enio", "Enio", "local"], ["anthropic", "Claude API", "api"]]);
   assert.ok(two.json.authors[1].model);
   assert.ok(!JSON.stringify(two.json).includes(KEY));
+  // A key alone moves nothing: the menu opens on who answers the
+  // conversation, and that is Enio until a person turns a cloud model on.
+  assert.equal(two.json.current, "enio");
+  cloud.setCloudChat("anthropic");
+  assert.equal((await call("GET", "/apps/authors")).json.current, "anthropic");
+  cloud.setCloudChat(null);
+  assert.equal((await call("GET", "/apps/authors")).json.current, "enio", "and back with it turned off");
 
   assert.equal((await call("POST", "/apps/authors", {})).status, 418);
   assert.equal((await call("GET", "/apps/authors/enio")).status, 418);
@@ -1321,7 +1330,7 @@ test("Undo last change answers a working copy and its review in one, and waits f
   assert.deepEqual([done.json.version, fieldsOf(done.json.app), done.json.app.canUndo], [3, ["title", "genre", "notes"], true]);
 });
 
-test("a change described in words is worked out by Enio's model alone, saved to the working copy, and nothing more", async () => {
+test("a change described in words is worked out by whoever the press named, saved to the working copy, and nothing more", async () => {
   assert.ok(cloud.apiProviders().some((p) => p.id === "anthropic"), "a key is held, and is no reason to use it");
   const copy = (await call("POST", "/apps/shelf/change")).json.draft;
   const path = `/apps/drafts/${copy.id}/revise`;
@@ -1341,15 +1350,69 @@ test("a change described in words is worked out by Enio's model alone, saved to 
   }
   assert.equal(asked.length, at, "none of those asked a model");
 
-  // Whoever the body names, there is one model this is asked of.
-  script([RATING]);
-  const done = await call("POST", path, { rev: copy.rev, instruction: "add a rating", by: "anthropic" });
-  assert.equal(done.status, 200, JSON.stringify(done.json));
+  // A provider the press names with no key saved: nothing is sent, and
+  // Enio's model is not asked in its place.
+  const keyless = await call("POST", path, { rev: copy.rev, instruction: "add a rating", by: "openai" });
+  assert.deepEqual([keyless.status, keyless.json.error.code], [422, "no_key"]);
+  assert.equal(asked.length, at, "nobody was asked");
+
+  // A provider that fails ends the press on its own sentence. Nothing is
+  // saved, the key is in none of it, and nobody else is asked.
+  answer = (seen) => {
+    assert.equal(seen.url, ANTHROPIC);
+    return new Response(JSON.stringify({ error: { message: `overloaded (key ${KEY})` } }), { status: 529 });
+  };
+  const failed = await call("POST", path, { rev: copy.rev, instruction: "add a rating", by: "anthropic" });
+  assert.deepEqual([failed.status, failed.json.error.code], [422, "errored"], JSON.stringify(failed.json));
+  assert.match(failed.json.error.message, /^Claude API did not work the change out: .*\. Nothing was changed, and Enio's own model was not asked instead\.$/);
+  assert.ok(!JSON.stringify(failed.json).includes(KEY));
+  assert.equal(stored(copy.id)!.rev, copy.rev);
+  assert.deepEqual(asked.slice(at).map((q) => q.url), [ANTHROPIC]);
+
+  // A reply that is no change is not asked for again: a second ask of a
+  // provider is a second billed request nobody pressed for.
+  answer = () => provider("I would add a rating field.");
+  const unread = await call("POST", path, { rev: copy.rev, instruction: "add a rating", by: "anthropic" });
+  assert.deepEqual([unread.status, unread.json.error], [422, { message: "Claude API did not answer with a change this app can take. Say it another way, or make it by hand below.", code: "floor" }]);
+  assert.deepEqual(asked.slice(at).map((q) => q.url), [ANTHROPIC, ANTHROPIC]);
+
+  // Turned on for chat is where the window's menu opens, and picks nothing
+  // here: a press that names nobody, or Enio, is Enio's model.
+  cloud.setCloudChat("anthropic");
+  for (const by of [undefined, "enio"]) {
+    script(["no", "no"]);
+    const own = await call("POST", path, { rev: copy.rev, instruction: "add a shelf mark", ...(by ? { by } : {}) });
+    assert.deepEqual([own.status, own.json.error.code], [422, "floor"], String(by));
+  }
+  cloud.setCloudChat(null);
+  assert.deepEqual(asked.slice(at).map((q) => q.url), [ANTHROPIC, ANTHROPIC, LOCAL, LOCAL, LOCAL, LOCAL]);
+  const before = asked.length;
+
+  // Named, a provider is sent one text once: the fixed instructions, the
+  // names of what the app keeps, and the request. What it answers is held
+  // to the handles and saved like Enio's.
+  const was = stored(copy.id)!.design;
+  answer = (seen) => {
+    assert.equal(seen.url, ANTHROPIC);
+    return provider(RATING);
+  };
+  const cloudy = await call("POST", path, { rev: copy.rev, instruction: "add a rating", by: "anthropic" });
+  assert.equal(cloudy.status, 200, JSON.stringify(cloudy.json));
+  assert.deepEqual(asked.slice(before).map((q) => q.url), [ANTHROPIC]);
+  const design = stored(copy.id)!;
+  // The whole of what left, and it is the one function's text.
+  assert.deepEqual(asked[before]!.messages, [{ role: "user", content: revise.changeText(was, "add a rating") }]);
+  const sent = asked[before]!.messages[0]!.content;
+  assert.ok(sent.endsWith("\n\nRequest: add a rating"), "the request, as typed, is the last of it");
+  assert.match(sent, /books\.title — "Title"/);
+  assert.match(sent, /^You change a small app that keeps records by listing changes to it\./);
+  assert.ok(!sent.includes("Dune") && !sent.includes(KEY), "no row and no key");
+  assert.deepEqual([design.rev, design.design.things[0]!.fields.map((f: { label: string }) => f.label)], [copy.rev + 1, ["Title", "Genre", "Notes", "Rating"]]);
+  const done = cloudy;
   assert.deepEqual(Object.keys(done.json).sort(), ["draft", "notes"]);
   assert.ok(Array.isArray(done.json.notes));
   assert.deepEqual([done.json.draft.rev, done.json.draft.locked], [copy.rev + 1, true]);
   assert.deepEqual(done.json.draft.design.things[0].fields.map((f: { label: string }) => f.label), ["Title", "Genre", "Notes", "Rating"]);
-  assert.deepEqual(asked.slice(at).map((q) => q.url), [LOCAL]);
   // Saved to the copy is not approved: the app is as it was.
   assert.deepEqual([shelfApp().manifest.version, fieldsOf(shelfApp())], [3, ["title", "genre", "notes"]]);
   assert.deepEqual(readdirSync(keptAt("shelf")).sort(), ["0", "1", "2"]);
@@ -1359,7 +1422,7 @@ test("a change described in words is worked out by Enio's model alone, saved to 
   const floor = await call("POST", path, { rev: copy.rev + 1, instruction: "add a shelf mark" });
   assert.deepEqual([floor.status, floor.json], [422, { error: { message: "Enio's model could not work out that change. Make it by hand below.", code: "floor" } }]);
   assert.equal(stored(copy.id)!.rev, copy.rev + 1);
-  assert.deepEqual(asked.slice(at).map((q) => q.url), [LOCAL, LOCAL, LOCAL], "and nobody else was asked in its place");
+  assert.deepEqual(asked.slice(before + 1).map((q) => q.url), [LOCAL, LOCAL], "and nobody else was asked in its place");
 });
 
 test("the model is not left working out a change for a window that let go, or for a copy that was applied or discarded", async () => {

@@ -270,11 +270,17 @@ exported keys (`tools/shell.ts`), which is a guard against the one-line read,
 not a wall: that tool runs as the person. Do not claim more than that. A hand-off run
 through a key (`startApiRun` in `handoffs.ts`) is the same job as one run
 through the person's own CLI agent: the reviewed file is what leaves, and a
-person pressed the button. The one other send is a draft of an app, held
-to the same and to more ("Enio's model is never backed by a cloud model",
-below). `cloud.test.ts` holds a test that no tool's name
-looks like a way to the cloud; do not add one, and do not make a send
-automatic, a fallback, or a step of an automation. Data leaving the machine
+person pressed the button. There are two other sends, and each has its own
+entry below: a draft of an app or a described change to one, held to the same and to more ("No cloud
+model stands behind Enio's own"), and the conversation itself while a person
+has a cloud model turned on for it ("A cloud model answers the conversation
+only while a person has it turned on"). That last one is not a press on a
+payload; it is a setting that stands, and it replaced the rule that stood
+here until December 2026, that nothing but a file a person read ever left.
+What is kept from that rule is everything round the setting. `cloud.test.ts`
+holds a test that no tool's name looks like a way to the cloud; do not add
+one, and do not make a send a fallback, a step of an automation, or
+something a model, a schedule or a saved key starts. Data leaving the machine
 is the decision that has to stay loud. Which model answers is the person's
 setting, not a constant here: the default goes stale the day a provider
 ships its next one. A provider is added by one row in `API_TARGETS` with its
@@ -939,12 +945,26 @@ a guess at what the model writes, and there is no number for either. Run
 the bench and read the drafts it prints, not its count, before changing
 `OUTLINE_SYSTEM`, `THINGS_SYSTEM`, `FIELDS_SYSTEM` or the synonyms.
 
-**Enio's model is never backed by a cloud model; a cloud draft is a send
-the person picked and read.** The "Written by" menu opens on Enio every
-time and the choice is kept nowhere, which is stricter than the hand-off
-button: a provider remembered is a send an earlier day set up. Enio
+**No cloud model stands behind Enio's own; a cloud draft is a send the
+person picked and read.** (The first half read "Enio's model is never
+backed by a cloud model" until a cloud model could answer the conversation,
+next entry. It still means what it meant: nothing of Enio's falls back to a
+provider. What changed is that a person can put one in front.) Who
+writes a draft is whoever answers the conversation: Enio, unless
+a person has a cloud model turned on for chat, and then that provider
+(`currentAuthor`, `current` on `GET /apps/authors`). There was a "Written
+by" menu, on Enio every time; the owner asked, the day cloud chat first
+ran, that making and changing an app "just use Enio's current model by
+default", and then whether a menu made sense at all. It did not: it was
+the model menu again in a second place. The editor has a line that says
+who writes and where to change it (`useWriter`, `WrittenBy` in
+`AppEditor.jsx`), and nothing to pick. That is all the setting does here:
+a saved key alone moves nothing, and every press names its writer. Enio
 failing ends on its own sentence, with the draft as it was and nothing
-sent; the route takes `by` as it was sent and never picks a writer. What a
+sent; the route takes `by` as it was sent and never picks a writer, so a
+request that names nobody is Enio's model whatever is turned on for chat.
+Do not make a route read the setting: every caller that names nobody would
+be a billed send the day chat is turned on. What a
 provider is sent is the text of one function, `cloudText`: fixed
 instructions, the description (600 characters at most), and the names of
 what the shared apps keep, things and fields. No row, no path, nothing
@@ -962,11 +982,106 @@ place: a second start over one is refused until it is used or discarded,
 and it goes over things made by hand only when the press says `replace`.
 It goes with its draft, with nothing said, when the draft is added or
 discarded (`dropRun`), and it does not outlive a restart, which is known
-and left. `app-author.test.ts` holds that a send to a cloud model is
-written in two places only, the hand-off and the author, and that nothing
-a tool, a turn, an automation or a schedule can reach leads to either. Do
-not add a third, a fallback, a remembered choice, or a CLI agent to the
-menu.
+and left. `app-author.test.ts` holds that a send of a file, a draft or a
+described change is written in three places only, the hand-off, the author
+and `revise-app.ts` (its own entry, below), and that nothing
+a tool, a turn, an automation or a schedule can reach leads to any of them: of
+everything those reach, the turn loop reaches `cloud.ts` through one file,
+`cloud-chat.ts`, which takes from it the one request a chat turn makes. Do
+not add another, a fallback, a writer chosen or remembered in the editor,
+or a CLI agent as the writer.
+
+**A cloud model answers the conversation only while a person has it turned
+on, and every gate holds under it.** The owner's ask: use Enio with a
+frontier model, shown everything Enio can do, deciding what to reply and
+which of Enio's tools to call. It is one setting (`chat` in `cloud.json`,
+`setCloudChat`, `POST /cloud/chat`), in the model menu at the foot of the
+window: off on a fresh install, on by one press, on until it is turned off.
+Saving a key does not turn it on; taking the key away turns it off, and the
+key coming back does not turn it on again. While it is on, a message a
+person sends to a conversation (the chat route, the terminal's chat) is a
+turn answered by that provider's model, and Enio's own model is not asked
+at all on that turn: no router, no composer, no fold, no note writer. It is
+one agent holding every tool the registry holds, told what Enio is made of
+from the tables the parts live in (`cloudRole` in `agent.ts`: the agents
+and what each is for, the apps, the accounts, and how acting works here).
+The tools still run on this machine. Seven things not to undo.
+
+The turn loop is told; it does not look. A turn is a cloud turn when its
+caller named a provider (`TurnOverrides.cloud`), and two callers do, where a
+person's message arrives. A step of an automation, a scheduled run and the
+heartbeat never do, and the loop reads what it was handed in one line that
+leaves those out whatever they carry. `cloud-chat.test.ts` walks the
+sources for both. Do not let `runTurn` read the setting itself: every caller
+would then be a cloud turn the day the switch is on, schedules included.
+
+Every gate is the one Enio's own model is held to, because every call goes
+through `runToolCalls` and so through `executeCall`: a message is written
+to the outbox and the turn ends there, a row is a form a person saves, a
+plan waits for approval, an app nobody asked for is not opened, a send
+steered by what was read is refused, an event for the wrong day is refused,
+a tool that was withheld or switched off is not there to call, and what a
+tool returns is defanged before it goes back. A reply the harness wrote
+(`final`) still ends the turn, so this model gets no round in which to say
+a message was sent either. No tool was added for it and none may be: a
+frontier model that reads a hostile page is steered less often than the 4B,
+not never.
+
+What is left out is what was written to hold up a small model: the seeded
+searches, the held reply, every withdrawal and second asking, the floor
+replies, the grounding notice. Each was measured on the 4B and would be
+noise, or wrong, under this one. Do not move a check from that list onto a
+cloud turn without measuring it there, and do not read their absence as the
+gates being off: the two are different lists, and the second is the one
+above.
+
+No fallback, either way. A provider that fails, refuses or is cut off ends
+the turn on the harness's own sentence, which says Enio's own model was not
+asked instead; and Enio's own model failing never reaches for a provider. A
+conversation that quietly came back to the machine is the same switch
+thrown the other way.
+
+It is said on every reply. The harness states who answered (`onCloud`, an
+`answered_by` step kept with the turn, a filled badge with the model's name
+in the window, a line in the terminal), so a conversation opened again
+still says what left the machine; and the model is told which model it is,
+not that the local one is answering.
+
+An app's rows are reached only in an app the harness picked, by the lookup
+a turn in an app has always used and only its sure cases: the person is in
+the app, or the message names it or says its words. With none, the four
+record tools are not in the request. "The only app there is" settles a
+request the router already called an app's; here there is no router, and
+with one app added every message would have been its.
+
+And the wire is append-only (`cloud-chat.ts`). Within a turn the system
+text, the tool list and every earlier message are sent again byte for byte,
+with the model's own blocks returned as they came, thinking and signatures
+included: Anthropic's API checks that nothing before them changed, and
+Google keeps what it needs on the call itself. So the minute is stamped on
+the newest message once, before the first round, and nothing withholds a
+tool mid-turn. Each provider's form is read from its own reference, as a
+row of `API_TARGETS` says it must be (`turns`): Claude and OpenAI streamed,
+Google asked for a whole answer because its page shows tools only that way,
+Grok not offered because its page does not name the events. `openChat` is
+the one keyed request, and what a failed one says has the key taken out
+before it is cut.
+
+What a provider is sent is the conversation as text, the system text (what
+Enio is, what memory holds for this turn, the open project's notes), the
+tools' definitions, and every tool result of the turn, a file read or an
+inbox search included, up to 60,000 characters each. That is the point of
+the mode and it is the cost: say so wherever the switch is described.
+Whoever holds the bearer token can turn it on; `docs/remote-access.md` says
+so and must keep saying so. Known and left: an automation started from a
+cloud conversation (`run_pipeline`) runs its steps on Enio's own model;
+memory extraction after the turn is Enio's own model; a thread past 400,000
+characters is sent from its newest end with a notice; a turn takes 24
+rounds at most; an image reaches the provider as the text Enio read off
+it. Nothing here has been run against a real provider: every test uses a
+stand-in, the request bodies are written from the providers' references,
+and for Google what goes back with a call is echoed on the reasoning that
+it is what the page describes, with no page showing the shape.
 
 **A change to an app with rows is shown before it is made, and its rows
 are never rewritten.** Change opens a working copy of the app in the same
@@ -1030,9 +1145,24 @@ What cannot be had by describing it (another kind for a field, another
 name for a thing, the views, an option taken out) is answered by a closed
 grammar before any model is asked (`cannotAsk`), which reads only what it
 is sure of: a miss costs nothing, because the request goes to the model as
-before. Enio's model only; no cloud model is offered here. No tool, turn,
+before. It is written by whoever the press named: Enio's own model, or a
+provider in `by`, and the window names whoever answers the
+conversation, as it does for a new app. (It was Enio's model only until
+the owner asked for both to follow the current model.) A provider is sent
+one text, once (`changeText`): the fixed instructions, the handles of what
+the app keeps, and the request. No row. It has no mark as a draft's text
+has, because it reads nothing that can move between the look and the
+press: it is the working copy at the revision the press names, and a moved
+revision is refused before anything is asked; the window says in a line
+what leaves. A provider is not asked a second time (a second billed
+request nobody pressed for), and its failing ends on a sentence that says
+Enio's own model was not asked instead. Its reply is read, held to the
+handles and applied by the code Enio's is. No tool, turn,
 automation or schedule reaches `change.ts` or `revise-app.ts`, and tests
-that walk the sources hold that. It has not been run on a real model:
+that walk the sources hold that, and that this file takes the sender and
+the list of who holds a key from `cloud.ts` and never the chat setting.
+Whoever holds the bearer token can start one, billed;
+`docs/remote-access.md` says so. It has not been run on a real model:
 `scripts/change-bench.mjs` is written and unrun, and there is no number
 for it. Run it and read every reply before changing `REVISE_SYSTEM` or the
 grammar, and add the sentence to `app-revise.test.ts` before widening the
@@ -1396,6 +1526,7 @@ src/
   google-api.ts   the sign-in route: the script's operations, from Google's own services
   packs.ts        app packs: loads packs/, compiles an action's script, the per-app switch
   assets.ts       the dated store of what Enio made, each with its origin
+  cloud-chat.ts   one round of a chat turn asked of a cloud model: each provider's form for tools and their results
   followup.ts     completes a follow-up's search query from its thread
   earlier-writes.ts  the coder's earlier writes, shown to it as the calls they were
   made-project.ts  a code folder Enio made, opened as a project by a press; its file list and what is read first

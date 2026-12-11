@@ -13,7 +13,7 @@ import {
   discardDraft,
   getApp,
   getDraft,
-  listAuthors,
+  listWriters,
   previewAuthor,
   previewChange,
   putBackField,
@@ -1406,10 +1406,9 @@ function Does({ value, onChange }) {
  * of this draft and stops there: the person reads it, changes it, and Add is
  * still theirs.
  *
- * Enio's own model writes it unless a provider is picked, here, this time.
- * The choice is kept nowhere, not even for the next time the editor opens:
- * a provider remembered is a send that an earlier day set up. For a
- * provider the agent is asked first for the text it would send, that text
+ * Whoever answers the conversation writes it (`useWriter`): Enio's own
+ * model, or the cloud model turned on for chat. Nothing is picked here. For
+ * a provider the agent is asked first for the text it would send, that text
  * is shown, and the button stays off until the text on screen is the one
  * for this description and this provider. The press names that text by the
  * mark it came with, and the agent sends nothing when the text it would
@@ -1428,8 +1427,6 @@ function Does({ value, onChange }) {
  */
 
 const ENIO = { id: "enio", name: "Enio", model: "", kind: "local" };
-// The row of the menu that is not a model: it opens where keys are saved.
-const KEYS_ROW = ":keys";
 // The agent's cap (DESCRIPTION_CAP in src/apps/author.ts). What is typed
 // past it would be cut there, and the text shown would not be the text sent.
 const DESCRIPTION_MAX = 600;
@@ -1450,11 +1447,58 @@ const MOVED = "This draft was changed somewhere else, so nothing was drafted. Ch
 const said = (err) => String(err?.message ?? err);
 const openKeys = () => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"));
 
+/**
+ * Who writes: whoever answers the conversation. Enio's own model, or the
+ * cloud model a person turned on for chat, as the agent says it (`current`).
+ * There is no menu here. There was one, opened on this same answer, and it
+ * was a second place to make a choice the model menu already makes, with
+ * rules of its own about what it remembered and when it moved.
+ *
+ * It follows the setting while the editor is open, because the line under
+ * the box always says who it is: a press is for the writer on screen. A
+ * press already on its way has taken its writer with it.
+ *
+ * `listed` is counted up by a caller to have it read again.
+ */
+function useWriter(listed = 0) {
+  const [writer, setWriter] = useState(ENIO);
+
+  useEffect(() => {
+    let on = true;
+    const read = () =>
+      listWriters().then(
+        ({ authors, current }) => on && setWriter(authors.find((a) => a.id === current) ?? authors.find((a) => a.id === ENIO.id) ?? ENIO),
+        // An agent that cannot say who answers still has Enio.
+        () => {},
+      );
+    read();
+    // Who answers was changed a moment ago, or a key saved or removed.
+    window.addEventListener(CLOUD_CHANGED, read);
+    return () => {
+      on = false;
+      window.removeEventListener(CLOUD_CHANGED, read);
+    };
+  }, [listed]);
+
+  return writer;
+}
+
+/** The line that says who writes, where the menu was. */
+function WrittenBy({ writer, testid }) {
+  return (
+    <p className={HELP} data-testid={testid}>
+      {writer.kind === "api"
+        ? `Written by ${writer.name} (${writer.model}), the cloud model that answers your conversations.`
+        : "Written by Enio's own model, on this computer."}{" "}
+      To have another write it, change who answers in the model menu at the foot of the window.
+    </p>
+  );
+}
+
 function Describe({ draftId, stored, hasThings, authoring, writing, described, gone, revRef, flush, land, onDraft, onLate }) {
-  const [authors, setAuthors] = useState([ENIO]);
-  const [by, setBy] = useState(ENIO.id);
   // Asked for again when a start is refused for a key that is not there.
   const [listed, setListed] = useState(0);
+  const chosen = useWriter(listed);
   const [description, setDescription] = useState(() => stored.slice(0, DESCRIPTION_MAX));
   // Why the description could not be kept, when it could not.
   const [unkept, setUnkept] = useState("");
@@ -1598,31 +1642,6 @@ function Describe({ draftId, stored, hasThings, authoring, writing, described, g
     if (actions.current?.contains(document.activeElement)) toStatus();
   }, [toStatus]);
 
-  useEffect(() => {
-    let on = true;
-    const read = () =>
-      listAuthors().then(
-        (list) => {
-          if (!on) return;
-          const all = list.some((a) => a.id === ENIO.id) ? list : [ENIO, ...list];
-          setAuthors(all);
-          // A provider whose key was removed is not asked, and is not come
-          // back to when a key returns: that would be a choice nobody made.
-          setBy((id) => (all.some((a) => a.id === id) ? id : ENIO.id));
-        },
-        // An agent that cannot say who else there is still has Enio.
-        () => {},
-      );
-    read();
-    // A key saved or removed a moment ago changes who can be asked.
-    window.addEventListener(CLOUD_CHANGED, read);
-    return () => {
-      on = false;
-      window.removeEventListener(CLOUD_CHANGED, read);
-    };
-  }, [listed]);
-
-  const chosen = authors.find((a) => a.id === by) ?? authors[0];
   const cloud = chosen.kind === "api";
   // Not while the last asking failed: the box then holds the failure, and
   // a button that came on beside it would send a text that is not shown.
@@ -1822,8 +1841,8 @@ function Describe({ draftId, stored, hasThings, authoring, writing, described, g
       // that is not there are not a provider's.
       const noKey = code === "no_author" && asked.by !== ENIO.id;
       if (noKey) {
-        // The provider leaves the menu, which falls back to Enio. The
-        // keyboard leaves Draft with it: a second Return there would be a
+        // Who writes is read again, and with the key gone it is Enio. The
+        // keyboard leaves Draft first: a second Return there would be a
         // press on Enio that nobody chose.
         keyboardAway();
         setListed((n) => n + 1);
@@ -1986,24 +2005,7 @@ function Describe({ draftId, stored, hasThings, authoring, writing, described, g
         )}
       </div>
 
-      <label className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-muted-foreground">Written by</span>
-        <select
-          className={cn(INPUT, "w-auto min-w-40 flex-1")}
-          value={chosen.id}
-          // Who writes cannot change under a run, or a press on its way.
-          disabled={busy || Boolean(run)}
-          onChange={(e) => (e.target.value === KEYS_ROW ? openKeys() : setBy(e.target.value))}
-          data-testid="author-by"
-        >
-          {authors.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.kind === "api" ? `${a.name} (${a.model})` : a.name || ENIO.name}
-            </option>
-          ))}
-          {!authors.some((a) => a.kind === "api") && <option value={KEYS_ROW}>Cloud model keys…</option>}
-        </select>
-      </label>
+      <WrittenBy writer={chosen} testid="author-by" />
 
       {cloud && (
         <div className="flex flex-col gap-1.5">
@@ -2132,8 +2134,10 @@ function Describe({ draftId, stored, hasThings, authoring, writing, described, g
  * page below as it then is, to be read, changed by hand, and reviewed like
  * any other change. Nothing here approves anything.
  *
- * Only Enio's model, and no menu to pick another: an app that has rows is
- * not described to a provider from here.
+ * Written by whoever answers the conversation, as a new app is: Enio's own
+ * model, or the cloud model turned on for chat. A line says who, and with a
+ * provider the line under it says what leaves: the request and the names of
+ * what the app keeps, never a record.
  *
  * The page below cannot be typed into while the change is being made (the
  * editor holds it): the answer is the whole working copy, and a word typed
@@ -2145,6 +2149,8 @@ const INSTRUCTION_MAX = 400;
 const CHANGE_MOVED = "This was changed somewhere else, so nothing was changed here. Check it below, then say it again.";
 
 function DescribeChange({ draftId, gone, revRef, flush, land, holding, onHold, stopRef }) {
+  const chosen = useWriter();
+  const cloud = chosen.kind === "api";
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
   // { text, bad? }: the last thing to tell the person, and what the agent
@@ -2181,7 +2187,7 @@ function DescribeChange({ draftId, gone, revRef, flush, land, holding, onHold, s
       // The request names a revision, so the agent holds what was typed
       // first. When it cannot, the editor's own line says why.
       if (!(await flush()) || gone.current) return setTold({ text: "Not changed: what is below could not be saved first.", bad: true });
-      const answer = await reviseChange(draftId, revRef.current, text, stop.signal);
+      const answer = await reviseChange(draftId, revRef.current, text, stop.signal, chosen.id);
       await land(answer.draft, true);
       setNotes(answer.notes);
       setInstruction("");
@@ -2269,8 +2275,14 @@ function DescribeChange({ draftId, gone, revRef, flush, land, holding, onHold, s
           </Button>
         )}
       </div>
+      <WrittenBy writer={chosen} testid="change-by" />
+      {cloud && (
+        <p className={HELP} data-testid="change-sends">
+          This sends what you type here and the names of what this app keeps (its things, their fields and their options) to {chosen.name} ({chosen.model}), with your key. No record leaves this computer.
+        </p>
+      )}
       <p className={cn("text-xs empty:hidden", told?.bad ? "text-destructive" : "text-muted-foreground")} role="status" data-testid="change-describe-status">
-        {told?.text ?? (busy ? "Enio is working it out." : "")}
+        {told?.text ?? (busy ? `${cloud ? chosen.name : "Enio"} is working it out.` : "")}
       </p>
       {notes.map((note, i) => (
         <p key={`${i}:${note}`} className={HELP}>

@@ -2,9 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
 import {
   checkCloudKey,
+  cloudChat,
   cloudTarget,
   cloudTargets,
   sendToCloud,
+  setCloudChat,
   setCloudEnv,
   setCloudKey,
   setCloudModel,
@@ -23,6 +25,13 @@ import {
  * A key goes in and never comes back out. The listing says whether one is
  * held, never what it is, because an endpoint that returns credentials turns
  * every future bug in this file into a leak.
+ *
+ * One route here is not a press on a payload: `/cloud/chat` turns on a
+ * cloud model for the conversation itself (cloudChat in cloud.ts). It is
+ * still a person's act and still reached by no tool, but what it starts
+ * is standing: every message after it goes to the provider until it is
+ * turned off. Whoever holds the bearer token can turn it on, which
+ * docs/remote-access.md says and must keep saying.
  */
 export async function handle(
   req: IncomingMessage,
@@ -30,7 +39,7 @@ export async function handle(
   url: URL,
 ): Promise<boolean> {
   if (req.method === "GET" && url.pathname === "/cloud") {
-    sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget() });
+    sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
     return true;
   }
 
@@ -54,7 +63,7 @@ export async function handle(
       setCloudKey(String(body.provider ?? ""), String(body.key ?? ""));
       // The refreshed listing, so the caller sees the new state without
       // asking again -- and still without the key.
-      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget() });
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }
@@ -67,7 +76,7 @@ export async function handle(
     const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string; use?: boolean };
     try {
       setCloudEnv(String(body.provider ?? ""), body.use === true);
-      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget() });
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }
@@ -78,7 +87,21 @@ export async function handle(
     const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string; model?: string };
     try {
       setCloudModel(String(body.provider ?? ""), String(body.model ?? ""));
-      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget() });
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
+    } catch (err) {
+      sendJson(res, 400, { error: { message: (err as Error).message } });
+    }
+    return true;
+  }
+
+  // Which provider answers the conversation, or null for Enio's own model.
+  // Refused for a provider with no key or one Enio cannot read a tool call
+  // from, here where the person is looking at the switch.
+  if (req.method === "POST" && url.pathname === "/cloud/chat") {
+    const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string | null };
+    try {
+      setCloudChat(typeof body.provider === "string" && body.provider ? body.provider : null);
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }

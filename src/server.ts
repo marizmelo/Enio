@@ -133,6 +133,7 @@ import { appsStatus } from "./computer-apps.js";
 import { appById, installedApps } from "./apps/manifest.js";
 import { putAwayForm, waitingFormsHolding } from "./apps/records.js";
 import { KEEPER } from "./apps/keeper.js";
+import { cloudChat } from "./cloud.js";
 import { thisMachine } from "./machine.js";
 import { packStatus, setPackOn } from "./packs.js";
 import { avatarStatus } from "./avatar.js";
@@ -1675,6 +1676,11 @@ async function handle(
           appRow: typeof appRow?.collection === "string" && typeof appRow?.id === "string" ? { collection: appRow.collection, id: appRow.id } : null,
         }
       : {}),
+    // The provider that answers in place of Enio's own model, when a
+    // person has turned one on (cloudChat). Read here and nowhere else: a
+    // message somebody sent to a conversation is the one thing a cloud
+    // model answers, and this is where those arrive.
+    cloud: cloudChat()?.id ?? null,
   };
 
   // A client may pin the turn to a stored conversation. Without it, the boot
@@ -1793,6 +1799,9 @@ async function handle(
           // The app the turn was in, beside the route and by the same rule:
           // the harness states it. JSON, because a name has spaces.
           onApp: (app) => res.write(`: app ${JSON.stringify(app)}\n\n`),
+          // And who answered, when it was a cloud model: said on the reply
+          // itself, by the harness.
+          onCloud: (by) => res.write(`: cloud ${JSON.stringify(by)}\n\n`),
           onWidget: (widget) => res.write(`: widget ${JSON.stringify(widget)}\n\n`),
           // Addressed to the user, not the model — which is the whole point of
           // keeping it out of the prompt. Newlines are escaped because an SSE

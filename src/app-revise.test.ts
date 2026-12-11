@@ -1549,9 +1549,22 @@ describe("nothing but a person's press reaches it", () => {
     assert.deepEqual(built, ["tools/browser.ts"]);
   });
 
-  test("it asks Enio's model and nothing else, and writes only through a draft's save", () => {
-    assert.deepEqual(imports(REVISE).sort(), ["apps/author.ts", "apps/design.ts", "apps/drafts.ts", "apps/manifest.ts", "apps/schema/app.ts", "model-settings.ts", "model.ts", "sanitize.ts"]);
+  test("it asks Enio's model, or the one provider a press named, and writes only through a draft's save", () => {
+    assert.deepEqual(imports(REVISE).sort(), ["apps/author.ts", "apps/design.ts", "apps/drafts.ts", "apps/manifest.ts", "apps/schema/app.ts", "cloud.ts", "model-settings.ts", "model.ts", "sanitize.ts"]);
     const text = source(REVISE);
+    // Two names from the module that holds the keys: who holds one, and the sender. Not the
+    // setting for chat: who answers the conversation is where the window's menu opens, and
+    // this file is told who writes.
+    assert.deepEqual([...text.matchAll(/^.*cloud\.js.*$/gm)].map((hit) => hit[0]), ['import { apiProviders, askProvider } from "../cloud.js";']);
+    assert.doesNotMatch(text, /\bcloudChat\b|\bchatProvider\b|\bopenChat\b/);
+    // One send, of one text, to the provider that was looked up from the name the press gave.
+    const all = (found: RegExp): string[] => [...text.matchAll(found)].map((hit) => hit[1]!.trim());
+    assert.deepEqual(all(/askProvider\(([^;]*)\);/g), ["provider.id, outgoing, either"]);
+    assert.deepEqual(all(/\boutgoing\s*=(?!=)([^;]*);/g), ["changeText(design, want)"]);
+    assert.deepEqual(all(/\bprovider\s*=(?!=)([^;]*);/g), ["by === null ? null : (apiProviders().find((p) => p.id === by) ?? false)"]);
+    // And that text is the instructions, the handles and the request: no row is read here to put in it.
+    assert.ok(text.includes("return `${REVISE_SYSTEM(handlesOf(design).text)}\\n\\nRequest: ${tidy(instruction)}`;"));
+    assert.doesNotMatch(text, /\blistRows\b|\bgetRow\b|records\.js/);
     // The author can send to a cloud model. Only its reading rules are taken from it.
     const fromAuthor = /import \{([^}]*)\} from "\.\/author\.js"/.exec(text)?.[1]?.split(",").map((name) => name.trim()).sort();
     assert.deepEqual(fromAuthor, ["FIELDS_SYSTEM", "OUTLINE_TYPES", "readOutline", "type OutlineField"]);

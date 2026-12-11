@@ -14,7 +14,8 @@ import { CLOUD_CHANGED, checkCloudKey, fetchCloud, saveCloudKey, saveCloudModel,
  * moment the key is saved, and nothing the agent sends back holds it, so
  * what is shown afterwards is only that one is saved. Nothing here sends
  * anything to a model: a hand-off is still a file you read and a button
- * you press, and this is only what that button can reach.
+ * you press, and a cloud model answering the conversation is turned on in
+ * the model menu at the foot of the window, never by saving a key.
  */
 export function CloudModelsPanel({ onError }) {
   const [targets, setTargets] = useState(null);
@@ -106,6 +107,12 @@ export function CloudModelsPanel({ onError }) {
         you choose who to send it to. Nothing is sent on its own. A key saved here stays on this Mac, in a file only your
         account can read, and is used only when you press the button on a hand-off. What the provider charges is billed to
         that key.
+      </p>
+      <p className="text-xs text-muted-foreground" data-testid="cloud-chat-note">
+        A key for Claude, OpenAI or Gemini can also{" "}
+        <span className="font-medium text-foreground">answer the conversation</span> in place of the model on this Mac.
+        That is off until you turn it on in the model menu at the foot of the window. While it is on, each message and
+        what Enio's tools return for it is sent to the provider, and every such reply is marked with the model's name.
       </p>
       <div className="rounded-md border">
         {apis.map((t) => {

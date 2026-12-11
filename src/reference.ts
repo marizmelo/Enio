@@ -89,7 +89,7 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   computer: "The apps on this computer that open a file.",
   assets: "What Enio made, each with the request that made it.",
   avatar: "The face.",
-  cloud: "Cloud models: whether a key is held (never the key), which model answers, a send a person pressed.",
+  cloud: "Cloud models: whether a key is held (never the key), which model answers, a send a person pressed, and whether one answers the conversation.",
   handoffs: "Hand-offs to a bigger model.",
   library: "The library of the person's own documents.",
   meetings: "Meeting recordings.",
@@ -164,7 +164,7 @@ export const NOT_HERE: readonly string[] = [
   "The events of a streamed turn and of an automation run (RunEvent in src/pipelines.ts, Widget in src/types.ts).",
   "The requests the harness reads off the words and answers with no model: opening a part of the window, how to connect something, where a note goes, a reminder, running an app by name. Each is a grammar in a file of its own (src/panels.ts, src/setup-help.ts, src/note-home.ts, src/reminders.ts, src/apps/run-ask.ts) and there is no one list of them.",
   "The `enio` commands of the terminal (src/index.ts; `enio help` lists them).",
-  "The cloud providers a hand-off can use (API_TARGETS in src/cloud.ts).",
+  "The cloud providers a hand-off can use, and which of them can answer a conversation (API_TARGETS in src/cloud.ts; src/cloud-chat.ts for the request each is sent).",
   "The models Enio offers to download, and which of its two runtimes serves each (CATALOGUE in src/model-catalogue.ts; src/llama-runtime.ts for the one llama.cpp serves). They are in [Models](models.md), which a test holds to the list.",
   "Environment variables, which are in [Configuration](configuration.md).",
 ];

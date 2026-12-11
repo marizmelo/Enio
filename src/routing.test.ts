@@ -1,10 +1,20 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const scratch = mkdtempSync(join(tmpdir(), "enio-route-"));
+// A stand-in `open` comes first on PATH. A request that names an app
+// ("launch the Notes app", below) is opened by the harness with no model
+// asked, so with the real one every run of this suite launched Notes on the
+// developer's Mac: the owner saw it open "from time to time" and asked what
+// was doing it. What is asserted is who the turn went to, never that an app
+// came up.
+mkdirSync(join(scratch, "bin"), { recursive: true });
+writeFileSync(join(scratch, "bin", "open"), "#!/bin/sh\nexit 0\n");
+chmodSync(join(scratch, "bin", "open"), 0o755);
+process.env.PATH = `${join(scratch, "bin")}:${process.env.PATH ?? ""}`;
 process.env.ENIO_DATA_DIR = join(scratch, "data");
 // The bundled skills live in the checkout now, so a suite that redirects
 // only the data dir would still load them into every prompt it measures.

@@ -32,6 +32,7 @@ export function parseSseEvent(block) {
   let sources = null;
   let route = null;
   let app = null;
+  let cloud = null;
   let artifact = null;
   let call = null;
   for (const line of block.split("\n")) {
@@ -96,6 +97,18 @@ export function parseSseEvent(block) {
           app = null;
         }
       }
+      // The cloud model that answered in place of Enio's own, when one
+      // did. Stated by the agent, and drawn on the reply: this is the mark
+      // that a conversation left the machine.
+      const cloudMatch = /^cloud\s+(\{.+\})$/.exec(comment);
+      if (cloudMatch) {
+        try {
+          const c = JSON.parse(cloudMatch[1]);
+          cloud = typeof c?.name === "string" && c.name ? { provider: String(c.provider ?? ""), name: c.name, model: typeof c.model === "string" ? c.model : "" } : null;
+        } catch {
+          cloud = null;
+        }
+      }
       const artifactMatch = /^artifact\s+(.+)$/.exec(comment);
       if (artifactMatch) {
         try {
@@ -118,7 +131,7 @@ export function parseSseEvent(block) {
       }
     }
   }
-  return { data, tool, widget, think, notice, restart, basis, mood, context, sources, route, app, artifact, call, panel };
+  return { data, tool, widget, think, notice, restart, basis, mood, context, sources, route, app, cloud, artifact, call, panel };
 }
 
 /**
@@ -191,12 +204,13 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       const block = buffer.slice(0, split);
       buffer = buffer.slice(split + 2);
 
-      const { data, tool, widget, think, notice, restart, basis, mood, context, sources, route, app, artifact, call, panel } = parseSseEvent(block);
+      const { data, tool, widget, think, notice, restart, basis, mood, context, sources, route, app, cloud, artifact, call, panel } = parseSseEvent(block);
       if (tool) yield { type: "tool", name: tool };
       if (sources) yield { type: "sources", ...sources };
       if (call) yield { type: "call", ...call };
       if (route) yield { type: "route", route };
       if (app) yield { type: "app", app };
+      if (cloud) yield { type: "cloud", by: cloud };
       if (artifact) yield { type: "artifact", ...artifact };
       if (widget) yield { type: "widget", widget };
       if (think !== null) yield { type: "think", chars: think };
