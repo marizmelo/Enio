@@ -33,11 +33,15 @@ contextBridge.exposeInMainWorld("maple", {
   openFaceBuilder() {
     return ipcRenderer.invoke("open-face-builder");
   },
-  /** Told when the builder's window closes, so the face shown can be read again. */
-  onFaceBuilderClosed(callback) {
+  /**
+   * Told when a face was put on or deleted in the builder, and when its
+   * window closes, so the face shown can be read again. It says only that:
+   * which face is read from the agent.
+   */
+  onFaceChanged(callback) {
     const handler = () => callback();
-    ipcRenderer.on("face-builder-closed", handler);
-    return () => ipcRenderer.removeListener("face-builder-closed", handler);
+    ipcRenderer.on("avatar-face-changed", handler);
+    return () => ipcRenderer.removeListener("avatar-face-changed", handler);
   },
 
   /** One-time voice setup, run from the composer's not-yet-installed mic. */

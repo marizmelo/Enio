@@ -33,6 +33,8 @@ export const readFace = (id) => ask(`/faces/${id}`);
 /** A new face; given a saved one, it starts with that face's pictures as they are kept. */
 export const createFace = (from) => ask("/faces", from ? json("POST", { from }) : { method: "POST" });
 export const saveFace = (id, face) => ask(`/faces/${id}`, json("PUT", face));
+/** The In Enio settings, put on the saved face itself: no new face is made. */
+export const setLook = (id, rev, look) => ask(`/faces/${id}/look`, json("PUT", { rev, look }));
 export const deleteFace = (id) => ask(`/faces/${id}`, { method: "DELETE" });
 export const useFace = (id) => ask("/active", json("POST", { kind: "photo", face: id }));
 export const putImage = (id, blob) => ask(`/faces/${id}/images`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob });

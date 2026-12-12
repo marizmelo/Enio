@@ -1315,12 +1315,12 @@ export function App() {
     teardownVoiceRef.current();
     setAvatarMode("off");
   };
-  // Another face was picked, or the builder was closed: what the agent
-  // holds is read back, and the pane draws from that.
+  // Another face was picked, here or in the builder, or the builder was
+  // closed: what the agent holds is read back, and the pane draws from that.
   const refreshFaces = useCallback(() => {
     fetchCapabilities().then(setCapabilities);
   }, []);
-  useEffect(() => window.maple?.onFaceBuilderClosed?.(refreshFaces), [refreshFaces]);
+  useEffect(() => window.maple?.onFaceChanged?.(refreshFaces), [refreshFaces]);
   const installAvatar = useCallback(async () => {
     const result = await window.maple?.installAddon?.("avatar");
     if (result?.ok) {

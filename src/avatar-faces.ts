@@ -11,7 +11,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { config, projectRoot } from "./config.js";
 import { avatarDir, readAvatarMeta, writeAvatarMeta } from "./avatar.js";
 
@@ -36,6 +36,17 @@ import { avatarDir, readAvatarMeta, writeAvatarMeta } from "./avatar.js";
  * the file a person might pass on. The builder draws each picture afresh
  * before sending it, which leaves all of that behind; this is the check that
  * it did.
+ *
+ * One face is not a person's: it comes with Enio, from `examples/faces/`,
+ * and is listed with the others. It is read and never written, so it cannot
+ * be saved over or deleted, and its name is kept from every other face.
+ *
+ * A save in the builder is a new face, so a face's pictures and points are
+ * never written over. The one thing written in place is how a face is shown
+ * (`setFaceLook`): the settings of the builder's In Enio tab, which hold no
+ * picture, point or name. For the face that comes with Enio those are a
+ * person's and are kept in the data folder, beside the checkout's file and
+ * never in it.
  */
 
 export const FACE_FORMAT = 1;
@@ -64,6 +75,13 @@ export const FACE_TEETH_APART_MOST = 0.15;
 export const FACE_MOUTH_REACH = [0.3, 1.3] as const;
 /** The least and the most a head is enlarged in the compact avatar: the engine's COMPACT_ZOOM. */
 export const FACE_COMPACT_ZOOM = [1, 3] as const;
+
+/**
+ * How a face is shown, and nothing of what it is: the settings a person may
+ * change on a saved face without making a new one. The colours of a look are
+ * left out: they are read off the pictures.
+ */
+export const FACE_SETTINGS = ["headSize", "feather", "idle", "holdSeconds", "followPointer", "teethApart", "mouthReach", "compactZoom"] as const;
 
 /** MediaPipe's count: 478 points, three numbers each. */
 export const FACE_POINTS = 478 * 3;
@@ -123,14 +141,26 @@ export interface FaceSummary {
   name: string;
   rev: number;
   roles: FaceRole[];
-  /** Its portrait's file, named by what the picture is: two faces with one portrait say the same here. */
-  portrait: string;
-  /** When it was saved, in milliseconds: what tells two faces of one name apart. */
+  /** When it was saved, in milliseconds; 0 for one that comes with Enio, which nobody saved. */
   saved: number;
+  /** It comes with Enio: it is not saved over or deleted, and nothing else takes its name. */
+  shipped: boolean;
 }
 
-/** When a face's file was last written; 0 for one that cannot be asked. */
+/**
+ * The faces that come with Enio: the folder each is in under
+ * `examples/faces/`, and the name it goes by. The name is the table's and
+ * not the file's, so what is reserved and what is listed cannot differ.
+ */
+export const SHIPPED_FACES: Readonly<Record<string, string>> = { enio: "Enio" };
+/** Names no face of a person's may take, whether or not the shipped face is on this machine. */
+export const RESERVED_FACE_NAMES: readonly string[] = Object.values(SHIPPED_FACES);
+export const shippedFacesDir = (): string => process.env.ENIO_BUILTIN_FACES ?? join(projectRoot, "examples", "faces");
+const isShipped = (id: string): boolean => Object.hasOwn(SHIPPED_FACES, id);
+
+/** When a face's file was last written; 0 for one that cannot be asked, or that nobody saved. */
 function savedAt(id: string): number {
+  if (isShipped(id)) return 0;
   try {
     return Math.round(statSync(join(folder(id), JSON_NAME)).mtimeMs);
   } catch {
@@ -143,8 +173,8 @@ const summaryOf = (id: string, face: FaceFile): FaceSummary => ({
   name: face.name,
   rev: face.rev,
   roles: face.images.map((i) => i.role),
-  portrait: face.images.find((i) => i.role === "neutral")?.file ?? "",
   saved: savedAt(id),
+  shipped: isShipped(id),
 });
 
 /**
@@ -173,9 +203,25 @@ export function facesDir(): string {
   return join(avatarDir(), "faces");
 }
 
+/** An id a face can have: one made here, or one from the closed table of shipped faces. */
+const isFaceId = (id: string): boolean => ID.test(id) || isShipped(id);
+
 const folder = (id: string): string => {
+  if (isShipped(id)) return join(shippedFacesDir(), id);
   if (!ID.test(id)) throw new FaceRefused("No such face.", 404);
   return join(facesDir(), id);
+};
+
+/**
+ * The folder of a face that may be written: a person's. Everything that
+ * writes, saves or deletes asks here, so the face that comes with Enio is
+ * the same on every machine and no request can change it in the checkout.
+ */
+const ownFolder = (id: string): string => {
+  if (isShipped(id)) {
+    throw new FaceRefused("This face comes with Enio and stays as it is. Save it under another name to make one of your own.", 409);
+  }
+  return folder(id);
 };
 
 /**
@@ -217,10 +263,66 @@ export function pictureKind(bytes: Buffer): { ext: "png" | "jpg" } | { refused: 
 function readJson(id: string): FaceFile | null {
   try {
     const face = JSON.parse(readFileSync(join(folder(id), JSON_NAME), "utf8")) as FaceFile;
-    return checkFace(face, id).length ? null : face;
+    if (checkFace(face, id).length) return null;
+    if (!isShipped(id)) return face;
+    const shipped = { ...face, name: SHIPPED_FACES[id] ?? face.name };
+    // With this person's settings over the checkout's, when they still make
+    // a face; settings that no longer do are passed over, and it is as shipped.
+    const mine = shippedSettings(id);
+    if (!mine) return shipped;
+    const set = { ...shipped, rev: shipped.rev + mine.rev, look: { ...shipped.look, ...mine.look } };
+    return checkFace(set, id).length ? shipped : set;
   } catch {
     return null;
   }
+}
+
+/** The settings in something sent or stored: the known ones that are said, and nothing else. */
+function settingsOf(look: unknown): Partial<FaceLook> {
+  const out: Record<string, unknown> = {};
+  if (!look || typeof look !== "object") return out;
+  for (const key of FACE_SETTINGS) {
+    const value = (look as Record<string, unknown>)[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out as Partial<FaceLook>;
+}
+
+/** Where this person's settings for a face that comes with Enio are kept. `id` is from the closed table. */
+const shippedSettingsPath = (id: string): string => join(avatarDir(), "shipped", `${id}.json`);
+
+/** Those settings, and how many times they were set, which moves the face's revision so the window draws it again. */
+function shippedSettings(id: string): { rev: number; look: Partial<FaceLook> } | null {
+  try {
+    const kept = JSON.parse(readFileSync(shippedSettingsPath(id), "utf8")) as { rev?: unknown; look?: unknown };
+    if (!Number.isInteger(kept.rev) || (kept.rev as number) < 1) return null;
+    return { rev: kept.rev as number, look: settingsOf(kept.look) };
+  } catch {
+    return null;
+  }
+}
+
+/** A look as it is kept in a face's file: a setting left where it does nothing is left out. */
+const keptLook = (look: FaceLook): FaceLook => ({
+  headSize: look.headSize,
+  feather: look.feather,
+  background: look.background,
+  teeth: look.teeth,
+  flesh: look.flesh,
+  ...(look.idle ? { idle: look.idle } : {}),
+  ...(look.holdSeconds !== undefined ? { holdSeconds: look.holdSeconds } : {}),
+  ...(look.followPointer !== undefined ? { followPointer: look.followPointer } : {}),
+  ...(look.teethApart ? { teethApart: look.teethApart } : {}),
+  ...(look.mouthReach !== undefined && look.mouthReach !== 1 ? { mouthReach: look.mouthReach } : {}),
+  // Kept whenever it was said, the default included: a face keeps the
+  // zoom it was saved at if the default is ever changed.
+  ...(look.compactZoom !== undefined ? { compactZoom: look.compactZoom } : {}),
+});
+
+function writeWhole(path: string, value: unknown): void {
+  const tmp = join(dirname(path), `.${process.pid}.${randomBytes(4).toString("hex")}.part`);
+  writeFileSync(tmp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  renameSync(tmp, path);
 }
 
 const isColour = (c: unknown): c is [number, number, number] =>
@@ -309,7 +411,7 @@ export function listFaces(): FaceSummary[] {
   try {
     ids = readdirSync(facesDir()).filter((name) => ID.test(name));
   } catch {
-    return [];
+    // No face of a person's yet; the ones that come with Enio are still listed.
   }
   const out: FaceSummary[] = [];
   for (const id of ids.sort()) {
@@ -317,7 +419,13 @@ export function listFaces(): FaceSummary[] {
     if (face) out.push(summaryOf(id, face));
   }
   // Newest first: the one just saved is the one looked for.
-  return out.sort((a, b) => b.saved - a.saved);
+  out.sort((a, b) => b.saved - a.saved);
+  // After a person's own, in the table's order: they are always there.
+  for (const id of Object.keys(SHIPPED_FACES)) {
+    const face = readJson(id);
+    if (face) out.push(summaryOf(id, face));
+  }
+  return out;
 }
 
 export function readFace(id: string): FaceFile {
@@ -365,7 +473,7 @@ export function createFace(from?: unknown): { id: string } {
 
 /** One picture into a face's folder, named by what it is. */
 export function putFaceImage(id: string, bytes: Buffer): { file: string } {
-  const dir = folder(id);
+  const dir = ownFolder(id);
   if (!existsSync(dir)) throw new FaceRefused("No such face.", 404);
   if (bytes.length > FACE_LIMITS.imageBytes) throw new FaceRefused("That picture is too large.", 413);
   const kind = pictureKind(bytes);
@@ -388,7 +496,7 @@ export function putFaceImage(id: string, bytes: Buffer): { file: string } {
  * file is in place, never before.
  */
 export function saveFace(id: string, sent: unknown): FaceSummary {
-  const dir = folder(id);
+  const dir = ownFolder(id);
   if (!existsSync(dir)) throw new FaceRefused("No such face.", 404);
   const stored = readJson(id);
   const body = (sent && typeof sent === "object" ? sent : {}) as Partial<FaceFile>;
@@ -398,13 +506,14 @@ export function saveFace(id: string, sent: unknown): FaceSummary {
   const next = { ...body, format: FACE_FORMAT, rev: (stored?.rev ?? 0) + 1 } as FaceFile;
   const issues = checkFace(next, id);
   if (issues.length) throw new FaceRefused(issues[0] ?? "This face cannot be saved.", 400, issues);
-  // Every save is a face of its own, so the same name on the same portrait
-  // would be two rows of a list that nothing but the hour tells apart. A
-  // picture is named by its bytes, so one name is one portrait. Another
-  // portrait may carry the name: those two are told apart by looking.
-  const portrait = next.images.find((i) => i.role === "neutral")?.file;
-  const twin = listFaces().find((f) => f.id !== id && f.portrait === portrait && sameFaceName(f.name, next.name));
-  if (twin) throw new FaceRefused(`There is already a face called "${twin.name}" with this portrait. Give this one another name.`, 409);
+  // Every save is a face of its own, so a name used twice is two rows of a
+  // list that nothing but the hour tells apart: a name is one face. Asked
+  // before anything is written, and of the reserved names first, so the name
+  // of the face that comes with Enio is kept even where that face is missing.
+  const reserved = RESERVED_FACE_NAMES.find((name) => sameFaceName(name, next.name));
+  if (reserved) throw new FaceRefused(`"${reserved}" is the name of the face that comes with Enio. Give this one another name.`, 409);
+  const taken = listFaces().find((f) => f.id !== id && sameFaceName(f.name, next.name));
+  if (taken) throw new FaceRefused(`There is already a face called "${taken.name}". Give this one another name.`, 409);
   const face: FaceFile = {
     format: FACE_FORMAT,
     name: next.name.trim(),
@@ -417,25 +526,9 @@ export function saveFace(id: string, sent: unknown): FaceSummary {
       points: i.points,
       ...(i.gain ? { gain: i.gain } : {}),
     })),
-    look: {
-      headSize: next.look.headSize,
-      feather: next.look.feather,
-      background: next.look.background,
-      teeth: next.look.teeth,
-      flesh: next.look.flesh,
-      ...(next.look.idle ? { idle: next.look.idle } : {}),
-      ...(next.look.holdSeconds !== undefined ? { holdSeconds: next.look.holdSeconds } : {}),
-      ...(next.look.followPointer !== undefined ? { followPointer: next.look.followPointer } : {}),
-      ...(next.look.teethApart ? { teethApart: next.look.teethApart } : {}),
-      ...(next.look.mouthReach !== undefined && next.look.mouthReach !== 1 ? { mouthReach: next.look.mouthReach } : {}),
-      // Kept whenever it was said, the default included: a face keeps the
-      // zoom it was saved at if the default is ever changed.
-      ...(next.look.compactZoom !== undefined ? { compactZoom: next.look.compactZoom } : {}),
-    },
+    look: keptLook(next.look),
   };
-  const tmp = join(dir, `.${JSON_NAME}.${process.pid}.part`);
-  writeFileSync(tmp, `${JSON.stringify(face)}\n`, { mode: 0o600 });
-  renameSync(tmp, join(dir, JSON_NAME));
+  writeWhole(join(dir, JSON_NAME), face);
   const kept = new Set(face.images.map((i) => i.file));
   for (const name of readdirSync(dir)) {
     if (name === JSON_NAME || kept.has(name)) continue;
@@ -448,6 +541,38 @@ export function saveFace(id: string, sent: unknown): FaceSummary {
   return summaryOf(id, face);
 }
 
+/**
+ * Change how a saved face is shown, on that face. The one write that is not
+ * a new face: it takes the settings of `FACE_SETTINGS` and nothing else, so
+ * no picture, point, colour or name can be changed by it, and a face cannot
+ * be lost to it. It names the revision the sender last saw, as a save does.
+ *
+ * For a person's face the settings go into its file. For the face that comes
+ * with Enio they are this person's and go into the data folder: the checkout
+ * is not written, and another computer shows that face as it shipped.
+ */
+export function setFaceLook(id: string, sent: unknown): FaceSummary {
+  const stored = readJson(id);
+  if (!stored) throw new FaceRefused("No such face.", 404);
+  const body = (sent && typeof sent === "object" ? sent : {}) as { rev?: unknown; look?: unknown };
+  if (body.rev !== stored.rev) throw new FaceRefused("This face was saved from somewhere else since it was opened.", 409);
+  const look = { ...stored.look, ...settingsOf(body.look) } as FaceLook;
+  const next: FaceFile = { ...stored, rev: stored.rev + 1, look };
+  const issues = checkFace(next, id);
+  if (issues.length) throw new FaceRefused(issues[0] ?? "These settings cannot be kept.", 400, issues);
+  if (isShipped(id)) {
+    const path = shippedSettingsPath(id);
+    mkdirSync(dirname(path), { recursive: true });
+    // Every setting as it now is, a zero included: left out, the checkout's would show through.
+    writeWhole(path, { rev: (shippedSettings(id)?.rev ?? 0) + 1, look: settingsOf(look) });
+  } else {
+    writeWhole(join(folder(id), JSON_NAME), { ...next, look: keptLook(look) });
+  }
+  const now = readJson(id);
+  if (!now) throw new FaceRefused("These settings cannot be kept.");
+  return summaryOf(id, now);
+}
+
 /** The path of one of a face's pictures, only if the face names it. */
 export function faceImagePath(id: string, file: string): string {
   const face = readFace(id);
@@ -456,7 +581,7 @@ export function faceImagePath(id: string, file: string): string {
 }
 
 export function deleteFace(id: string): void {
-  const dir = folder(id);
+  const dir = ownFolder(id);
   if (!existsSync(dir)) throw new FaceRefused("No such face.", 404);
   rmSync(dir, { recursive: true, force: true });
 }
@@ -472,7 +597,7 @@ export type AvatarKind = (typeof AVATAR_KINDS)[number];
  */
 export function activeAvatar(): { kind: AvatarKind; face: FaceSummary | null } {
   const meta = readAvatarMeta();
-  if (meta.kind === "photo" && typeof meta.face === "string" && ID.test(meta.face)) {
+  if (meta.kind === "photo" && typeof meta.face === "string" && isFaceId(meta.face)) {
     const face = readJson(meta.face);
     if (face) return { kind: "photo", face: summaryOf(meta.face, face) };
   }
@@ -485,7 +610,7 @@ export function setActiveAvatar(kind: unknown, face?: unknown): { kind: AvatarKi
     return activeAvatar();
   }
   if (kind !== "photo") throw new FaceRefused(`A face is one of: ${AVATAR_KINDS.join(", ")}.`);
-  if (typeof face !== "string" || !ID.test(face) || !readJson(face)) throw new FaceRefused("No such face.", 404);
+  if (typeof face !== "string" || !isFaceId(face) || !readJson(face)) throw new FaceRefused("No such face.", 404);
   writeAvatarMeta({ kind: "photo", face });
   return activeAvatar();
 }

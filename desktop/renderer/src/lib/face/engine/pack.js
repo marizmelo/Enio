@@ -69,14 +69,32 @@ export const sameFaceName = (a, b) => plainName(a) === plainName(b);
 const plainName = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
- * The saved face a new save would be a second copy of in the list: the same
- * name on the same portrait. `portrait` is the file a saved picture already
- * is; a picture not sent yet has none, and only Enio can say of that one.
- * @returns the face, or null
+ * Whose name a new save would take: every save is a new face, and a name is
+ * one face. `reserved` is the names Enio keeps for the faces that come with
+ * it, sent with the list, so they are refused here even where such a face
+ * is missing from this machine.
+ * @returns the name as it is already written and whether it is Enio's own, or null
  */
-export function twinOf(faces, name, portrait) {
-  if (!portrait || !plainName(name)) return null;
-  return faces.find((f) => f.portrait === portrait && sameFaceName(f.name, name)) ?? null;
+export function takenName(faces, reserved, name) {
+  if (!plainName(name)) return null;
+  const kept = (reserved ?? []).find((r) => sameFaceName(r, name));
+  if (kept) return { name: kept, reserved: true };
+  const face = faces.find((f) => sameFaceName(f.name, name));
+  return face ? { name: face.name, reserved: Boolean(face.shipped) } : null;
+}
+
+/**
+ * The faces of a list whose name another face in it also has. A save can no
+ * longer make one, but faces saved before that rule are kept, and for those
+ * the hour each was saved is still the only thing that tells them apart.
+ * @returns a set of ids
+ */
+export function sharedNames(faces) {
+  const shared = new Set();
+  for (const a of faces) {
+    if (faces.some((b) => b !== a && sameFaceName(a.name, b.name))) shared.add(a.id);
+  }
+  return shared;
 }
 
 /** A kept look with anything missing or unknown put right. */

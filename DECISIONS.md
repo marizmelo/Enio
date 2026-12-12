@@ -11179,6 +11179,46 @@ unique across all faces, since two portraits under one name are told apart
 by looking; and writing over the earlier save, which is the thing "each
 save is kept" was asked to stop.
 
+**A name is one face, and one face is Enio's (12 December, the same
+day).** The rule above lasted an afternoon. With two portraits under one
+name allowed, the lists still showed the hour beside every name, and the
+owner asked why a save "keeps a log of the time in the name", then: no two
+saves with the same name. So the declined half is taken back: a name is
+unique across every face, the hour is shown only for faces saved under one
+name before this (they are kept, not renamed), and the portrait no longer
+comes into it, which also means the builder can always say it before the
+press. The same message asked that "Enio" be reserved and use the picture
+the owner had on then, "ships with that, might change later". That face is
+`examples/faces/enio/`, the owner's saved face copied file for file, read
+through the same code as a person's and never written; its name comes from
+a closed table in the agent and is refused for any other face even where
+the folder is missing. Not done, and not asked: the shipped face as the
+default on a new install. Which face is shown is a person's press, and the
+3D head's setup card is what a new install has. Left alone: the owner's
+own earlier save called Enio, which now stands beside the shipped one with
+the same picture; it is a person's data and is theirs to delete. And **Use in Enio** only showed once the builder
+was closed, because the main window was told nothing until then. The
+builder's page has no bridge and still has none: the main process watches
+its own session for the request that changes the worn face and passes on
+that it happened. And a delete left the builder on an empty new face and,
+for the worn one, Enio on the 3D head; the owner's word was that it should
+default to Enio's face. So the delete press, whose dialog says so, puts
+the shipped face on first when the one going was worn, and the builder
+opens it after. That is the builder's doing: a worn face deleted any other
+way is still the 3D head again (`activeAvatar`), since which face is shown
+stays a person's press. Last, the two rules together had left no way to
+change a setting: every save is a new face, a new face needs a new name,
+and Enio's own face cannot be saved at all, so the owner could not nudge
+the zoom of the face Enio wears. What "every save is kept" protects is a
+face's pictures and points, which cannot be had back; a setting can, by
+moving the slider. So the In Enio tab's settings, and only those, are
+applied to the open face in place (**Apply**, `setFaceLook`), and for the
+shipped face they are kept in the person's data and laid over the
+checkout's file. Declined: writing a person's settings into
+`examples/faces/`, which would make one person's zoom every install's.
+Not built: putting the shipped face's settings back as they shipped by a
+press; it is done by hand, or by deleting the one file.
+
 **Not built**, in the order they were planned: the node canvas (React
 Flow), which this entry does not yet answer "A trace inspector, not a node
 canvas" for, with the kill condition that if every face keeps the default

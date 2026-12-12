@@ -1071,6 +1071,11 @@ function toAvatar(url) {
   }
 }
 
+/** Tells the main window to read again which face the agent holds. */
+function faceChanged() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("avatar-face-changed");
+}
+
 function faceBuilderSession() {
   if (builderSession) return builderSession;
   // No "persist:" in the name: nothing of this session is written to disk.
@@ -1085,6 +1090,17 @@ function faceBuilderSession() {
     const token = toAvatar(details.url) ? readToken() : null;
     if (token) requestHeaders.Authorization = `Bearer ${token}`;
     done({ requestHeaders });
+  });
+  // Which face Enio wears was changed in there (Use in Enio, the worn face
+  // deleted, or its settings applied): the main window reads it back now and not when the
+  // builder is closed. The main process sees the request answered and passes
+  // on that something changed; nothing of the page's goes with it, and the
+  // page still has no way to say anything to the main window.
+  builderSession.webRequest.onCompleted((details) => {
+    if (details.statusCode !== 200 || !toAvatar(details.url)) return;
+    const path = new URL(details.url).pathname;
+    const worn = (details.method === "POST" && path === "/avatar/active") || ((details.method === "DELETE" || details.method === "PUT") && path.startsWith("/avatar/faces/"));
+    if (worn) faceChanged();
   });
   builderSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   builderSession.setPermissionCheckHandler(() => false);
@@ -1120,9 +1136,9 @@ function openFaceBuilder() {
   contents.on("will-redirect", stay);
   builderWindow.on("closed", () => {
     builderWindow = null;
-    // A face may have been saved or picked in there: the main window reads
-    // what the agent holds now.
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("face-builder-closed");
+    // Whatever was done in there that the session did not see answered: the
+    // main window reads what the agent holds now.
+    faceChanged();
   });
   builderWindow.loadURL(FACE_BUILDER_URL);
   return { ok: true };

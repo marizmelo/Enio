@@ -6,6 +6,7 @@ import {
   BUILDER_CSP,
   FACE_LIMITS,
   FaceRefused,
+  RESERVED_FACE_NAMES,
   activeAvatar,
   builderFile,
   builderStatus,
@@ -17,6 +18,7 @@ import {
   readFace,
   saveFace,
   setActiveAvatar,
+  setFaceLook,
   speechText,
 } from "../avatar-faces.js";
 import { PORTRAIT_LIMIT, generatePicture, picturePrompts, stopPicture } from "../avatar-generate.js";
@@ -192,7 +194,16 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
   if (path === "/avatar/faces") {
     try {
       if (req.method === "GET") {
-        sendJson(res, 200, { faces: listFaces(), active: activeAvatar(), head: avatarInstalled(), builder: builderStatus(), speech: config.ttsEngine !== "off" });
+        // The reserved names ride with the list, so the builder can say a name is
+        // taken before the press without a second copy of which ones are.
+        sendJson(res, 200, {
+          faces: listFaces(),
+          reserved: RESERVED_FACE_NAMES,
+          active: activeAvatar(),
+          head: avatarInstalled(),
+          builder: builderStatus(),
+          speech: config.ttsEngine !== "off",
+        });
         return true;
       }
       if (req.method === "POST") {
@@ -206,6 +217,18 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       return true;
     }
     return false;
+  }
+
+  // How a saved face is shown, changed on that face: the one write that makes no new face.
+  const shown = /^\/avatar\/faces\/([^/]+)\/look$/.exec(path);
+  if (shown) {
+    if (req.method !== "PUT") return false;
+    try {
+      sendJson(res, 200, setFaceLook(shown[1] ?? "", await sent(req)));
+    } catch (err) {
+      fail(res, err);
+    }
+    return true;
   }
 
   const one = /^\/avatar\/faces\/([^/]+)(?:\/images(?:\/([^/]+))?)?$/.exec(path);

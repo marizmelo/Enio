@@ -143,8 +143,17 @@ breathes, looks about, mouths the words, and wears the same moods. You
 pick which one Enio wears, and can go back at any time.
 
 **Choosing.** Hover the face and open **Faces** (the person icon). The
-menu lists **3D head** and every photo face you have saved, with a tick on
-the one showing. Picking one changes it at once.
+menu lists **3D head**, every photo face you have saved, and **Enio**, the
+face that comes with Enio, with a tick on the one showing. Picking one
+changes it at once.
+
+**The face called Enio.** One photo face is not yours: it comes with Enio
+and is the same on every computer. It is picked and opened in the builder
+like any other, and it is never deleted and its picture never changed. How
+it is shown is yours to set: **Apply** on the **In Enio** tab keeps your
+settings for it on this computer. Opened and saved, it
+becomes a face of your own, which needs another name: no face of yours can
+be called Enio.
 
 **Making one.** **Faces → Face builder…** opens the builder in a window of
 its own. Choose a portrait, give the face a name, and press **Save and use
@@ -156,15 +165,28 @@ voices instead, which try the mouth and are not what Enio sounds like.
 
 **Every save is kept.** A save never writes over the face it was made
 from: it becomes a face of its own, and the one before stays in the list.
-The builder's list and the **Faces** menu say when each was saved, newest
-first. A save of the same portrait needs a name of its own: the builder
-says so when the name is already saved with that portrait, capitals and
-spacing aside, and Enio refuses the save. The same name on another
-portrait is allowed. To go back, pick an earlier
+The builder's list and the **Faces** menu show the newest first. A name is
+one face: a save under a name another face already has is refused,
+capitals and spacing aside, and the builder says so under the name before
+you press. So a save made from an open face needs a name of its own. Faces
+saved under one name before this are kept, and the lists say when each of
+those was saved. To go back, pick an earlier
 one in the builder (it opens as it was saved) and press **Use in Enio**,
-or pick it in the **Faces** menu. A save of the face Enio is wearing
+or pick it in the **Faces** menu. Either shows in Enio at once, with the
+builder still open. A save of the face Enio is wearing
 becomes the face it wears. Nothing is removed until you open a face in the
 builder and press **Delete…**, which asks first and says which one goes.
+After a delete the builder shows the face called Enio, and if the face
+deleted was the one Enio wore, Enio wears that one.
+
+**Changing how a face is shown.** The **In Enio** tab holds how a face is
+shown and not what it is: the head's size, the zoom of the small avatar,
+the edge fade, what it does left alone, how long its eyes stay on you,
+whether they follow the pointer, the teeth and how far the lips move.
+Change any of those on a saved face and press **Apply**: the settings go
+on that face itself, with no new face and no new name, and Enio shows them
+at once if it is the face it wears. A changed portrait, a moved point or a
+new name is still a **Save**, which is a new face.
 There is room for 100; past that, delete one to save another. The builder
 opens on the face Enio is wearing.
 
@@ -302,7 +324,9 @@ loopback route, like every other request. The face reads events already in
 the window. Nothing leaves the machine.
 
 A photo face is photographs of a person, kept unencrypted under
-`~/.enio/avatar/faces/` and served over the same authed route. The builder
+`~/.enio/avatar/faces/` and served over the same authed route. The face
+called Enio is the exception: its picture is part of Enio and is in
+`examples/faces/`. The builder
 finds the face on this computer, and its window can reach Enio's `/avatar`
 paths and nothing else.
 

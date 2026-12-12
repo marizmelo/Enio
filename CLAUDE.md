@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2468 tests, no model server needed — the model is stubbed
+npm test          # 2475 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -1457,10 +1457,22 @@ pictures with no face are nobody's and are swept; a save names its
 revision. The builder never saves over a face: each save is a new face
 started from the one before (`createFace(from)`, which copies only the
 pictures that face names, file for file), kept until a person deletes it
-in a dialog that says which one goes. A save under a name its portrait
-already has is refused (`saveFace`, the same portrait being the same file
-name, the same name being `sameFaceName`), and the builder says so before
-the press for a portrait already saved. A picture that carries what a camera wrote beside it is refused
+in a dialog that says which one goes. The one write in place is how a face
+is shown (`setFaceLook`, the builder's Apply): it takes the settings of
+`FACE_SETTINGS` and nothing else, so no picture, point, colour or name can
+be changed by it and no face can be lost to it; do not widen that list to
+anything a slider cannot put back. A name is one face: a save under a
+name another face has is refused before anything is written (`saveFace`,
+the same name being `sameFaceName`, capitals and spacing aside), and the
+builder says so before the press (`takenName`, from the list it was sent).
+One face is not a person's: it comes with Enio (`SHIPPED_FACES`, read from
+`examples/faces/`, the id and the name both from that closed table), is
+listed, opened and worn like any other, and is never written: everything
+that writes, saves or deletes asks `ownFolder` first, so no request can
+change the checkout, and its name is reserved whether or not the folder is
+on the machine. How it is shown is a person's and is kept in their data
+(`<dataDir>/avatar/shipped/<id>.json`), laid over the checkout's file when
+it is read and passed over when it no longer makes a face. A picture that carries what a camera wrote beside it is refused
 (`pictureKind`), and the builder draws each one afresh so none does. The
 builder (`face-builder/`, served from `/avatar/builder/`) runs a model and
 a WebAssembly runtime the main window's policy does not allow, so it is a
@@ -1486,7 +1498,11 @@ face never finds one: it reads the stored landmarks (`engine/pack.js`),
 and a key picture that no longer lines up is left out, never a failure of
 the face. That is also what makes a point moved by hand in the builder
 (`engine/adjust.js`) hold: it is saved as that picture's landmark and
-there is no second place a face's shape comes from. And one loop draws a face in both places (`player/live-face.js`),
+there is no second place a face's shape comes from. A face put on or
+deleted in the builder shows in Enio at once, and the page still has no
+way to say so: the main process sees the builder's request to
+`/avatar/active` answered and tells the main window to read the agent
+again, with nothing of the page's in the message. And one loop draws a face in both places (`player/live-face.js`),
 so what the builder shows is what Enio shows; a behaviour added to one
 and not the other is the bug this prevents. The kinds of key picture and
 the idle manners are closed lists held twice (`KEY_ROLES` and
@@ -1679,6 +1695,7 @@ ui/               React inspector (esbuild, no dev server)
 desktop/          Electron client
 examples/skills/  shipped example skills
 examples/apps/    the apps that come with Enio; none is added until a person adds it
+examples/faces/   the photo face that comes with Enio, called Enio; read, never written
 packs/            one folder per app Enio has actions for (README.md is the format)
 ```
 
@@ -1721,6 +1738,9 @@ which is already on the list. `ENIO_APPS_DIR` and `ENIO_BUILTIN_APPS` are
 the same two doors for Enio's own apps: the first is where a person's apps
 live (under the data dir unless set, so a redirected data dir covers it),
 the second is `examples/apps/`, redirected by a suite that makes an app up.
+`ENIO_BUILTIN_FACES` is that door for the photo face that comes with Enio:
+`avatar-faces.test.ts` points it at a folder of its own, so the faces it
+lists are the ones it made, and reads the real `examples/faces/` in one test.
 Drafts (`.drafts`) and removed apps (`.removed`) are kept under the first,
 so the suites for making and changing an app delete both variables: their
 drafts land under the redirected data dir, and the apps that ship are the

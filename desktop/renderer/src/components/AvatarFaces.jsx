@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { chooseAvatar, listAvatarFaces } from "@/lib/avatar-assets";
+import { sharedNames } from "@/lib/face/engine/pack.js";
 
 /** The time for a face saved today, the day as well for an older one. */
 function savedWhen(ms) {
@@ -54,6 +55,7 @@ export function AvatarFaces({ capability, onChanged, children = null }) {
 
   const photo = capability?.kind === "photo" ? capability.photo?.id : null;
   const builder = state?.builder ?? null;
+  const twins = sharedNames(state?.faces ?? []);
   return (
     <DropdownMenu onOpenChange={open}>
       <DropdownMenuTrigger asChild>
@@ -73,8 +75,12 @@ export function AvatarFaces({ capability, onChanged, children = null }) {
           <DropdownMenuItem key={face.id} onSelect={() => choose("photo", face.id)}>
             <Check className={photo === face.id ? undefined : "invisible"} />
             <span className="truncate">{face.name}</span>
-            {/* Every save in the builder is a face, so several share a name: when each was saved tells them apart. */}
-            {face.saved ? <span className="ml-auto shrink-0 text-xs text-muted-foreground">{savedWhen(face.saved)}</span> : null}
+            {/* A name is one face now. Faces saved under one name before that are kept, and the hour tells those apart. */}
+            {face.shipped ? (
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">comes with Enio</span>
+            ) : twins.has(face.id) && face.saved ? (
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">{savedWhen(face.saved)}</span>
+            ) : null}
           </DropdownMenuItem>
         ))}
         {state?.error ? <p className="px-2 py-1 text-xs text-destructive">{state.error}</p> : null}
