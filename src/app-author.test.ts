@@ -2065,6 +2065,14 @@ describe("nothing but a person's press reaches it", () => {
     // handoffs.ts is the other caller of a sender, and they do not reach that either.
     assert.ok(!reached.has("handoffs.ts"));
 
+    // A fourth send has a sender of its own, because it asks for a picture and not for
+    // words: the pictures a photo face is made from (avatar-generate.ts), on a press in the
+    // face builder. One caller, one route file above it, and nothing that runs by itself
+    // reaches either. What it sends is held in avatar-generate.test.ts.
+    assert.deepEqual(naming("askForPicture"), ["avatar-generate.ts", "cloud.ts"]);
+    assert.deepEqual(code.filter((file) => imports(file).includes("avatar-generate.ts")), ["routes/avatar-faces-routes.ts"]);
+    assert.ok(!reached.has("avatar-generate.ts") && !reached.has("routes/avatar-faces-routes.ts"));
+
     // And the author sends one thing through it. The whole argument list is read: cut at
     // the first bracket, `cloudText(description) + anything` read the same as the right call.
     const author = source("apps/author.ts");

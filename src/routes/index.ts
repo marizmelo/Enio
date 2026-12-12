@@ -10,6 +10,7 @@ import { handle as cloud } from "./cloud-routes.js";
 import { handle as accounts } from "./accounts-routes.js";
 import { handle as personality } from "./personality-routes.js";
 import { handle as avatar } from "./avatar-routes.js";
+import { handle as avatarFaces } from "./avatar-faces-routes.js";
 import { handle as computerApps } from "./computer-apps-routes.js";
 import { handle as apps } from "./apps-routes.js";
 import { handle as assets } from "./assets-routes.js";
@@ -31,4 +32,4 @@ export interface RouteContext {
 
 type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
 
-export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, computerApps, apps, assets, outbox, plans];
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, outbox, plans];

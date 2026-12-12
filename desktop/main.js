@@ -9,7 +9,7 @@
 "use strict";
 
 const {
-  app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, shell,
+  app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, session, shell,
   systemPreferences,
 } = require("electron");
 const path = require("node:path");
@@ -1038,6 +1038,96 @@ let endQuestion = null;
 // to consume there), so it needs the key. This is our own trusted page with no
 // remote content loaded into it.
 ipcMain.handle("get-token", () => readToken());
+
+/**
+ * The face builder's window.
+ *
+ * The builder is a page the agent serves (/avatar/builder/), with a model
+ * that reads faces and a WebAssembly runtime the main window's policy does
+ * not allow, which is why it is not a dialog in the main window. It is
+ * given less than that window in every way that counts:
+ *
+ * - No preload, so no bridge: it cannot ask for the token, a shell, a file
+ *   picker or an add-on. `fromWindow` refuses it on every channel besides.
+ * - A session of its own, kept in memory, with nothing of the main
+ *   window's in it and nothing left behind when it closes.
+ * - It never holds the agent's key. This process adds the key to a request
+ *   on its way out, and only to one for the agent's /avatar paths; a
+ *   request for anywhere else is cancelled before it leaves. So a fault in
+ *   the page can reach a person's faces and nothing else Enio has.
+ * - It cannot navigate, open a window, or be granted a permission.
+ */
+const AGENT_ORIGIN = "http://127.0.0.1:8787";
+const FACE_BUILDER_URL = `${AGENT_ORIGIN}/avatar/builder/`;
+let builderWindow = null;
+let builderSession = null;
+
+function toAvatar(url) {
+  try {
+    const u = new URL(url);
+    return u.origin === AGENT_ORIGIN && u.pathname.startsWith("/avatar/");
+  } catch {
+    return false;
+  }
+}
+
+function faceBuilderSession() {
+  if (builderSession) return builderSession;
+  // No "persist:" in the name: nothing of this session is written to disk.
+  builderSession = session.fromPartition("face-builder");
+  builderSession.webRequest.onBeforeRequest((details, done) => {
+    // What the page makes for itself (a picked file, a worker) has no address to refuse.
+    const own = details.url.startsWith("blob:") || details.url.startsWith("data:");
+    done({ cancel: !(own || toAvatar(details.url)) });
+  });
+  builderSession.webRequest.onBeforeSendHeaders((details, done) => {
+    const requestHeaders = { ...details.requestHeaders };
+    const token = toAvatar(details.url) ? readToken() : null;
+    if (token) requestHeaders.Authorization = `Bearer ${token}`;
+    done({ requestHeaders });
+  });
+  builderSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  builderSession.setPermissionCheckHandler(() => false);
+  return builderSession;
+}
+
+function openFaceBuilder() {
+  if (builderWindow && !builderWindow.isDestroyed()) {
+    builderWindow.focus();
+    return { ok: true };
+  }
+  if (!readToken()) return { ok: false, message: "Enio is still starting. Try again in a moment." };
+  builderWindow = new BrowserWindow({
+    width: 1180,
+    height: 820,
+    minWidth: 760,
+    minHeight: 520,
+    title: "Face builder",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#161615" : "#f4f4f2",
+    webPreferences: {
+      session: faceBuilderSession(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  const contents = builderWindow.webContents;
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const stay = (event, url) => {
+    if (url !== FACE_BUILDER_URL) event.preventDefault();
+  };
+  contents.on("will-navigate", stay);
+  contents.on("will-redirect", stay);
+  builderWindow.on("closed", () => {
+    builderWindow = null;
+    // A face may have been saved or picked in there: the main window reads
+    // what the agent holds now.
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("face-builder-closed");
+  });
+  builderWindow.loadURL(FACE_BUILDER_URL);
+  return { ok: true };
+}
+ipcMain.handle("open-face-builder", (event) => (fromWindow(event) ? openFaceBuilder() : { ok: false, message: "Not from the window." }));
 
 /**
  * Add-ons the app installs with one click: voice behind the composer's

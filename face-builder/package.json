@@ -1,0 +1,25 @@
+{
+  "name": "enio-face-builder",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Builds a photo face for Enio: landmarks from a portrait, an animation graph over them, and a live preview of the warped photo.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "lint": "eslint src",
+    "serve": "node serve.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.4.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "esbuild": "^0.28.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "globals": "^16.0.0"
+  }
+}

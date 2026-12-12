@@ -11015,3 +11015,168 @@ memory and its moving are now about nothing.
 the 4B and has not been replayed on it (`scripts/change-bench.mjs` is still
 unrun) or on any provider, so nothing says how a frontier model reads it.
 The window's two lines were linted and bundled, not driven.
+
+## A photo face beside the 3D head (December 2026)
+
+The owner asked for a web version of ComfyUI-SYSTMS-Pose whose result loads
+in Enio as the face, made from any photograph. What that project does is
+animate face landmarks with deterministic maths and draw them as dots; the
+photoreal heads in its demos are rendered offline by a video model on a
+12 to 16 GB GPU, a few seconds at a time, which cannot lip-sync live. "The
+face is a mesh with blend shapes, not a video model" (October 2026) still
+stands. What was built is the part that can run live: the portrait itself,
+bent by the landmarks, in WebGL.
+
+**Chosen.**
+
+- **A warped photo plus key pictures.** One portrait must work alone, and
+  does, with painted teeth and guessed lids. Other pictures of the same
+  face lend what a portrait lacks: each is lined up to the portrait by the
+  points that do not move, gives its own skin over the same mesh, and, for
+  a mouth, its inside in two pieces (one fixed to the skull, one hung from
+  the jaw). How much of each is used is read off the pose, so nothing is
+  remembered between frames.
+- **A second kind of face, not a replacement.** The 3D head stays. A
+  person picks, in a menu on the face.
+- **The builder is a sibling app the agent serves, in its own window.** It
+  needs MediaPipe's landmark model and `'wasm-unsafe-eval'`; the main
+  window's policy has neither and should not. The window has no preload,
+  an in-memory session, and reaches the agent's `/avatar` paths only, with
+  the key added by the main process.
+- **The engine lives in the renderer** (`lib/face/`), and the builder
+  aliases it. The core app must not depend on an optional app's folder.
+- **One loop for both places** (`live-face.js`). The first version had the
+  builder's loop and would have had a second in the pane.
+- **Eyes on the person while talking and for ten seconds after**, the
+  owner's ask, as a pure function of when talking began and ended, with
+  the hold kept on the face. Idle behaviour is a closed list (looking
+  around, attentive, bored, still), each one of SYSTMS-Pose's moods.
+
+**Declined.**
+
+- **Sapiens2 for landmarks** (about 2 GB, a GPU). MediaPipe's 478 points
+  with depth are a few megabytes and run in the page.
+- **A video or LivePortrait-class model in the app.** Measured and declined
+  in October; nothing changed.
+- **Loosening the main window's policy**, or a dialog in it, to host the
+  builder; **the token in the builder's page**; **a repo of its own**.
+- **three.js for the warp.** One textured mesh and a few passes is raw
+  WebGL2 and no scene graph.
+- **Telling another person's face from the portrait's.** Tried: the fit of
+  the still points is 0.067 for another frontal face and the same for the
+  right face turned eight degrees. The check is honestly about angle, and
+  says so.
+- **A tool, or the model, choosing or making a face.**
+
+**The builder speaks with Enio's voice** (added the same week). Its Speak
+box first used the computer's `speechSynthesis`, because its window
+reaches only `/avatar` and the voice is at `/v1/audio/speech`. The owner
+asked whether that was the 3D head's voice; it was not, so the builder was
+showing a mouth timed by a different voice's word events than the one Enio
+has. Declined: letting the window reach `/v1/audio/speech` (the first path
+outside `/avatar`, and the rule "only `/avatar`" is the one a test reads).
+Built: `POST /avatar/speech`, the same clip, 600 characters at a time, and
+one player for the pane and the builder. The computer's voices stay as the
+choice for a machine with no voice add-on.
+
+**Points can be moved by hand, and the builder is drawn with the window's
+components** (the same week). The owner asked whether the landmarks adjust
+to each picture (they do: found afresh on each) and whether they can be
+adjusted (they could not). Built: an editor in the builder that shows one
+picture with its points; a dragged point carries its neighbours with a
+smooth falloff over a reach the person sets (`engine/adjust.js`), because
+478 points moved one at a time is not a tool, and a point moved alone
+folds the mesh. The moving face is rebuilt when a drag ends, not during
+it: a rebuild uploads the pictures again. Declined: a second, coarser set
+of handles (corners of the mouth, lids, jaw) driving the mesh, which is
+easier to use and cannot fix the one bad point that is the usual
+complaint; storing the model's own placement in the pack so that "moved
+by hand" survives a save (the count is against where the points were when
+the picture was opened, and Find again runs the model, so the pack format
+did not change). Not checked: whether a hand-placed point makes a real
+face move better, which needs a picture the model gets wrong; every check
+moved points on a picture it had right.
+
+The builder had its own hand-written stylesheet and native controls. The
+owner asked for shadcn there too. Declined: copying the components into
+`face-builder/` (two copies drift, and the dark colours already had), and
+a second install of Radix, Tailwind and React for one page. Built: the
+build borrows `components/ui`, `lib/utils` and the colour tokens from the
+window, with one React aliased for both, and the window's Tailwind run
+over the builder's sources. The cost is that the builder cannot be built
+without the window's packages installed, which was already so for the
+lip-sync module.
+
+**Prompts for the pictures, and an image provider to make them** (the same
+week). The owner asked for prompts to generate the set with, with places
+for gender, age, style and the rest, then for that as a generator in the
+builder with "an option to generate" when a cloud model is available.
+Built: the agent writes one prompt per picture from ten short traits, the
+builder shows them with Copy, and with a key saved for OpenAI, Google or
+Grok each has a Generate that sends it (`avatar-generate.ts`; CLAUDE.md
+has what holds it). The first plan for this send had the press name a
+mark of the exact bytes shown. Declined for the reason a described change
+has none: the text is a pure function of what the press carries, so there
+is nothing to drift. Also declined:
+
+- **The builder composing the prompt**, or a box to type one. The route
+  would then send any words and any picture to a billed image model for
+  whoever holds the token. The traits are ten lines of 80 characters and
+  the kinds of picture are the closed list a face already has.
+- **Generate all.** Twelve billed requests on one press, eleven of them
+  edits of a portrait nobody has looked at yet. One press, one picture.
+- **Whoever answers the conversation as the maker**, the way a new app's
+  writer follows the chat setting. Claude makes no pictures, and a picture
+  model is another model of the provider's; it is named with the press
+  and kept beside the key.
+- **Fetching the address** a provider answers with. Grok does unless
+  asked; it is asked for the bytes, and an answer with only an address is
+  "no picture".
+- **Google's older `generateContent` form.** Its image page documents the
+  Interactions endpoint now, and that is the one written.
+- **Keeping generated pictures aside** (`.incoming/`) until kept. They are
+  handed to the builder as bytes and are nothing until the face is saved,
+  which is what a picked file is.
+- **The traits kept with the face.** They are the builder's until it is
+  closed; saving them is a change to the pack for something only the
+  builder reads.
+
+Not known: everything a real provider would show. The request bodies are
+from the references and were run against stand-ins only; OpenAI's
+reference and guide disagree on whether an edit is JSON or a form. The
+prompts have been through no image model, so whether one holds a head
+still over twelve edits, and whether a provider edits a real person's
+photograph at all, is unseen. Copy was seen putting the text on the
+clipboard in a plain browser, not in the builder's own window.
+
+**Every save is a face (12 December).** The owner asked for each save to
+be kept until deleted. A save in the builder now makes a new face, started
+from the one before with its pictures copied by the agent file for file
+(`createFace(from)`), and the list says when each was saved. Declined:
+versions inside one face (a second store with its own restore, where a
+face in the list is already something that can be picked, worn and
+deleted); sending the pictures again from the page, which draws and
+compresses each one again on every save; pruning old saves, since "until I
+delete them" was the ask, so the limit went from 24 to 100 and is said
+when it is reached. A face opened and not changed is put on with no save,
+so going back to an old one does not make a copy of it. Not built:
+deleting from the list without opening the face, and telling a person
+which saves differ only by a setting.
+
+**Not built**, in the order they were planned: the node canvas (React
+Flow), which this entry does not yet answer "A trace inspector, not a node
+canvas" for, with the kill condition that if every face keeps the default
+graph the canvas is a layer list drawn as boxes; the rest of SYSTMS-Pose's
+engine (eight of twelve moods, the brow, lip and twitch channels, its
+mouth table); the dot-video export; an add-on that builds the page and
+fetches the landmark model with a pinned hash; pictures of the head turned
+or looking aside (named in the shooting guide, used by nothing).
+
+**Not known.** How a face looks with real key photographs: every check fed
+the face a frame of itself, which lines up and is lit as no second
+photograph is. Whether the tone matching between two real pictures is
+enough. Lip-sync is from estimated word times (`voice.timings` is false),
+on a flat face that may show the error more than the 3D head does; it was
+seen moving in the dev window and not judged by ear. The packaged app has
+not opened the builder (the page is read from the checkout's
+`face-builder/dist`).

@@ -29,4 +29,8 @@ cloud.json
 
 # Inspector UI build output
 ui/dist/
+
+# Face builder: build output, and the portraits it is tried on
+face-builder/dist/
+face-builder/samples/
 __pycache__/

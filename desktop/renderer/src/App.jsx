@@ -1315,6 +1315,12 @@ export function App() {
     teardownVoiceRef.current();
     setAvatarMode("off");
   };
+  // Another face was picked, or the builder was closed: what the agent
+  // holds is read back, and the pane draws from that.
+  const refreshFaces = useCallback(() => {
+    fetchCapabilities().then(setCapabilities);
+  }, []);
+  useEffect(() => window.maple?.onFaceBuilderClosed?.(refreshFaces), [refreshFaces]);
   const installAvatar = useCallback(async () => {
     const result = await window.maple?.installAddon?.("avatar");
     if (result?.ok) {
@@ -1810,6 +1816,7 @@ export function App() {
             onExpand={() => setAvatarMode("panel")}
             onClose={hideAvatar}
             onInstall={installAvatar}
+            onFacesChanged={refreshFaces}
             className="h-full w-full"
           />
         </div>
@@ -1976,6 +1983,7 @@ export function App() {
               onCollapse={() => setAvatarMode("pip")}
               onClose={hideAvatar}
               onInstall={installAvatar}
+            onFacesChanged={refreshFaces}
               className="h-full w-full rounded-none border-0 border-l shadow-none"
             />
           </ResizablePanel>

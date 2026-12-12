@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2293 tests, no model server needed — the model is stubbed
+npm test          # 2466 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -270,9 +270,11 @@ exported keys (`tools/shell.ts`), which is a guard against the one-line read,
 not a wall: that tool runs as the person. Do not claim more than that. A hand-off run
 through a key (`startApiRun` in `handoffs.ts`) is the same job as one run
 through the person's own CLI agent: the reviewed file is what leaves, and a
-person pressed the button. There are two other sends, and each has its own
+person pressed the button. There are three other sends, and each has its own
 entry below: a draft of an app or a described change to one, held to the same and to more ("No cloud
-model stands behind Enio's own"), and the conversation itself while a person
+model stands behind Enio's own"), a picture for a photo face, which asks
+for an image and has a sender of its own ("The pictures a photo face is
+made from can be asked of an image model"), and the conversation itself while a person
 has a cloud model turned on for it ("A cloud model answers the conversation
 only while a person has it turned on"). That last one is not a press on a
 payload; it is a setting that stands, and it replaced the rule that stood
@@ -984,7 +986,9 @@ It goes with its draft, with nothing said, when the draft is added or
 discarded (`dropRun`), and it does not outlive a restart, which is known
 and left. `app-author.test.ts` holds that a send of a file, a draft or a
 described change is written in three places only, the hand-off, the author
-and `revise-app.ts` (its own entry, below), and that nothing
+and `revise-app.ts` (its own entry, below), that a picture for a face is
+asked for in a fourth by a sender of its own (`askForPicture`, one caller,
+`avatar-generate.ts`), and that nothing
 a tool, a turn, an automation or a schedule can reach leads to any of them: of
 everything those reach, the turn loop reaches `cloud.ts` through one file,
 `cloud-chat.ts`, which takes from it the one request a chat turn makes. Do
@@ -1435,6 +1439,117 @@ and dark. Not checked: the packaged app (the module unpacked from the asar
 and signed under the hardened runtime), Linux and Windows, a paste of many
 lines, a program that draws the whole screen.
 
+**A photo face is a person's photographs, made in a window that can reach
+nothing else, and picked by a press.** Enio has two kinds of face: the 3D
+head (a GLB, TalkingHead) and a photo face, a portrait bent live by
+landmarks (`desktop/renderer/src/lib/face/`), with other pictures of the
+same face lending the parts a portrait has none of (teeth, closed lids).
+Which is shown is `kind` in `avatar.json`, set by `POST /avatar/active` and
+nothing else; a photo face that cannot be read is the 3D head again
+(`activeAvatar`). Seven things not to undo. No tool, turn, automation or
+schedule reaches `avatar-faces.ts`: a face is somebody's photographs, and
+`avatar-faces.test.ts` walks the sources. Nothing in a request is a path:
+a face's id and a picture's name are made by the agent and held to their
+patterns, a picture is handed out only when its face names it, and the
+builder's files come from a closed list. A face is its folder
+(`<dataDir>/avatar/faces/<id>/`) with `face.json` written last, so
+pictures with no face are nobody's and are swept; a save names its
+revision. The builder never saves over a face: each save is a new face
+started from the one before (`createFace(from)`, which copies only the
+pictures that face names, file for file), kept until a person deletes it
+in a dialog that says which one goes. A picture that carries what a camera wrote beside it is refused
+(`pictureKind`), and the builder draws each one afresh so none does. The
+builder (`face-builder/`, served from `/avatar/builder/`) runs a model and
+a WebAssembly runtime the main window's policy does not allow, so it is a
+window of its own and never a dialog, and that window is made with less
+than the main one: no preload, a session kept in memory, navigation and
+permissions refused, every request that is not for the agent's `/avatar`
+paths cancelled, and the agent's key added by the main process on the way
+out, so the page never holds it (`openFaceBuilder` in `desktop/main.js`;
+a test reads it). Do not loosen the main window's policy to bring the
+builder in, and do not give that window a bridge. The builder's page is
+drawn with the window's own shadcn components and colours, borrowed at
+build time (`face-builder/build.mjs` lets in `components/ui`, `lib/utils`
+and `styles/tokens.css`, and uses the window's React and Tailwind), so
+nothing is copied and nothing else of the window is reachable from it;
+`tokens.css` holds tokens only, because both stylesheets import it. What it needs of Enio
+beyond faces is given a path of its own under `/avatar`, never a wider
+window: `POST /avatar/speech` is the clip `/v1/audio/speech` gives, a
+sentence at a time (`SPEECH_LIMIT`), so a face is tried on the voice it
+will have; the pane and the builder play it through one player
+(`player/clip-voice.js`) with the window's own estimate of where the words
+fall. The window that shows a
+face never finds one: it reads the stored landmarks (`engine/pack.js`),
+and a key picture that no longer lines up is left out, never a failure of
+the face. That is also what makes a point moved by hand in the builder
+(`engine/adjust.js`) hold: it is saved as that picture's landmark and
+there is no second place a face's shape comes from. And one loop draws a face in both places (`player/live-face.js`),
+so what the builder shows is what Enio shows; a behaviour added to one
+and not the other is the bug this prevents. The kinds of key picture and
+the idle manners are closed lists held twice (`KEY_ROLES` and
+`IDLE_MANNERS` in the engine, `FACE_KEY_ROLES` and `FACE_IDLE` in the
+agent) and a test holds them together. While talking or listening, and
+for the face's own hold after (ten seconds unless set), the eyes are the
+person's (`engine/attention.js`); the mouth is timed off the audio
+context's clock, the one the sound plays on. What is not known: how a
+face looks with real key pictures. Every check of the blend used a frame
+of the face itself fed back as the picture, which lines up perfectly and
+is lit the same; two photographs of a person do neither. The landmark
+model is not installed by anything (`npm run face-builder` builds the
+page, the model was put in `~/.enio/avatar/models/` by hand), nothing
+tells another person's photograph from the portrait's, and the packaged
+app has not opened the builder. Driven once in the dev window: open the
+builder, save, show the face, read a reply aloud, switch both ways.
+
+**The pictures a photo face is made from can be asked of an image model,
+and the words are the agent's.** A face wants a portrait and up to eleven
+pictures of the same head with one part changed, and somebody with no
+photographs has a model make them. `src/avatar-generate.ts` writes the
+prompt for each (`promptFor`): the portrait's from ten short things said
+about the face (`PICTURE_TRAITS`, 80 characters each, made one line), every
+other's as an edit of the portrait that says one change and nothing about
+the person. The builder's **Prompts…** shows them to be copied into any
+image tool (`POST /avatar/prompts`, which sends nothing). With a key saved
+for a provider that makes pictures, each has a Generate button (`POST
+/avatar/generate`), and that is the fourth send. Seven things not to undo.
+The words sent are `promptFor`'s and never the request's: a route that took
+any text and any picture would be the provider's API with Enio's key on it,
+for whoever holds the token. So what a press carries is a kind of picture
+from the closed list, the traits, and for every picture but the portrait
+the portrait, which leaves because it is the picture being changed; the
+builder says so beside the button, and sends it at 1024 pixels at most.
+It has no mark as a draft's text has, for the reason a described change has
+none: the text reads nothing that can move between the look and the press.
+The provider is named by the press (`by`), from those that hold a key and
+have an `image` row; a request that names nobody is refused, and the chat
+setting is never read. Once, with no second try and no second provider, and
+one picture at a time for the whole agent: a second press while one is
+being made is a 409, because each is billed, and there is no button that
+makes the set. Stop, or the window closing, ends the request. The sender is
+`askForPicture` in `cloud.ts`, with the one caller; `app-author.test.ts`
+walks for it and `avatar-generate.test.ts` holds what each provider is
+sent, that the key is taken out before any cut, and that an address in
+place of the bytes is never fetched (Grok answers with one unless asked,
+so it is asked for base64). Each provider's form is its own and was read
+from its own reference, as a row of `API_TARGETS` says it must be (`image`
+on the row, null for Anthropic, which makes none): OpenAI's two Images
+paths with the picture as a data URL in JSON, Grok's two with `image.url`,
+Google's one Interactions address with the key in its own header. The
+model is the person's setting (`pictureModels` in `cloud.json`, set by the
+model named with a press), kept apart from the model asked for words. And
+what comes back is bytes handed to the builder and nothing until the
+person saves the face: drawn afresh there like a picked file, found by the
+landmark model, and left out if the head moved. Whoever holds the bearer
+token can start one, billed; `docs/remote-access.md` says so and must keep
+saying so. Not built: making the whole set by one press, a prompt box of
+one's own, keeping the traits with the face. Not known, and it is most of
+what matters: nothing has been run against a real provider (the test and
+the browser check used stand-ins, and OpenAI's own two pages disagree on
+whether an edit is JSON or a form; the reference's JSON was taken), no
+image model has been tried with these prompts, and whether a model holds a
+head still across twelve edits, or will edit a photograph of a real person
+at all, is unseen.
+
 **A message sent while Enio replies waits its turn in the window, and the
 agent is asked one thing at a time as before.** The message box stays on
 during a reply; what is sent then is held in a list over it
@@ -1548,6 +1663,10 @@ src/
   apps/run-ask.ts "run <app>" read off the words, and what the conversation is told about the run
   apps/step-write.ts  the row a step of an automation writes or deletes: saved by the harness, or why not
   apps/layout.ts  how a person arranged an app's window: columns, the narrow list, a row's page; never read by a model
+  avatar-faces.ts  photo faces: the folder a face is, its pictures, which face is shown, the builder's files; no tool reaches it
+  avatar-generate.ts  the prompts for a face's pictures, written from a few words about it, and the press that has an image provider make one
+  (desktop/renderer/src/lib/face/  the photo face's engine and player: plain JS the window and the builder both run)
+  (face-builder/  the page a photo face is made in; served by the agent, opened in a window with no bridge)
   memory/         db, embeddings, extraction, store, traces, learning
   (desktop/terminal.js    the shells behind the window's terminal panel; the agent has no way to them)
   (desktop/appearance.js  light, dark or the system's: kept by the main process, set on the system theme)

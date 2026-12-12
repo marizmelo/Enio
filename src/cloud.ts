@@ -66,6 +66,20 @@ const CLI_TARGETS = [
  * xAI, whose reference does not name the events of a streamed Responses
  * answer at all: a hand-off reads its text either way, and a tool call
  * read by guesswork is a tool run by guesswork.
+ *
+ * `image` is how the provider is asked for a picture (askForPicture), or
+ * null where it makes none: Anthropic's API has no image generation. It is
+ * a second request style per provider and was read the same way, from each
+ * one's own reference (December 2026), because none of the three is like
+ * another. OpenAI: JSON to /images/generations, and to /images/edits with
+ * the picture as a data URL in `images[].image_url`; the answer's bytes are
+ * `data[0].b64_json` always. xAI: the same two paths, the picture as
+ * `image.url`, and base64 only when `response_format` asks for it. Google:
+ * one Interactions endpoint for both, the key in its own header with a
+ * revision beside it, the picture as an `image` block of the input, and
+ * the answer among the `model_output` step's content. `model` there is a
+ * default as it is for text, and the person's own is kept beside the key
+ * (setPictureModel).
  */
 const API_TARGETS = [
   {
@@ -80,6 +94,7 @@ const API_TARGETS = [
     model: "claude-opus-5-5",
     turns: "stream",
     keysAt: "https://platform.claude.com/settings/keys",
+    image: null,
   },
   {
     id: "openai",
@@ -95,6 +110,14 @@ const API_TARGETS = [
     model: "gpt-4o",
     turns: "stream",
     keysAt: "https://platform.openai.com/api-keys",
+    image: {
+      style: "images",
+      generate: "https://api.openai.com/v1/images/generations",
+      edit: "https://api.openai.com/v1/images/edits",
+      // The one its reference gives as the default for an edit, and calls
+      // the choice "where editing precision matters most".
+      model: "gpt-image-2.6-sunburst",
+    },
   },
   {
     // Not "gemini": that is the Gemini CLI, which a hand-off can also be
@@ -110,6 +133,12 @@ const API_TARGETS = [
     model: "gemini-4-hydrogen",
     turns: "whole",
     keysAt: "https://aistudio.google.com/apikey",
+    image: {
+      style: "interactions",
+      generate: "https://generativelanguage.googleapis.com/v1beta/interactions",
+      edit: "https://generativelanguage.googleapis.com/v1beta/interactions",
+      model: "gemini-nano-banana-3",
+    },
   },
   {
     id: "xai",
@@ -123,6 +152,12 @@ const API_TARGETS = [
     model: "grok-4.7",
     turns: null,
     keysAt: "https://console.x.ai",
+    image: {
+      style: "grok",
+      generate: "https://api.x.ai/v1/images/generations",
+      edit: "https://api.x.ai/v1/images/edits",
+      model: "grok-imagine-image-2.0",
+    },
   },
 ] as const;
 type ApiTarget = (typeof API_TARGETS)[number];
@@ -162,6 +197,8 @@ interface CloudSettings {
   keys: Record<string, string>;
   /** The model each provider is asked for, when it is not the default. */
   models: Record<string, string>;
+  /** The same for a picture, which is another model of the provider's. */
+  pictureModels: Record<string, string>;
   /** Providers whose exported key the person said to use. */
   env: Record<string, boolean>;
   /** The provider that answers chat turns in place of Enio's own model
@@ -179,13 +216,14 @@ function read(): CloudSettings {
       target: parsed.target ?? null,
       keys: parsed.keys ?? {},
       models: parsed.models ?? {},
+      pictureModels: parsed.pictureModels ?? {},
       env: parsed.env ?? {},
       // Held to the list on the way in: a hand-edited file must not name a
       // provider that cannot answer a turn.
       chat: typeof parsed.chat === "string" && API_TARGETS.some((t) => t.id === parsed.chat && t.turns !== null) ? parsed.chat : null,
     };
   } catch {
-    return { target: null, keys: {}, models: {}, env: {}, chat: null };
+    return { target: null, keys: {}, models: {}, pictureModels: {}, env: {}, chat: null };
   }
 }
 
@@ -332,11 +370,8 @@ export function setCloudEnv(provider: string, use: boolean): void {
   write({ ...settings, env });
 }
 
-/** Choose the model a provider is asked for. Empty goes back to the default. */
-export function setCloudModel(provider: string, model: string): void {
-  if (!API_TARGETS.some((t) => t.id === provider)) {
-    throw new Error(`Unknown provider "${provider}".`);
-  }
+/** A model's name as it may be kept and sent, or the reason it is not one. */
+function modelId(model: string): string {
   const clean = model.trim();
   // The box beside the key field: a key pasted into it would be stored in
   // the clear, shown back, and sent to the provider as a model name.
@@ -348,6 +383,15 @@ export function setCloudModel(provider: string, model: string): void {
   if (clean && !/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(clean)) {
     throw new Error("That does not look like a model id.");
   }
+  return clean;
+}
+
+/** Choose the model a provider is asked for. Empty goes back to the default. */
+export function setCloudModel(provider: string, model: string): void {
+  if (!API_TARGETS.some((t) => t.id === provider)) {
+    throw new Error(`Unknown provider "${provider}".`);
+  }
+  const clean = modelId(model);
   const settings = read();
   const models = { ...settings.models };
   if (clean) models[provider] = clean;
@@ -660,6 +704,169 @@ function fromResponses(api: ApiTarget, events: Array<Record<string, unknown>>): 
   }
   const state = status === "completed" ? "done" : status === "incomplete" ? "length" : "unfinished";
   return judge(api, whole || deltas, state, failed);
+}
+
+/* ─────────────────────────────────────────────── a picture asked for ── */
+
+/** A picture made for a face takes a minute or two. The answer arrives all
+ *  at once, and the runtime drops a silent connection at five minutes. */
+const PICTURE_TIMEOUT_MS = 4 * 60_000;
+/** The most that is read of an answer: a picture, in base64, in JSON. */
+const PICTURE_ANSWER_MOST = 48 * 1024 * 1024;
+
+export interface PictureSent {
+  type: "image/jpeg" | "image/png";
+  bytes: Buffer;
+}
+export type PictureAnswer = { ok: true; bytes: Buffer; type: "image/png" | "image/jpeg" | "image/webp"; by: string; model: string } | { ok: false; error: string };
+
+/** The providers that hold a usable key and can make a picture, with the
+ *  model each would be asked for. */
+export function pictureProviders(): Array<{ id: string; name: string; model: string; defaultModel: string }> {
+  const settings = read();
+  return API_TARGETS.filter((t) => t.image !== null && heldKey(settings, t).key !== null).map((t) => ({
+    id: t.id,
+    name: t.name,
+    model: pictureModelOf(settings, t),
+    defaultModel: t.image!.model,
+  }));
+}
+
+/** A hand-edited file must not put anything but a model's name in a request. */
+function pictureModelOf(settings: CloudSettings, api: ApiTarget): string {
+  const kept = settings.pictureModels[api.id];
+  return typeof kept === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,63}$/.test(kept) ? kept : (api.image?.model ?? "");
+}
+
+/** Choose the model a provider makes a picture with. Empty goes back to the default. */
+export function setPictureModel(provider: string, model: string): void {
+  const api = API_TARGETS.find((t) => t.id === provider);
+  if (!api || api.image === null) throw new Error(`"${provider}" does not make pictures.`);
+  const clean = modelId(model);
+  const settings = read();
+  const pictureModels = { ...settings.pictureModels };
+  if (clean && clean !== api.image.model) pictureModels[provider] = clean;
+  else delete pictureModels[provider];
+  write({ ...settings, pictureModels });
+}
+
+function kindOfPicture(bytes: Buffer): "image/png" | "image/jpeg" | "image/webp" | null {
+  if (bytes.length > 12 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length > 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
+/** The request each provider documents: where it goes, and what it holds. */
+function pictureRequest(api: ApiTarget, key: string, model: string, text: string, picture: PictureSent | null): { url: string; headers: Record<string, string>; body: unknown } {
+  const image = api.image!;
+  const url = picture ? image.edit : image.generate;
+  const dataUrl = picture ? `data:${picture.type};base64,${picture.bytes.toString("base64")}` : "";
+  if (image.style === "images") {
+    return {
+      url,
+      headers: { Authorization: `Bearer ${key}` },
+      // An edit is left at the size it comes out by itself, which follows
+      // the picture it was given.
+      body: picture ? { model, prompt: text, images: [{ image_url: dataUrl }], n: 1 } : { model, prompt: text, n: 1, size: "1024x1024" },
+    };
+  }
+  if (image.style === "grok") {
+    return {
+      url,
+      headers: { Authorization: `Bearer ${key}` },
+      // A URL is what it answers with unless asked, and that would be a
+      // second request to an address the provider chose.
+      body: picture
+        ? { model, prompt: text, image: { url: dataUrl, type: "image_url" }, n: 1, response_format: "b64_json" }
+        : { model, prompt: text, n: 1, response_format: "b64_json", aspect_ratio: "1:1" },
+    };
+  }
+  return {
+    url,
+    headers: { "x-goog-api-key": key, "Api-Revision": "2026-05-20" },
+    body: picture
+      ? { model, input: [{ type: "text", text }, { type: "image", mime_type: picture.type, data: picture.bytes.toString("base64") }] }
+      : { model, input: [{ type: "text", text }], response_format: { type: "image", mime_type: "image/jpeg", aspect_ratio: "1:1", image_size: "1K" } },
+  };
+}
+
+/** The picture in an answer, as base64, and anything it said in words. */
+function pictureIn(api: ApiTarget, body: unknown): { b64: string | null; said: string } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const refusal = (b.error as { message?: unknown } | undefined)?.message;
+  if (api.image!.style === "interactions") {
+    const parts = ((b.steps as Array<{ type?: unknown; content?: Array<{ type?: unknown; data?: unknown; text?: unknown }> }> | undefined) ?? [])
+      .filter((step) => step.type === "model_output")
+      .flatMap((step) => (Array.isArray(step.content) ? step.content : []));
+    const found = parts.find((part) => part.type === "image" && typeof part.data === "string");
+    const words = parts.filter((part) => part.type === "text" && typeof part.text === "string").map((part) => part.text as string).join(" ");
+    return { b64: (found?.data as string | undefined) ?? null, said: typeof refusal === "string" ? refusal : words };
+  }
+  const first = (b.data as Array<{ b64_json?: unknown }> | undefined)?.[0];
+  return { b64: typeof first?.b64_json === "string" ? first.b64_json : null, said: typeof refusal === "string" ? refusal : "" };
+}
+
+/**
+ * Ask a provider for a picture: from words alone, or from words and a
+ * picture it is to change.
+ *
+ * This is a send like the others in this file and is held to the same:
+ * the provider named, the key the person saved, the request to the
+ * provider's own address and nowhere it points, once, with no second
+ * provider behind it, and the key taken out of anything shown before that
+ * is cut. One caller (avatar-generate.ts), and nothing a tool, a turn, an
+ * automation or a schedule can reach leads to it.
+ *
+ * What comes back is bytes that are a picture, or a sentence. A provider
+ * that declines says so in its own way and none of the three documents how
+ * for this request, so an answer with no picture in it is said as that,
+ * with whatever words came with it.
+ */
+export async function askForPicture(provider: string, text: string, picture: PictureSent | null, signal?: AbortSignal): Promise<PictureAnswer> {
+  const api = API_TARGETS.find((t) => t.id === provider);
+  if (!api) return { ok: false, error: `Unknown target "${provider}".` };
+  if (api.image === null) return { ok: false, error: `${api.label} does not make pictures.` };
+  const settings = read();
+  const held = heldKey(settings, api);
+  if (!held.key) return { ok: false, error: held.why ? `${api.label}: ${held.why}.` : `No API key for ${api.label}.` };
+  const key = held.key;
+  const model = pictureModelOf(settings, api);
+  const limit = AbortSignal.timeout(PICTURE_TIMEOUT_MS);
+  const stop = signal ? AbortSignal.any([signal, limit]) : limit;
+  const request = pictureRequest(api, key, model, text, picture);
+  try {
+    const res = await fetch(request.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...request.headers },
+      body: JSON.stringify(request.body),
+      redirect: "error",
+      signal: stop,
+    });
+    if (!res.ok) return { ok: false, error: providerError(api, res.status, await res.text().catch(() => ""), key) };
+    const raw = await res.text();
+    if (raw.length > PICTURE_ANSWER_MOST) return { ok: false, error: `${api.label} answered with more than a picture's worth.` };
+    let body: unknown = null;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: `${api.label} answered with something that could not be read.` };
+    }
+    const found = pictureIn(api, body);
+    if (!found.b64) {
+      // The key out first, then the cut, as for every other answer shown.
+      const said = scrub(found.said, key).replace(/\s+/g, " ").trim().slice(0, 200);
+      return { ok: false, error: `${api.label} returned no picture.${said ? ` It said: ${said}` : ""}` };
+    }
+    const bytes = Buffer.from(found.b64, "base64");
+    const type = kindOfPicture(bytes);
+    if (!type) return { ok: false, error: `${api.label} returned something that is not a picture.` };
+    return { ok: true, bytes, type, by: api.name, model };
+  } catch (err) {
+    if (signal?.aborted) return { ok: false, error: "cancelled" };
+    if (limit.aborted) return { ok: false, error: `${api.label} took longer than four minutes and was stopped.` };
+    return { ok: false, error: scrub(`Could not reach ${api.label}: ${(err as Error).message}`, key) };
+  }
 }
 
 /* ───────────────────────────────────────────── a cloud model in chat ── */

@@ -97,6 +97,18 @@ interface Meta {
   body?: unknown;
   version?: unknown;
   sha256?: unknown;
+  /** Which kind of face is shown: the 3D head, or one made from photographs. */
+  kind?: unknown;
+  /** The photo face, when that is the kind. */
+  face?: unknown;
+}
+
+/** The sidecar, for avatar-faces.ts, which keeps which face is shown in it. */
+export function readAvatarMeta(): Meta {
+  return readMeta();
+}
+export function writeAvatarMeta(patch: Meta): void {
+  writeMeta({ ...readMeta(), ...patch });
 }
 
 function readMeta(): Meta {

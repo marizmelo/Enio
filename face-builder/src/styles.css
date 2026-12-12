@@ -1,0 +1,19 @@
+/* The face builder's stylesheet. Tailwind and the colours are the window's
+   own (build.mjs runs the window's Tailwind over this file), so this page
+   and Enio's window are drawn from one set of tokens. */
+@import "../../desktop/node_modules/tailwindcss/index.css";
+@import "../../desktop/renderer/src/styles/tokens.css";
+
+/* Classes are found by scanning: this page, and the components it borrows. */
+@source "./**/*.{js,jsx}";
+@source "../../desktop/renderer/src/components/ui/*.jsx";
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply h-dvh overflow-hidden bg-background text-foreground antialiased;
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+}

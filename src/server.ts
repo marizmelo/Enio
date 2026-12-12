@@ -137,6 +137,7 @@ import { cloudChat } from "./cloud.js";
 import { thisMachine } from "./machine.js";
 import { packStatus, setPackOn } from "./packs.js";
 import { avatarStatus } from "./avatar.js";
+import { activeAvatar, builderStatus } from "./avatar-faces.js";
 import type { Message } from "./types.js";
 
 /**
@@ -505,9 +506,14 @@ async function handle(
       voice: { transcription: whisperInstalled(), speech: config.ttsEngine !== "off", timings: false },
       // Whether there is a face to show, and whose body form it has. Absent
       // on older servers, which is how a newer window knows not to offer it.
+      // kind says which face is shown: the 3D head, or one made from
+      // photographs (then `photo` names it, with the revision that tells a
+      // window its copy is old). builder says whether the page that makes
+      // one can open here.
       avatar: (() => {
         const a = avatarStatus();
-        return { installed: a.installed, source: a.source, body: a.body };
+        const shown = activeAvatar();
+        return { installed: a.installed, source: a.source, body: a.body, kind: shown.kind, photo: shown.face, builder: builderStatus().ready };
       })(),
       // The active project, so the chip and the file menu can reflect it
       // without a second request. Null is a real answer: nothing open.

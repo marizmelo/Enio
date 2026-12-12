@@ -28,7 +28,7 @@ Read from `src/server.ts`.
 | `generated` | Which of those the open project made. |
 | `attachments` | Files attached to conversations, kept apart from the workspace's own. |
 | `voice` | Whether transcription and speech are available. |
-| `avatar` | Whether a face is installed, and its form. |
+| `avatar` | Whether a 3D head is installed and its form, which kind of face is shown (the 3D head or a photo face), and whether the face builder can open. |
 | `project` | The project open now, or null. |
 | `computerApps` | The apps on this computer that can open a file. |
 | `apps` | Enio's own apps that have been added. |
@@ -261,7 +261,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/apps` | Enio's own apps: rows, forms waiting to be saved, drafts, changes, versions, what an app does by itself. | `src/routes/apps-routes.ts`, `src/routes/computer-apps-routes.ts` |
 | `/assets` | What Enio made, each with the request that made it. | `src/routes/assets-routes.ts` |
 | `/automation` | Whether scripts marked safe may run without asking. | `src/server.ts` |
-| `/avatar` | The face. | `src/routes/avatar-routes.ts` |
+| `/avatar` | The face: the 3D head's file, the photo faces a person made and their pictures, which one is shown, the face builder's page, and the prompts for a face's pictures with the press that has an image provider make one. | `src/routes/avatar-faces-routes.ts`, `src/routes/avatar-routes.ts` |
 | `/capabilities` | The live inventory described above. | `src/server.ts` |
 | `/cloud` | Cloud models: whether a key is held (never the key), which model answers, a send a person pressed, and whether one answers the conversation. | `src/routes/cloud-routes.ts` |
 | `/commands` | Shell commands still running in the background: a list and a stop. | `src/server.ts` |

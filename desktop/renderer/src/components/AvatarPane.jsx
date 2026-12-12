@@ -6,16 +6,23 @@ import { clearSpeechSink, onSpeaking, setSpeechSink } from "@/lib/speech";
 import { createAvatarSink } from "@/lib/avatar-sink";
 import { createTalkingHead, disposeTalkingHead } from "@/lib/avatar-head";
 import { loadAvatarModel } from "@/lib/avatar-assets";
+import { createPhotoHead, loadPhotoFace } from "@/lib/avatar-photo";
 import { AvatarTalk } from "@/components/AvatarTalk";
+import { AvatarFaces } from "@/components/AvatarFaces";
 
 /**
  * Enio's face.
  *
  * A view, not a source of truth: the director in App decides what the face
  * does from the events the window already receives, and this component
- * carries the commands out on a TalkingHead instance held in a ref. It is
- * mounted outside the message list on purpose -- every bubble re-renders
- * per token, and a WebGL scene must not.
+ * carries the commands out on the head held in a ref. It is mounted outside
+ * the message list on purpose -- every bubble re-renders per token, and a
+ * WebGL scene must not.
+ *
+ * There are two kinds of head and a person picks which (the Faces menu):
+ * the 3D one, a TalkingHead instance, and a photo face (lib/avatar-photo).
+ * Both answer to the same few calls, so the director and the speech sink
+ * are the same for either.
  *
  * While mounted, spoken sentences are routed through the head (see
  * speech.js), so the mouth and the sound share one clock. On unmount the
@@ -42,7 +49,7 @@ function gaze(head, target) {
 }
 
 export const AvatarPane = forwardRef(function AvatarPane(
-  { mode = "pip", capability, director, speakReplies, voice = null, onExpand, onCollapse, onClose, onInstall, className },
+  { mode = "pip", capability, director, speakReplies, voice = null, onExpand, onCollapse, onClose, onInstall, onFacesChanged, className },
   ref,
 ) {
   const nodeRef = useRef(null);
@@ -50,14 +57,22 @@ export const AvatarPane = forwardRef(function AvatarPane(
   const sinkRef = useRef(null);
   const installed = Boolean(capability?.installed);
   const body = capability?.body ?? "M";
-  const [phase, setPhase] = useState(installed ? "loading" : "setup");
+  // The photo face to show, when that is the kind picked. Its revision is
+  // part of what it is: saved again in the builder, it is loaded again.
+  const photoId = capability?.kind === "photo" ? (capability.photo?.id ?? null) : null;
+  const photoRev = photoId ? capability.photo.rev : 0;
+  const usable = installed || Boolean(photoId);
+  const [phase, setPhase] = useState(usable ? "loading" : "setup");
   const [setup, setSetup] = useState(null); // null | "installing" | "failed"
 
   const apply = (cmd) => {
     const head = headRef.current;
-    if (!head || !head.armature) return;
+    if (!head) return;
     try {
-      if (cmd.cmd === "mood") head.setMood(cmd.mood);
+      // A photo face carries commands out itself.
+      if (head.apply) head.apply(cmd);
+      else if (!head.armature) return;
+      else if (cmd.cmd === "mood") head.setMood(cmd.mood);
       else if (cmd.cmd === "gesture") head.playGesture(cmd.name, 2);
       else if (cmd.cmd === "gaze") gaze(head, cmd.target);
       else if (cmd.cmd === "listening") {
@@ -71,19 +86,39 @@ export const AvatarPane = forwardRef(function AvatarPane(
   useImperativeHandle(ref, () => ({ apply }));
 
   useEffect(() => {
-    if (!installed || !nodeRef.current) return undefined;
+    if (!nodeRef.current) return undefined;
+    if (!usable) {
+      // The face that was showing is gone (deleted, or the 3D head picked
+      // with none set up): back to the card that offers one.
+      setPhase("setup");
+      return undefined;
+    }
     let cancelled = false;
     setPhase("loading");
-    const head = createTalkingHead(nodeRef.current, { view: VIEW[mode] ?? "head", rotate: mode === "panel" });
+    let head;
+    try {
+      head = photoId ? createPhotoHead(nodeRef.current, { compact: mode === "pip" }) : createTalkingHead(nodeRef.current, { view: VIEW[mode] ?? "head", rotate: mode === "panel" });
+    } catch (err) {
+      // No WebGL to draw on. The words still arrive.
+      console.error("[avatar]", err);
+      setPhase("error");
+      return undefined;
+    }
     headRef.current = head;
     (async () => {
       try {
-        const { url } = await loadAvatarModel();
-        // avatarIgnoreCamera: the library's "look at the camera" folds the
-        // camera's own rotation and the pose chain into a head turn, which in
-        // a small embedded canvas left the face yawed to one side. Looking
-        // straight out of the canvas is looking at the person.
-        await head.showAvatar({ url, body, avatarMood: "neutral", lipsyncLang: "en", avatarIgnoreCamera: true });
+        if (photoId) {
+          const loaded = await loadPhotoFace(photoId, photoRev);
+          if (cancelled) return;
+          head.showFace(loaded);
+        } else {
+          const { url } = await loadAvatarModel();
+          // avatarIgnoreCamera: the library's "look at the camera" folds the
+          // camera's own rotation and the pose chain into a head turn, which in
+          // a small embedded canvas left the face yawed to one side. Looking
+          // straight out of the canvas is looking at the person.
+          await head.showAvatar({ url, body, avatarMood: "neutral", lipsyncLang: "en", avatarIgnoreCamera: true });
+        }
         if (cancelled) return;
         head.start();
         const sink = createAvatarSink(head);
@@ -144,12 +179,16 @@ export const AvatarPane = forwardRef(function AvatarPane(
         sinkRef.current.dispose();
         sinkRef.current = null;
       }
-      disposeTalkingHead(head);
+      if (photoId) head.dispose();
+      else disposeTalkingHead(head);
       headRef.current = null;
     };
     // apply reads refs only, and director is a stable ref-held object, so
     // neither is a dependency.
-  }, [installed, body, mode]);
+  }, [usable, body, mode, photoId, photoRev]);
+
+  // Shown only by an agent that knows of photo faces.
+  const faces = capability?.faces ? <AvatarFaces capability={capability} onChanged={onFacesChanged} /> : null;
 
   // A face that failed to load used to render nothing, on the reasoning
   // that a broken face is worse than no face. That still holds for the
@@ -163,13 +202,14 @@ export const AvatarPane = forwardRef(function AvatarPane(
           <ScanFace className="size-6" />
           <p>The face could not load. You can still talk.</p>
         </div>
-        {onClose && (
-          <div className="absolute right-1 top-1">
+        <div className="absolute right-1 top-1 flex gap-0.5">
+          {faces}
+          {onClose && (
             <TipButton tip="Hide" className="size-6" onClick={onClose}>
               <X className="size-3" />
             </TipButton>
-          </div>
-        )}
+          )}
+        </div>
         <AvatarTalk voice={voice} compact={mode === "pip"} />
       </div>
     );
@@ -203,9 +243,13 @@ export const AvatarPane = forwardRef(function AvatarPane(
             </button>
           )}
           <p className="text-[10px]">or: enio avatar use &lt;file.glb&gt;</p>
+          {capability?.faces && <p className="text-[10px]">or make one from a photo, in the Faces menu above</p>}
         </div>
       )}
-      <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+      {/* Kept showing while its menu is open (focus is inside it then), and
+          for a keyboard, which has no hover. */}
+      <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
+        {faces}
         {mode === "pip" && onExpand && (
           <TipButton tip="Expand" className="size-6" onClick={onExpand}>
             <Maximize2 className="size-3" />

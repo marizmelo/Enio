@@ -135,14 +135,180 @@ clips keep the error small. When the speech route can also return
 per-phoneme timing, the face will use it; `capabilities.voice.timings`
 says whether it can.
 
+## A face from a photo
+
+The 3D head is one kind of face. The other is a photograph: a portrait
+that is bent, live, by the same events that drive the 3D head. It blinks,
+breathes, looks about, mouths the words, and wears the same moods. You
+pick which one Enio wears, and can go back at any time.
+
+**Choosing.** Hover the face and open **Faces** (the person icon). The
+menu lists **3D head** and every photo face you have saved, with a tick on
+the one showing. Picking one changes it at once.
+
+**Making one.** **Faces → Face builder…** opens the builder in a window of
+its own. Choose a portrait, give the face a name, and press **Save and use
+in Enio**. A face cannot be saved without both, and the builder says which
+is missing. The builder shows the face moving exactly as Enio will draw it,
+and its **Speak** box says a line in Enio's own voice, with the lips timed
+as they are in Enio. Without the voice add-on it offers the computer's
+voices instead, which try the mouth and are not what Enio sounds like.
+
+**Every save is kept.** A save never writes over the face it was made
+from: it becomes a face of its own, and the one before stays in the list.
+The builder's list and the **Faces** menu say when each was saved, newest
+first, so several of one name are told apart. To go back, pick an earlier
+one in the builder (it opens as it was saved) and press **Use in Enio**,
+or pick it in the **Faces** menu. A save of the face Enio is wearing
+becomes the face it wears. Nothing is removed until you open a face in the
+builder and press **Delete…**, which asks first and says which one goes.
+There is room for 100; past that, delete one to save another. The builder
+opens on the face Enio is wearing.
+
+One portrait is enough. The best portrait is straight on, looking at the
+camera, mouth closed, the whole head in the frame, on a plain background.
+The eyes follow where the photograph looks: a portrait that glances aside
+gives a face that never quite meets your eye.
+
+**More pictures of the same face** make it better, because a closed mouth
+has no teeth to show and open eyes have no eyelids. Each extra picture
+lends the part it shows: its teeth when the mouth opens that way, its lids
+when the eyes close. Add several at once, named for what they show, or one
+at a time beside its kind:
+
+| File name | What it shows |
+|---|---|
+| `mouth-ah` | Mouth open, as in "ah" |
+| `mouth-ee` | Teeth together, lips apart, as in "ee" |
+| `mouth-oo` | Lips rounded, as in "oo" |
+| `mouth-mm` | Lips pressed together |
+| `mouth-ff` | Lower lip under the upper teeth |
+| `smile`, `smile-teeth` | A smile, mouth closed and teeth showing |
+| `eyes-closed`, `eyes-half` | Eyes shut, and half shut |
+| `brows-up`, `brows-down` | Brows raised, and drawn together |
+
+Take them in one sitting: the same camera position, light, hair and
+background, changing only the part named. `mouth-ah` and `mouth-ee` matter
+most, then `eyes-closed`. A picture whose head is turned or tilted
+differently from the portrait is left out, and the builder says so beside
+it; the rest of the face is unaffected.
+
+**With no photographs.** An image model can make the set, and what it has
+to be told is exact: straight on, the whole head in the frame, a flat
+background, and for every picture after the first "this same picture, with
+only the mouth changed". **Prompts…**, under the portrait, writes those
+for you. Say what the face looks like in a few words (gender, age,
+ethnicity, skin, hair, eyes, features, clothing, background, style; leave
+blank whatever you do not care about) and it gives one prompt for the
+portrait and one for each picture in the table above, each with a **Copy**
+button, and **Copy all**. Use them in any image tool: make the portrait
+first, then give that portrait back with each of the other prompts, which
+are written as edits of it. There is also a list of what to leave out, for
+a tool that has a box for that.
+
+If a key is saved under **Connections → Cloud models** for OpenAI, Google
+or Grok, each prompt also has a **Generate** button, and the picture that
+comes back lands in its place like one you picked. Claude's API makes no
+pictures, so its key adds nothing here. What to know before pressing:
+
+- Each press is one request to the provider you chose, billed to your key.
+  There is no button that makes the whole set: twelve pictures are twelve
+  presses, one at a time, and **Stop** ends the one under way.
+- It sends the prompt you see. For every picture but the portrait it also
+  sends the portrait, at up to 1024 pixels, because that is the picture
+  being changed. If your portrait is a photograph of you, that photograph
+  goes to the provider.
+- The model asked is shown beside the provider and can be changed; what
+  you type is kept for next time.
+- Nothing is saved until you save the face. Look at each picture first:
+  one whose head moved is left out of the face, as any picture is, and a
+  provider may decline to edit a photograph of a real person.
+
+The request forms are written from each provider's reference. None has
+been run against a real provider yet, and no image model has been tried
+with these prompts.
+
+**When a point is in the wrong place.** The builder finds the face in
+each picture by itself: 478 points, placed afresh on every picture you
+add. Now and then one lands badly, such as a lip corner in a shadow or an
+eyelid under a fringe, and the face moves oddly there. Press the target
+beside a picture to see its points over it, and drag any of them to where
+it belongs.
+
+- The points near the one you drag come along, so one pull moves a whole
+  lip or lid. **Pull** sets how far that reaches, down to one point alone.
+- **Eyes**, **Brows**, **Mouth**, **Nose** and **Outline** show one part
+  close up and leave the rest alone.
+- The arrow keys move the chosen point a pixel at a time, and `[` and `]`
+  choose the one before or after it.
+- **Undo** steps back, and **Find again** puts every point back where the
+  builder finds it.
+- The face beside the picture moves with your points as you go. If a point
+  is taken past its neighbours the builder says the face folds there.
+
+What you moved is saved with the face.
+
+**How it behaves** is kept with the face:
+
+- **While idle** — *Looking around* (the default), *Attentive*, *Bored*
+  (heavy lids, slow), or *Still* (it blinks and breathes and nothing else).
+- **Eyes on you** — while Enio talks or listens it looks straight at you,
+  and keeps looking for this many seconds after the last word (10 unless
+  you change it) before its eyes wander again.
+- **Eyes follow the pointer** — with the pointer over the face, its eyes
+  follow it. On unless you turn it off, under **In Enio** or **Try it**.
+- **Compact zoom** — how many times bigger the head is drawn when the
+  avatar is in its small size than in the panel. It starts at 1.50, half
+  as big again, so the face fills the thumbnail and not the air round it;
+  1.00 is the same framing in both. **Show as compact** draws the
+  builder's face that way while you set it, and is for that page only.
+- **Teeth up / down** — where the teeth sit behind the lips. They are
+  placed from the lips' edges by one rule, and on some faces that shows
+  too much of them or too little. To the right the top teeth go up and
+  the bottom teeth go down by the same amount; to the left they come
+  together. It is under **In Enio** and again under **Try it**, *By
+  hand*, beside the control that opens the mouth.
+- **Lip movement** — how far the lips move for each sound. The
+  shapes are one size for every face, and on some portraits that pulls the
+  lips thin or wide where at rest they are the photograph's own. Turn it
+  down until talking looks like the same mouth; lips still close fully on
+  b, m and p.
+
+**Setting the builder up.** It is not an add-on yet. `npm run face-builder`
+in the Enio folder builds its page, and the model that finds a face in a
+picture (MediaPipe's `face_landmarker.task`, about 4 MB) goes in
+`~/.enio/avatar/models/`. Until both are there the menu says which is
+missing. The model runs in the builder only, on this computer; a saved
+face needs neither to be shown.
+
+**Where it is kept.** `~/.enio/avatar/faces/<id>/`: the pictures, and
+`face.json` with where the face is in each. Pictures are drawn afresh
+before they are stored, so what a camera wrote into the file (where, when,
+on what) is not kept, and the agent refuses a picture that carries any.
+Deleting a face in the builder deletes its pictures.
+
 ## Privacy
 
 The model file is a local file served to the window over the authed
 loopback route, like every other request. The face reads events already in
 the window. Nothing leaves the machine.
 
+A photo face is photographs of a person, kept unencrypted under
+`~/.enio/avatar/faces/` and served over the same authed route. The builder
+finds the face on this computer, and its window can reach Enio's `/avatar`
+paths and nothing else.
+
+One thing can leave, and only when you press it: **Generate** in the
+builder's **Prompts…** sends the prompt shown, and for every picture but
+the portrait the portrait itself, to the image provider you picked, with
+the key you saved for it. Nothing else does: no tool, automation or
+schedule can start it, and it never happens because a key is saved.
+
 ## Limitations
 
 - Lip-sync is approximate (see above) and the shape rules are English.
+- A photo face is a photograph bent, not a head: it turns a few degrees
+  and no further, it has no shoulders (so no shrug), and with one portrait
+  alone the teeth are painted and the closed eyes are a guess.
 - The face lives inside the chat window. A floating always-on-top
   companion window is a later step.

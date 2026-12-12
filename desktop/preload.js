@@ -25,6 +25,21 @@ contextBridge.exposeInMainWorld("maple", {
     return ipcRenderer.invoke("get-token");
   },
 
+  /**
+   * Opens the face builder in a window of its own. That window gets no
+   * bridge: it is a page the agent serves, and it can reach only the agent's
+   * /avatar paths. Resolves { ok, message }.
+   */
+  openFaceBuilder() {
+    return ipcRenderer.invoke("open-face-builder");
+  },
+  /** Told when the builder's window closes, so the face shown can be read again. */
+  onFaceBuilderClosed(callback) {
+    const handler = () => callback();
+    ipcRenderer.on("face-builder-closed", handler);
+    return () => ipcRenderer.removeListener("face-builder-closed", handler);
+  },
+
   /** One-time voice setup, run from the composer's not-yet-installed mic. */
   installVoice() {
     return ipcRenderer.invoke("install-voice");
