@@ -365,12 +365,15 @@ this computer, until you turn it off.
 
 **It is off until you turn it on.** Saving a key does not turn it on.
 
-**To turn it on:** open the model menu in the status bar. Under **Who
-answers**, pick **Claude API**, **OpenAI API** or **Gemini API** (only the
+**To turn it on:** open the model menu in the status bar. It is one list,
+**Who answers**, with one mark, on whichever model answers you. Under
+**Cloud**, pick **Claude API**, **OpenAI API** or **Gemini API** (only the
 ones that hold a key are listed; with none, **Add a key to use a cloud
-model…** opens the place to save one). To turn it off, pick **This
-computer** in the same menu. While it is on, the name in the status bar is
-the cloud model's, with a cloud beside it.
+model…** opens the place to save one). To turn it off, pick a model under
+**On this computer** in the same menu: the one marked **loaded** answers at
+once, and another is loaded first, which takes a minute or so. While a
+cloud model is on, the name in the status bar is the cloud model's, with a
+cloud beside it.
 
 **What changes while it is on:**
 
@@ -400,7 +403,8 @@ a cloud conversation. So does what Enio saves to memory after a reply.
 cloud model answers your conversations, it also writes the draft of a new
 app and a described change in the [app editor](apps.md), and a line there
 says so. It is still a press of yours each time, with what is sent said
-beside it. To have Enio's own model write one, pick **This computer** first.
+beside it. To have Enio's own model write one, pick a model under **On
+this computer** first.
 
 **If the provider fails**, the reply says so, and that Enio's own model was
 not asked instead. Nothing switches over on its own in either direction.

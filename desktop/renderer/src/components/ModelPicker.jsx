@@ -12,6 +12,9 @@ import { currentModel, switchModel } from "@/lib/recipes";
 import { ModelsDialog } from "@/components/ModelsDialog";
 import { CLOUD_CHANGED, fetchCloud, saveCloudChat } from "@/lib/cloud";
 
+// A group's heading and the one sentence under it: what a press there means.
+const GROUP = "text-[11px] leading-snug font-normal whitespace-normal text-muted-foreground";
+
 /**
  * Which model the machine runs, switchable from the window.
  *
@@ -31,6 +34,22 @@ import { CLOUD_CHANGED, fetchCloud, saveCloudChat } from "@/lib/cloud";
  * the bar is the cloud model's, with a cloud beside it. Turning it on is
  * one press and stays until it is turned off; the model on this computer
  * keeps running underneath, and is what answers again the moment it is.
+ *
+ * So the menu is one list with one mark. It was two: "Who answers" with a
+ * row for this computer and a row per provider, and under it the models on
+ * disk with a mark of their own. The local model was named twice and two
+ * rows were marked, and with a cloud model on the second mark read as the
+ * one answering. Now a model on this computer is a row, a provider is a
+ * row, and the mark is on whichever answers. Pressing a local model means
+ * "this answers": the cloud model is turned off first, which is taking a
+ * consent back and safe to do unasked, and then the model is loaded if it
+ * is not the one already there. The local model that is loaded wears a
+ * badge saying so whoever answers. It was drawn only while a cloud model
+ * was on, where the mark is elsewhere, and the owner read its absence
+ * after switching back as the model's name not having come up: which one
+ * is loaded and which one answers are two facts, and with a cloud model on
+ * they are two rows. Automations and schedules run on the loaded one, and
+ * it is what a press returns to with no wait.
  */
 export function ModelPicker({ backendReady }) {
   const [current, setCurrent] = useState(null);
@@ -86,6 +105,8 @@ export function ModelPicker({ backendReady }) {
     return () => window.removeEventListener(CLOUD_CHANGED, refresh);
   }, [refresh]);
 
+  // Says whether it took, so a press that goes on to load a model does not
+  // do so behind a cloud model that is still answering.
   const answerWith = async (provider) => {
     setError("");
     try {
@@ -93,8 +114,10 @@ export function ModelPicker({ backendReady }) {
       setCloud(data.chat ?? null);
       setProviders((data.targets ?? []).filter((t) => t.canChat));
       window.dispatchEvent(new CustomEvent(CLOUD_CHANGED));
+      return true;
     } catch (err) {
       setError(String(err?.message ?? err));
+      return false;
     }
   };
 
@@ -127,6 +150,20 @@ export function ModelPicker({ backendReady }) {
     }
   };
 
+  // The models on this computer that can be pressed. With the model fixed,
+  // only the one that runs; and the one that runs is always among them,
+  // whatever the listing of what is on disk says.
+  const locals = fixed ? [current] : available.includes(current) ? available : [current, ...available];
+
+  // "This one answers." The cloud model goes first: left on, the model
+  // would load behind it and the conversation would still be leaving.
+  const answerHere = async (id) => {
+    if (switching) return;
+    if (cloud && !(await answerWith(null))) return;
+    // The trigger's title carries the error; the dialog is who needs the throw.
+    if (id !== current) await pick(id).catch(() => {});
+  };
+
   return (
     <>
       {/* Refetched at every open: the dialog behind this menu deletes and
@@ -151,27 +188,69 @@ export function ModelPicker({ backendReady }) {
           {cloud && <Cloud className="size-3 shrink-0" data-testid="model-cloud-on" />}
           <span className="truncate">{switching ? "switching…" : cloud ? cloud.model : shortName(current)}</span>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          {/* Who answers the conversation. First, because while a cloud
-              model is on it is the thing to know and the thing to undo. */}
-          <DropdownMenuLabel className="max-w-64 text-xs font-normal whitespace-normal">
-            <span className="block font-medium">Who answers</span>
-            {cloud
-              ? `A cloud model. Each message, and what Enio's tools return for it, is sent to the provider and billed to your key.`
-              : "The model on this computer. Nothing leaves it."}
+        <DropdownMenuContent align="start" className="w-72">
+          <DropdownMenuLabel className="text-xs">Who answers</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className={GROUP}>
+            <span className="block font-medium text-foreground">On this computer</span>
+            Nothing leaves it.
+            {!fixed && locals.length > 1 ? " Another model takes a minute or so to load." : ""}
           </DropdownMenuLabel>
-          <DropdownMenuItem className="text-xs" onClick={() => answerWith(null)} data-testid="answer-local">
-            <span className="w-3">{cloud ? "" : "•"}</span>
-            This computer ({shortName(current)})
-          </DropdownMenuItem>
+          {locals.map((id) => {
+            const loaded = id === current;
+            return (
+              <DropdownMenuItem
+                key={id}
+                disabled={switching}
+                onClick={() => answerHere(id)}
+                className="text-xs"
+                data-testid={loaded ? "answer-local" : "answer-local-other"}
+              >
+                <span className="w-3 shrink-0" data-testid={loaded && !cloud ? "answers" : undefined}>
+                  {loaded && !cloud ? "•" : ""}
+                </span>
+                <span className="truncate">{shortName(id)}</span>
+                {loaded ? (
+                  <span
+                    className="ml-auto shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-px text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
+                    title={
+                      cloud
+                        ? "Still loaded on this computer. Automations and schedules run on it."
+                        : "Loaded on this computer."
+                    }
+                    data-testid="local-loaded"
+                  >
+                    loaded
+                  </span>
+                ) : null}
+              </DropdownMenuItem>
+            );
+          })}
+          {/* A model server Enio did not start, or a model fixed at launch:
+              the other models on disk are not offered, because picking one
+              saved a choice this Enio would not act on. The reason stands
+              where the list was. */}
+          {fixed ? (
+            <DropdownMenuLabel className={GROUP} data-testid="model-fixed">
+              {fixed}
+            </DropdownMenuLabel>
+          ) : null}
+          <DropdownMenuSeparator />
+          {/* Said whether or not one is on: it is what a press here starts. */}
+          <DropdownMenuLabel className={GROUP}>
+            <span className="block font-medium text-foreground">Cloud</span>
+            Each message, and what Enio&apos;s tools return for it, is sent to the provider and billed to your key.
+          </DropdownMenuLabel>
           {providers
             .filter((t) => t.available || t.id === cloud?.id)
             .map((t) => (
               <DropdownMenuItem key={t.id} className="text-xs" onClick={() => answerWith(t.id)} data-testid={`answer-${t.id}`}>
-                <span className="w-3">{cloud?.id === t.id ? "•" : ""}</span>
-                <Cloud className="size-3" />
-                {t.name}
-                {t.model ? <span className="text-muted-foreground">{t.model}</span> : null}
+                <span className="w-3 shrink-0" data-testid={cloud?.id === t.id ? "answers" : undefined}>
+                  {cloud?.id === t.id ? "•" : ""}
+                </span>
+                <Cloud className="size-3 shrink-0" />
+                <span className="shrink-0">{t.name}</span>
+                {t.model ? <span className="truncate text-muted-foreground">{t.model}</span> : null}
               </DropdownMenuItem>
             ))}
           {!providers.some((t) => t.available) && (
@@ -180,39 +259,10 @@ export function ModelPicker({ backendReady }) {
               onClick={() => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"))}
               data-testid="answer-add-key"
             >
-              <span className="w-3" />
+              <span className="w-3 shrink-0" />
               <KeyRound className="size-3" />
               Add a key to use a cloud model…
             </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          {/* A model server Enio did not start, or a model fixed at launch:
-              the models on disk are not offered, because picking one saved
-              a choice this Enio would not act on. The reason stands where
-              the list was. */}
-          {fixed ? (
-            <DropdownMenuLabel className="max-w-64 text-xs font-normal whitespace-normal" data-testid="model-fixed">
-              <span className="block font-medium">{shortName(current)}</span>
-              {fixed}
-            </DropdownMenuLabel>
-          ) : (
-            <>
-              <DropdownMenuLabel className="text-xs">
-                Model — switching reloads the weights (a minute or so)
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {available.map((id) => (
-                <DropdownMenuItem
-                  key={id}
-                  disabled={switching}
-                  onClick={() => pick(id)}
-                  className="text-xs"
-                >
-                  <span className="w-3">{id === current ? "•" : ""}</span>
-                  {shortName(id)}
-                </DropdownMenuItem>
-              ))}
-            </>
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
