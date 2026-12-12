@@ -7,7 +7,7 @@
 // the one Enio wears; opened on its own it is a preview and says so.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Crosshair, WandSparkles, X } from "lucide-react";
+import { ChevronRight, Crosshair, WandSparkles, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { IDLE_MANNERS } from "@face/engine/attention.js";
 import { buildFace } from "@face/engine/face.js";
 import { KEY_ROLES, LOOSE_FIT, attachKeys, buildKey, roleOfName } from "@face/engine/keys.js";
-import { COMPACT_ZOOM, DEFAULT_LOOK, PACK_FORMAT, TEETH_APART_MOST, packPoints, unpackPoints } from "@face/engine/pack.js";
+import { COMPACT_ZOOM, DEFAULT_LOOK, PACK_FORMAT, TEETH_APART_MOST, packPoints, twinOf, unpackPoints } from "@face/engine/pack.js";
 import { MOUTH_REACH, mouthAt, speechLife } from "@face/engine/visemes.js";
 import { createLiveFace } from "@face/player/live-face.js";
 import { drawDots } from "@face/player/dots-renderer.js";
@@ -249,6 +249,8 @@ export default function App() {
   // What is said about the face for an image model, kept here so that
   // closing the dialog loses none of it.
   const [describing, setDescribing] = useState(false);
+  // Whether the other pictures are shown: one portrait is a face, so not until asked for.
+  const [more, setMore] = useState(false);
   const [traits, setTraits] = useState({});
   const loaded = Boolean(pictures.neutral);
 
@@ -524,12 +526,14 @@ export default function App() {
     if (!pictures.neutral || !name.trim() || saving) return;
     setSaving(wear ? "wear" : "save");
     setTold("");
+    let made = null;
     try {
       // Every save is a face of its own, and the one it was made from stays in
       // the list until a person deletes it. The new folder starts with the
       // pictures of the one before, as they are kept.
       const from = saved?.id ?? null;
       const id = (await enio.createFace(from)).id;
+      made = id;
       const images = [];
       const kept = [];
       const gains = Object.fromEntries(now.current.keys.map((key) => [key.role, key.gain]));
@@ -565,6 +569,7 @@ export default function App() {
         picture.file = file;
         picture.home = id;
       }
+      made = null;
       setSaved({ id, rev: result.rev });
       // The name as it was kept, so the field shows what the list will.
       setName(name.trim());
@@ -575,6 +580,13 @@ export default function App() {
       await refresh();
     } catch (err) {
       setTold(err.issues?.length ? err.issues.join(" ") : err.message);
+      // A save Enio refused (a name this portrait already has, a picture it
+      // will not take) leaves a folder that is no face: it is taken away now,
+      // so a few refusals do not count toward the faces there is room for.
+      if (made) enio.deleteFace(made).catch(() => {});
+      // The list as it is now: a refusal for a name already taken is then
+      // said under the name field too, and Save waits for another name.
+      refresh();
     } finally {
       setSaving("");
     }
@@ -630,8 +642,18 @@ export default function App() {
   // What a face cannot be saved without, said in words while it is missing:
   // a button that is only switched off does not say why.
   const needs = [loaded ? "" : "choose a portrait", name.trim() ? "" : "give the face a name"].filter(Boolean);
-  const canSave = !needs.length;
+  // A save is a new face, so this name on this portrait would be two rows of
+  // the list told apart by the hour alone. Known here only for a portrait
+  // that is already a saved file; for one just chosen, Enio says it at the save.
+  const twin = changed && loaded ? twinOf(faces.faces, name, pictures.neutral?.file) : null;
+  const canSave = !needs.length && !twin;
   const editable = editing && pictures[editing] ? editing : null;
+  const extras = Object.keys(KEY_ROLES).filter((role) => pictures[role]).length;
+  // A face that has some is shown with them: a picture in use and out of sight
+  // would change the face with nothing on the page saying why. Shut again for
+  // a face with none, which is the one portrait it was meant to be.
+  const hasExtras = extras > 0;
+  useEffect(() => setMore(hasExtras), [hasExtras]);
   const voiceOptions = [...(faces.speech ? [[ENIO, "Enio's voice"]] : []), ...voices.map((v) => [v.name, v.name])];
   const heardNow = voiceTold
     ? `${voiceTold} Pick one of the computer's voices to try the mouth without it.`
@@ -704,7 +726,7 @@ export default function App() {
           <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
             <div className="px-4 pt-3">
               <TabsList className="w-full">
-                <TabsTrigger value="pictures">Pictures</TabsTrigger>
+                <TabsTrigger value="pictures">Portrait</TabsTrigger>
                 <TabsTrigger value="enio">In Enio</TabsTrigger>
                 <TabsTrigger value="try">Try it</TabsTrigger>
               </TabsList>
@@ -731,21 +753,33 @@ export default function App() {
                 </div>
                 {enio.IN_ENIO ? (
                   <div className="flex items-center gap-2">
-                    <Hint className="min-w-0 flex-1">No photographs? Describe the face and get a prompt for each picture, to copy or to have made here.</Hint>
+                    <Hint className="min-w-0 flex-1">No photograph? Describe the face and get a prompt for its portrait, to copy or to have made here.</Hint>
                     <Button type="button" variant="outline" size="sm" onClick={() => setDescribing(true)}>
                       <WandSparkles />
-                      Prompts…
+                      Prompt…
                     </Button>
                   </div>
                 ) : null}
+                <Hint>The portrait is all a face needs: the blink, the mouth and the teeth are drawn from it.</Hint>
                 <Separator />
-                <div className="flex items-center justify-between gap-2">
-                  <Heading>More of the same face</Heading>
+                {/* Shut until asked for: one portrait is the face, and these only add to it.
+                    Open by itself for a face that already has some, so they are not hidden. */}
+                <details className="group/more" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open/more:rotate-90" />
+                    <Heading>Advanced: more pictures of the same face</Heading>
+                    <span className="ml-auto text-[11px] text-muted-foreground">{extras ? `${extras} added` : "optional"}</span>
+                  </summary>
+                  <div className="space-y-3 pt-3">
+                <Hint>
+                  Other pictures of the same head with one part changed (a mouth open, the eyes shut) lend the face real teeth and lids where the portrait has none. Each is optional and none is needed.
+                </Hint>
+                <div className="flex items-center gap-2">
+                  <Hint className="min-w-0 flex-1">Several at once: each file's name says what it is (mouth-ah, eyes-closed, …). Or add one beside its kind.</Hint>
                   <FileButton multiple disabled={!loaded} onFiles={(files) => takeFiles(files)}>
                     Add several…
                   </FileButton>
                 </div>
-                <Hint>Several at once: each file's name says what it is (mouth-ah, eyes-closed, …). Or add one beside its kind.</Hint>
                 <ul className="space-y-1">
                   {Object.entries(KEY_ROLES).map(([role, spec]) => {
                     const off = notes[role]?.startsWith("Not");
@@ -777,7 +811,6 @@ export default function App() {
                     );
                   })}
                 </ul>
-                <Separator />
                 <details className="text-xs text-muted-foreground">
                   <summary className="cursor-pointer text-foreground">What makes a good set</summary>
                   <p className="mt-2">
@@ -785,11 +818,14 @@ export default function App() {
                     mouth-ah and mouth-ee, which are where the teeth come from, then eyes-closed.
                   </p>
                 </details>
+                  </div>
+                </details>
+                <Separator />
                 <details className="text-xs text-muted-foreground">
                   <summary className="cursor-pointer text-foreground">When a point is in the wrong place</summary>
                   <p className="mt-2">
-                    The points are found afresh on each picture, and now and then one lands badly: a lip corner in a shadow, an eyelid under a fringe. Press the target beside a picture to see its points
-                    and drag any of them to where it belongs.
+                    The points are found on the picture, and now and then one lands badly: a lip corner in a shadow, an eyelid under a fringe. Press the target beside the portrait to see its points and
+                    drag any of them to where it belongs.
                   </p>
                 </details>
               </TabsContent>
@@ -877,7 +913,7 @@ export default function App() {
                   <Label htmlFor="name" className="font-normal">
                     Name
                   </Label>
-                  <Input id="name" className="h-8" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Needed to save" required aria-invalid={loaded && !name.trim()} aria-describedby={canSave ? undefined : "needs"} />
+                  <Input id="name" className="h-8" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Needed to save" required aria-invalid={loaded && (!name.trim() || Boolean(twin))} aria-describedby={canSave ? undefined : "needs"} />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" variant={worn ? "default" : "outline"} onClick={() => save(worn)} disabled={!canSave || Boolean(saving) || !changed}>
@@ -901,14 +937,15 @@ export default function App() {
                 </div>
                 {canSave ? null : (
                   <Hint id="needs" className="text-foreground">
-                    To save, {needs.join(" and ")}.
+                    {needs.length ? `To save, ${needs.join(" and ")}.` : `“${twin.name}” is already saved with this portrait. To save, give this one another name.`}
                   </Hint>
                 )}
                 <Hint>
                   {worn ? "This is Enio's face. A save shows in Enio when this window is closed. " : ""}
                   Each save is kept as a face of its own until you delete it.
                 </Hint>
-                {told ? <Hint role="status">{told}</Hint> : null}
+                {/* Not beside the line about the name: after a refusal the two say one thing. */}
+                {told && !twin ? <Hint role="status">{told}</Hint> : null}
               </>
             ) : (
               <Hint>Opened on its own, this page is a preview. Open it from Enio's avatar to save a face.</Hint>

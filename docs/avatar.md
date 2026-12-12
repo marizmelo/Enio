@@ -157,7 +157,10 @@ voices instead, which try the mouth and are not what Enio sounds like.
 **Every save is kept.** A save never writes over the face it was made
 from: it becomes a face of its own, and the one before stays in the list.
 The builder's list and the **Faces** menu say when each was saved, newest
-first, so several of one name are told apart. To go back, pick an earlier
+first. A save of the same portrait needs a name of its own: the builder
+says so when the name is already saved with that portrait, capitals and
+spacing aside, and Enio refuses the save. The same name on another
+portrait is allowed. To go back, pick an earlier
 one in the builder (it opens as it was saved) and press **Use in Enio**,
 or pick it in the **Faces** menu. A save of the face Enio is wearing
 becomes the face it wears. Nothing is removed until you open a face in the
@@ -165,16 +168,18 @@ builder and press **Delete…**, which asks first and says which one goes.
 There is room for 100; past that, delete one to save another. The builder
 opens on the face Enio is wearing.
 
-One portrait is enough. The best portrait is straight on, looking at the
-camera, mouth closed, the whole head in the frame, on a plain background.
-The eyes follow where the photograph looks: a portrait that glances aside
-gives a face that never quite meets your eye.
+**One portrait is the face.** The blink, the mouth and the teeth are drawn
+from it, and nothing else is needed. The best portrait is straight on,
+looking at the camera, at rest with the mouth closed, the whole head in the
+frame, on a plain background. The eyes follow where the photograph looks: a
+portrait that glances aside gives a face that never quite meets your eye.
 
-**More pictures of the same face** make it better, because a closed mouth
-has no teeth to show and open eyes have no eyelids. Each extra picture
-lends the part it shows: its teeth when the mouth opens that way, its lids
-when the eyes close. Add several at once, named for what they show, or one
-at a time beside its kind:
+**Advanced: more pictures of the same face.** Under the portrait, shut
+until you open it, and optional. A closed mouth has no teeth to show and
+open eyes have no eyelids, so the builder paints those; an extra picture
+lends the real part it shows instead: its teeth when the mouth opens that
+way, its lids when the eyes close. Add several at once, named for what they
+show, or one at a time beside its kind:
 
 | File name | What it shows |
 |---|---|
@@ -193,18 +198,21 @@ most, then `eyes-closed`. A picture whose head is turned or tilted
 differently from the portrait is left out, and the builder says so beside
 it; the rest of the face is unaffected.
 
-**With no photographs.** An image model can make the set, and what it has
-to be told is exact: straight on, the whole head in the frame, a flat
-background, and for every picture after the first "this same picture, with
-only the mouth changed". **Prompts…**, under the portrait, writes those
-for you. Say what the face looks like in a few words (gender, age,
-ethnicity, skin, hair, eyes, features, clothing, background, style; leave
-blank whatever you do not care about) and it gives one prompt for the
-portrait and one for each picture in the table above, each with a **Copy**
-button, and **Copy all**. Use them in any image tool: make the portrait
-first, then give that portrait back with each of the other prompts, which
-are written as edits of it. There is also a list of what to leave out, for
-a tool that has a box for that.
+**With no photograph.** An image model can make the portrait, and what it
+has to be told is exact: straight on, at rest, mouth closed, eyes open, the
+whole head in the frame, a flat background. **Prompt…**, under the
+portrait, writes that for you. Say what the face looks like in a few words
+(gender, age, ethnicity, skin, hair, eyes, features, clothing, background,
+style; leave blank whatever you do not care about) and it gives the prompt
+for the portrait with a **Copy** button, and a list of what to leave out,
+for a tool that has a box for that. Use it in any image tool and choose the
+picture it makes as the portrait.
+
+The same dialog has **Advanced: the other pictures**, shut until you open
+it: one prompt for each picture in the table above, each with **Copy**, and
+**Copy all**. They are written as edits of the portrait ("this same
+picture, with only the mouth changed"), so give the portrait back to the
+image tool with each.
 
 If a key is saved under **Connections → Cloud models** for OpenAI, Google
 or Grok, each prompt also has a **Generate** button, and the picture that
@@ -299,7 +307,7 @@ finds the face on this computer, and its window can reach Enio's `/avatar`
 paths and nothing else.
 
 One thing can leave, and only when you press it: **Generate** in the
-builder's **Prompts…** sends the prompt shown, and for every picture but
+builder's **Prompt…** sends the prompt shown, and for every picture but
 the portrait the portrait itself, to the image provider you picked, with
 the key you saved for it. Nothing else does: no tool, automation or
 schedule can start it, and it never happens because a key is saved.

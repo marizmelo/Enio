@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2466 tests, no model server needed — the model is stubbed
+npm test          # 2468 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -1457,7 +1457,10 @@ pictures with no face are nobody's and are swept; a save names its
 revision. The builder never saves over a face: each save is a new face
 started from the one before (`createFace(from)`, which copies only the
 pictures that face names, file for file), kept until a person deletes it
-in a dialog that says which one goes. A picture that carries what a camera wrote beside it is refused
+in a dialog that says which one goes. A save under a name its portrait
+already has is refused (`saveFace`, the same portrait being the same file
+name, the same name being `sameFaceName`), and the builder says so before
+the press for a portrait already saved. A picture that carries what a camera wrote beside it is refused
 (`pictureKind`), and the builder draws each one afresh so none does. The
 builder (`face-builder/`, served from `/avatar/builder/`) runs a model and
 a WebAssembly runtime the main window's policy does not allow, so it is a
@@ -1508,7 +1511,8 @@ photographs has a model make them. `src/avatar-generate.ts` writes the
 prompt for each (`promptFor`): the portrait's from ten short things said
 about the face (`PICTURE_TRAITS`, 80 characters each, made one line), every
 other's as an edit of the portrait that says one change and nothing about
-the person. The builder's **Prompts…** shows them to be copied into any
+the person. The builder's **Prompt…** shows the portrait's first, since
+one portrait is the face, and the others under Advanced, to be copied into any
 image tool (`POST /avatar/prompts`, which sends nothing). With a key saved
 for a provider that makes pictures, each has a Generate button (`POST
 /avatar/generate`), and that is the fourth send. Seven things not to undo.

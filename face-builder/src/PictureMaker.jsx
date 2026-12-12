@@ -1,15 +1,17 @@
-// The pictures a face is made from, for somebody who has no photographs:
-// what the face looks like is described in a few words, Enio writes a prompt
-// for the portrait and one for each other picture, and they are copied into
+// The portrait a face is made from, for somebody who has no photograph: what
+// the face looks like is described in a few words, Enio writes a prompt for
+// the portrait (straight on, mouth closed, at rest), and it is copied into
 // any image tool. With a key saved in Enio for a provider that makes
-// pictures, a press sends one from here and the picture lands in its place.
+// pictures, a press sends it from here and the picture lands in its place.
+// One portrait is a face. The prompts for the other pictures, each an edit
+// of that portrait, are under Advanced for whoever wants to add to it.
 //
 // The prompts are Enio's and not this page's: what is shown is exactly what
 // a press would send, because a press sends the same words about the face to
 // the same function.
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Square, WandSparkles } from "lucide-react";
+import { Check, ChevronRight, Copy, Square, WandSparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -98,6 +100,7 @@ export default function PictureMaker({ open, onOpenChange, traits, onTraits, pic
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState("");
   const [said, setSaid] = useState({}); // role -> what came of the last press
+  const [moreOpen, setMoreOpen] = useState(false);
   const stop = useRef(null);
   // The first asking does not wait for typing to pause.
   const asked = useRef(false);
@@ -162,16 +165,59 @@ export default function PictureMaker({ open, onOpenChange, traits, onTraits, pic
   };
 
   const roles = written ? Object.keys(written.prompts) : [];
-  const all = written ? roles.map((role) => `## ${labels[role] ?? role} (${role})\n${written.prompts[role]}`).join("\n\n") : "";
+  const others = roles.filter((role) => role !== "neutral");
+  const all = written ? others.map((role) => `## ${labels[role] ?? role} (${role})\n${written.prompts[role]}`).join("\n\n") : "";
+
+  /** One prompt with its buttons and what came of the last press. */
+  const row = (role) => {
+    const needsPortrait = role !== "neutral" && !pictures.neutral;
+    return (
+      <li key={role} className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <span className="font-medium">{labels[role] ?? role}</span> <span className="text-[11px] text-muted-foreground">{role}</span>
+          </div>
+          {pictures[role] ? <Badge variant="secondary">Has a picture</Badge> : null}
+          <CopyButton text={written.prompts[role]} aria-label={`Copy the prompt for ${labels[role] ?? role}`} />
+          {maker ? (
+            busy === role ? (
+              <Button type="button" variant="outline" size="sm" onClick={halt}>
+                <Square />
+                Stop
+              </Button>
+            ) : (
+              <Button type="button" size="sm" disabled={Boolean(busy) || needsPortrait} onClick={() => make(role)} aria-label={`Generate ${labels[role] ?? role} with ${maker.name}`}>
+                <WandSparkles />
+                {pictures[role] ? "Generate again" : "Generate"}
+              </Button>
+            )
+          ) : null}
+        </div>
+        <p className="rounded-md bg-muted px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap select-text">{written.prompts[role]}</p>
+        {busy === role ? (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+            <Spinner className="size-3" />
+            Asking {maker?.name}. This can take a minute or two.
+          </p>
+        ) : said[role] ? (
+          <p className="text-xs text-muted-foreground" role="status">
+            {said[role]}
+          </p>
+        ) : needsPortrait && maker ? (
+          <p className="text-xs text-muted-foreground">Needs the portrait first: it is made by changing it.</p>
+        ) : null}
+      </li>
+    );
+  };
 
   return (
     <Dialog open={open} onOpenChange={(next) => (busy ? null : onOpenChange(next))}>
       <DialogContent className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-3xl">
         <DialogHeader className="border-b px-5 py-4">
-          <DialogTitle>Pictures from an image model</DialogTitle>
+          <DialogTitle>A portrait from an image model</DialogTitle>
           <DialogDescription>
-            Describe the face. Enio writes a prompt for the portrait and one for each other picture, worded so the head stays where it is. Copy them into any image tool: the portrait first, then give
-            that portrait back with each of the others.
+            Describe the face. Enio writes the prompt for its portrait: straight on, at rest, mouth closed, eyes open. Copy it into any image tool and choose the picture it makes as the portrait. That
+            one picture is the face.
           </DialogDescription>
         </DialogHeader>
         {/* A plain scrolling box, not the scroll area the page uses: that one is as tall as
@@ -217,63 +263,19 @@ export default function PictureMaker({ open, onOpenChange, traits, onTraits, pic
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Each Generate is one request to {maker.name}, billed to your key. It sends the prompt shown, and for every picture but the portrait it also sends the portrait, because that is the
-                  picture being changed. Nothing else leaves this computer, and nothing is kept until you save the face.
+                  Each Generate is one request to {maker.name}, billed to your key. It sends the prompt shown. One of the other pictures also sends the portrait, because that is the picture being
+                  changed. Nothing else leaves this computer, and nothing is kept until you save the face.
                 </p>
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">
-                To have them made here, save a key for OpenAI, Google or Grok in Enio under Connections → Cloud models, then open this again. Without one the prompts are still yours to copy.
+                To have them made here, save a key for OpenAI, Google or Grok in Enio under Connections → Cloud models, then open this again. Without one the prompt is still yours to copy.
               </p>
             )}
 
             <Separator />
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Prompts</h3>
-              <CopyButton text={all} label="Copy all" />
-            </div>
-            <ul className="space-y-3">
-              {roles.map((role) => {
-                const needsPortrait = role !== "neutral" && !pictures.neutral;
-                return (
-                  <li key={role} className="space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium">{labels[role] ?? role}</span> <span className="text-[11px] text-muted-foreground">{role}</span>
-                      </div>
-                      {pictures[role] ? <Badge variant="secondary">Has a picture</Badge> : null}
-                      <CopyButton text={written.prompts[role]} aria-label={`Copy the prompt for ${labels[role] ?? role}`} />
-                      {maker ? (
-                        busy === role ? (
-                          <Button type="button" variant="outline" size="sm" onClick={halt}>
-                            <Square />
-                            Stop
-                          </Button>
-                        ) : (
-                          <Button type="button" size="sm" disabled={Boolean(busy) || needsPortrait} onClick={() => make(role)} aria-label={`Generate ${labels[role] ?? role} with ${maker.name}`}>
-                            <WandSparkles />
-                            {pictures[role] ? "Generate again" : "Generate"}
-                          </Button>
-                        )
-                      ) : null}
-                    </div>
-                    <p className="rounded-md bg-muted px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap select-text">{written.prompts[role]}</p>
-                    {busy === role ? (
-                      <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-                        <Spinner className="size-3" />
-                        Asking {maker?.name}. This can take a minute or two.
-                      </p>
-                    ) : said[role] ? (
-                      <p className="text-xs text-muted-foreground" role="status">
-                        {said[role]}
-                      </p>
-                    ) : needsPortrait && maker ? (
-                      <p className="text-xs text-muted-foreground">Needs the portrait first: it is made by changing it.</p>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+            <h3 className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">The portrait</h3>
+            <ul className="space-y-3">{roles.includes("neutral") ? row("neutral") : null}</ul>
 
             {written ? (
               <>
@@ -286,6 +288,29 @@ export default function PictureMaker({ open, onOpenChange, traits, onTraits, pic
                   <p className="text-xs text-muted-foreground">For a tool with a box for what to leave out of the portrait. Not sent by Generate.</p>
                   <p className="rounded-md bg-muted px-3 py-2 text-xs leading-relaxed select-text">{written.negative}</p>
                 </div>
+              </>
+            ) : null}
+
+            {others.length ? (
+              <>
+                <Separator />
+                {/* Kept open while one of them is being made: shut, Stop would be out of reach. */}
+                <details className="group/more" open={moreOpen || others.includes(busy)} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open/more:rotate-90" />
+                    <h3 className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Advanced: the other pictures</h3>
+                    <span className="ml-auto text-[11px] text-muted-foreground">optional</span>
+                  </summary>
+                  <div className="space-y-3 pt-3">
+                    <div className="flex items-center gap-2">
+                      <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                        A face is its portrait. Each of these is the same head with one part changed, and lends the face real teeth or lids. Give the portrait back to the image tool with one of them.
+                      </p>
+                      <CopyButton text={all} label="Copy all" />
+                    </div>
+                    <ul className="space-y-3">{others.map(row)}</ul>
+                  </div>
+                </details>
               </>
             ) : null}
           </div>

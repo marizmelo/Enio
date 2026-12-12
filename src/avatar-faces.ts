@@ -123,6 +123,8 @@ export interface FaceSummary {
   name: string;
   rev: number;
   roles: FaceRole[];
+  /** Its portrait's file, named by what the picture is: two faces with one portrait say the same here. */
+  portrait: string;
   /** When it was saved, in milliseconds: what tells two faces of one name apart. */
   saved: number;
 }
@@ -136,7 +138,22 @@ function savedAt(id: string): number {
   }
 }
 
-const summaryOf = (id: string, face: FaceFile): FaceSummary => ({ id, name: face.name, rev: face.rev, roles: face.images.map((i) => i.role), saved: savedAt(id) });
+const summaryOf = (id: string, face: FaceFile): FaceSummary => ({
+  id,
+  name: face.name,
+  rev: face.rev,
+  roles: face.images.map((i) => i.role),
+  portrait: face.images.find((i) => i.role === "neutral")?.file ?? "",
+  saved: savedAt(id),
+});
+
+/**
+ * Two names a person would read as one: capitals and spacing aside. The
+ * builder asks the same before the press (`sameFaceName` in the engine's
+ * pack.js), and a test holds the two to each other.
+ */
+export const sameFaceName = (a: string, b: string): boolean => plainName(a) === plainName(b);
+const plainName = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
 
 export class FaceRefused extends Error {
   constructor(
@@ -381,6 +398,13 @@ export function saveFace(id: string, sent: unknown): FaceSummary {
   const next = { ...body, format: FACE_FORMAT, rev: (stored?.rev ?? 0) + 1 } as FaceFile;
   const issues = checkFace(next, id);
   if (issues.length) throw new FaceRefused(issues[0] ?? "This face cannot be saved.", 400, issues);
+  // Every save is a face of its own, so the same name on the same portrait
+  // would be two rows of a list that nothing but the hour tells apart. A
+  // picture is named by its bytes, so one name is one portrait. Another
+  // portrait may carry the name: those two are told apart by looking.
+  const portrait = next.images.find((i) => i.role === "neutral")?.file;
+  const twin = listFaces().find((f) => f.id !== id && f.portrait === portrait && sameFaceName(f.name, next.name));
+  if (twin) throw new FaceRefused(`There is already a face called "${twin.name}" with this portrait. Give this one another name.`, 409);
   const face: FaceFile = {
     format: FACE_FORMAT,
     name: next.name.trim(),

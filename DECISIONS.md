@@ -11163,6 +11163,22 @@ so going back to an old one does not make a copy of it. Not built:
 deleting from the list without opening the face, and telling a person
 which saves differ only by a setting.
 
+**One portrait is the face; one name per portrait (12 December).** After
+using it the owner's word was that the single image works well, so the
+builder's main path is the portrait and its prompt, and the other eleven
+pictures are an Advanced section, shut until opened, in the builder and in
+the prompt dialog alike; it opens by itself for a face that has some, so a
+picture in use is never out of sight. Nothing in the engine or the store
+moved: a face with key pictures is as it was. Saves being faces had made
+lists of one name told apart by the hour, so a save under a name its
+portrait already has is refused by the agent, and said by the builder
+before the press where it can know (a portrait that is already a saved
+file; one just chosen has no name until it is sent, so there the refusal is
+Enio's and the builder removes the folder it had made). Declined: names
+unique across all faces, since two portraits under one name are told apart
+by looking; and writing over the earlier save, which is the thing "each
+save is kept" was asked to stop.
+
 **Not built**, in the order they were planned: the node canvas (React
 Flow), which this entry does not yet answer "A trace inspector, not a node
 canvas" for, with the kill condition that if every face keeps the default

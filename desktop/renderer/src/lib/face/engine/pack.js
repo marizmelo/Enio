@@ -60,6 +60,25 @@ export function headSizeFor(look, compact) {
 /** As far as the teeth may be moved either way: past it they leave the mouth. */
 export const TEETH_APART_MOST = 0.15;
 
+/**
+ * Two names a person would read as one: capitals and spacing aside. Enio
+ * refuses a save by the same rule (`sameFaceName` in avatar-faces.ts); this
+ * one is so the builder can say it before the press.
+ */
+export const sameFaceName = (a, b) => plainName(a) === plainName(b);
+const plainName = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * The saved face a new save would be a second copy of in the list: the same
+ * name on the same portrait. `portrait` is the file a saved picture already
+ * is; a picture not sent yet has none, and only Enio can say of that one.
+ * @returns the face, or null
+ */
+export function twinOf(faces, name, portrait) {
+  if (!portrait || !plainName(name)) return null;
+  return faces.find((f) => f.portrait === portrait && sameFaceName(f.name, name)) ?? null;
+}
+
 /** A kept look with anything missing or unknown put right. */
 export function lookOf(look) {
   const l = { ...DEFAULT_LOOK, ...(look ?? {}) };

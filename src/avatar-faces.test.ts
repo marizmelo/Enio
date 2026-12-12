@@ -127,7 +127,7 @@ describe("a face is a folder, written whole", () => {
     const saved = await send(`/avatar/faces/${id}`, "PUT", { name: "  Me  ", rev: 0, look: LOOK, images: [image("neutral", neutral), image("mouth-ah", ah)] });
     assert.equal(saved.status, 200);
     const { saved: at, ...summary } = await json(saved);
-    assert.deepEqual(summary, { id, name: "Me", rev: 1, roles: ["neutral", "mouth-ah"] });
+    assert.deepEqual(summary, { id, name: "Me", rev: 1, roles: ["neutral", "mouth-ah"], portrait: neutral });
     // When it was saved is said with it: two faces of one name are told apart by it.
     assert.ok(typeof at === "number" && Math.abs(at - Date.now()) < 60_000);
 
@@ -236,7 +236,7 @@ describe("which face is shown", () => {
     await send(`/avatar/faces/${id}`, "PUT", { name: "Me", rev: 0, look: LOOK, images: [image("neutral", neutral)] });
     const picked = await json(await send("/avatar/active", "POST", { kind: "photo", face: id }));
     assert.equal(picked.kind, "photo");
-    assert.deepEqual({ ...picked.face, saved: 0 }, { id, name: "Me", rev: 1, roles: ["neutral"], saved: 0 });
+    assert.deepEqual({ ...picked.face, saved: 0 }, { id, name: "Me", rev: 1, roles: ["neutral"], portrait: neutral, saved: 0 });
     assert.equal((await send("/avatar/active", "POST", { kind: "hologram" })).status, 400);
 
     const gone = await json(await send(`/avatar/faces/${id}`, "DELETE"));
@@ -345,18 +345,59 @@ describe("held to the rest of Enio", () => {
     assert.deepEqual(readdirSync(join(faces.facesDir(), copy)), [neutral]);
     assert.deepEqual(readFileSync(join(faces.facesDir(), copy, neutral)), before);
     assert.ok(!existsSync(join(faces.facesDir(), copy, ah)));
-    const saved = await send(`/avatar/faces/${copy}`, "PUT", { name: "Me", rev: 0, look: { ...LOOK, headSize: 0.5 }, images: [image("neutral", neutral)] });
+    const saved = await send(`/avatar/faces/${copy}`, "PUT", { name: "Me, larger", rev: 0, look: { ...LOOK, headSize: 0.5 }, images: [image("neutral", neutral)] });
     assert.equal(saved.status, 200);
-    // Two faces of one name now, each said with when it was saved, the newer first.
+    // Two faces of one portrait now, each said with when it was saved, the newer first.
     const listed = faces.listFaces().filter((f) => f.id === id || f.id === copy);
     assert.equal(listed.length, 2);
-    assert.ok(listed.every((f) => f.name === "Me" && f.saved > 0));
+    assert.ok(listed.every((f) => f.portrait === neutral && f.saved > 0));
     assert.ok((listed[0]?.saved ?? 0) >= (listed[1]?.saved ?? 0));
     assert.equal(faces.readFace(id).look.headSize, LOOK.headSize);
     assert.equal(faces.readFace(copy).look.headSize, 0.5);
     // Deleting one leaves the other.
     assert.equal((await send(`/avatar/faces/${id}`, "DELETE")).status, 200);
-    assert.equal(faces.readFace(copy).name, "Me");
+    assert.equal(faces.readFace(copy).name, "Me, larger");
+  });
+
+  test("a save under a name its portrait already has is refused, and nothing is written", async () => {
+    const { id, neutral } = await newFace();
+    await send(`/avatar/faces/${id}`, "PUT", { name: "Ana Lima", rev: 0, look: LOOK, images: [image("neutral", neutral)] });
+    const copy = (await json(await send("/avatar/faces", "POST", { from: id }))).id as string;
+    // Capitals and spacing are not another name.
+    for (const name of ["Ana Lima", "  ana   lima ", "ANA LIMA"]) {
+      const twice = await send(`/avatar/faces/${copy}`, "PUT", { name, rev: 0, look: { ...LOOK, headSize: 0.5 }, images: [image("neutral", neutral)] });
+      assert.equal(twice.status, 409, name);
+      assert.match((await json(twice)).error.message, /already a face called "Ana Lima" with this portrait/);
+    }
+    // Refused before the face's file: the folder is still no face, and is not listed.
+    assert.ok(!existsSync(join(faces.facesDir(), copy, "face.json")));
+    assert.ok(!faces.listFaces().some((f) => f.id === copy));
+    // Another name on the same portrait is a face.
+    assert.equal((await send(`/avatar/faces/${copy}`, "PUT", { name: "Ana Lima 2", rev: 0, look: LOOK, images: [image("neutral", neutral)] })).status, 200);
+    // The same name on another portrait is one too: those are told apart by looking.
+    const other = await newFace();
+    assert.equal((await send(`/avatar/faces/${other.id}`, "PUT", { name: "Ana Lima", rev: 0, look: LOOK, images: [image("neutral", other.neutral)] })).status, 200);
+    // A face saved again keeps its own name, and cannot take a twin's.
+    assert.equal((await send(`/avatar/faces/${id}`, "PUT", { name: "Ana Lima", rev: 1, look: LOOK, images: [image("neutral", neutral)] })).status, 200);
+    assert.equal((await send(`/avatar/faces/${id}`, "PUT", { name: "ana lima 2", rev: 2, look: LOOK, images: [image("neutral", neutral)] })).status, 409);
+    assert.equal(faces.readFace(id).name, "Ana Lima");
+  });
+
+  test("what counts as one name is the same in the builder as in Enio", async () => {
+    const pack = (await import(`${ENGINE}/pack.js`)) as {
+      sameFaceName: (a: string, b: string) => boolean;
+      twinOf: (list: { name: string; portrait: string }[], name: string, portrait?: string) => { name: string } | null;
+    };
+    const pairs: [string, string][] = [["Kyle", "kyle"], ["Kyle", " Kyle  "], ["Ana  Lima", "ana lima"], ["Kyle", "Kyle 2"], ["Kyle", "Kyl"], ["Ana Lima", "AnaLima"], ["É", "é"], ["", " "]];
+    for (const [a, b] of pairs) assert.equal(pack.sameFaceName(a, b), faces.sameFaceName(a, b), `${a} / ${b}`);
+    assert.equal(faces.sameFaceName("Kyle", "KYLE "), true);
+    assert.equal(faces.sameFaceName("Kyle", "Kyle 2"), false);
+    const list = [{ name: "Kyle", portrait: "a".repeat(24) + ".png" }];
+    assert.equal(pack.twinOf(list, " kyle", "a".repeat(24) + ".png")?.name, "Kyle");
+    assert.equal(pack.twinOf(list, "Kyle", "b".repeat(24) + ".png"), null);
+    // A portrait not sent yet has no file, and a name of nothing is not a name.
+    assert.equal(pack.twinOf(list, "Kyle", undefined), null);
+    assert.equal(pack.twinOf([{ name: "", portrait: "" }], " ", ""), null);
   });
 
   test("a new face is not started from a face there is not, or from a path", async () => {
