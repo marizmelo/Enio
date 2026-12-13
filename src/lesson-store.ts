@@ -129,24 +129,44 @@ const areaOf = (owner: string): LessonArea | null => (Object.entries(LESSON_AREA
  * The lesson a traced turn holds, or a refusal in a sentence a person can
  * act on. Nothing is stored: `keepCandidate` does that.
  */
-export function lessonFromTurn(turnId: number, registry: Registry): Lesson {
+export function lessonFromTurn(turnId: number, registry: Registry, from: "cloud" | "learned" = "cloud"): Lesson {
   const db = getDb();
   const turn = db.prepare(`SELECT id, session_id AS sessionId, question, reply, specialist AS agent FROM turns WHERE id = ?`).get(turnId) as TurnRow | undefined;
   if (!turn) throw new LessonRefused(`There is no turn ${turnId}.`);
-  if (turn.agent !== CLOUD_TURN) throw new LessonRefused("That reply was Enio's own model's. A lesson is read off a reply a cloud model gave.");
-  const first = db.prepare(`SELECT MIN(id) AS id FROM turns WHERE session_id = ?`).get(turn.sessionId) as { id: number };
-  if (first.id !== turn.id) {
-    throw new LessonRefused("That reply has a conversation before it, and what its calls were about may be in that and not in the request. A lesson is made from the first message of a conversation.");
+  // `learned` is Enio's own model's turn, asked again with a cloud model's
+  // example shown (learn-store.ts, which is the one caller that says so).
+  if (from === "cloud" && turn.agent !== CLOUD_TURN) throw new LessonRefused("That reply was Enio's own model's. A lesson is read off a reply a cloud model gave.");
+  if (from === "learned" && turn.agent === CLOUD_TURN) throw new LessonRefused("That reply was a cloud model's, not Enio's own model trying again.");
+  if (from === "cloud") {
+    const first = db.prepare(`SELECT MIN(id) AS id FROM turns WHERE session_id = ?`).get(turn.sessionId) as { id: number };
+    if (first.id !== turn.id) {
+      throw new LessonRefused("That reply has a conversation before it, and what its calls were about may be in that and not in the request. A lesson is made from the first message of a conversation.");
+    }
+  } else {
+    // The request was asked before in this conversation and came to
+    // nothing, which is why it was learned; the retry was shown none of
+    // that. Anything else before it is a conversation.
+    const before = db
+      .prepare(`SELECT question FROM turns WHERE session_id = ? AND id < ? AND COALESCE(system_prompt, '') NOT LIKE '(harness:%'`)
+      .all(turn.sessionId, turn.id) as Array<{ question: string }>;
+    if (before.some((b) => !same(b.question, turn.question))) {
+      throw new LessonRefused("That request has a conversation before it, and what its calls were about may be in that and not in the request. A lesson is made from the first message of a conversation.");
+    }
   }
   const task = defanged(turn.question.trim());
   if (!task || /[\r\n]/.test(task) || task.length > LESSON_LIMITS.task) {
     throw new LessonRefused(`A lesson's request is one line of at most ${LESSON_LIMITS.task} characters; this one is ${task.length}${/[\r\n]/.test(task) ? " over several lines" : ""}.`);
   }
   const steps = db.prepare(`SELECT kind, name, args, output, error FROM turn_steps WHERE turn_id = ? ORDER BY seq`).all(turn.id) as StepRow[];
-  const made = steps.filter((s) => s.kind === "tool" && s.name && s.name !== "read_skill");
+  const wentThrough = (s: StepRow): boolean => !s.error && !/^(?:Refused:|Cannot propose )/.test(s.output ?? "");
+  // Enio's own model often has a plan refused once and proposes it again.
+  // What a learned lesson holds is the way that ran, so the calls that did
+  // not go through are left out of it; a cloud model's turn with one is
+  // still not a way of doing this.
+  const made = steps.filter((s) => s.kind === "tool" && s.name && s.name !== "read_skill" && (from === "cloud" || wentThrough(s)));
   if (made.length === 0) throw new LessonRefused("No tool was called in that reply, so there is nothing to show.");
   if (made.length > LESSON_LIMITS.calls) throw new LessonRefused(`That reply made ${made.length} calls; a lesson holds at most ${LESSON_LIMITS.calls}.`);
-  const failed = made.find((s) => s.error || /^Refused:/.test(s.output ?? ""));
+  const failed = made.find((s) => !wentThrough(s));
   if (failed) throw new LessonRefused(`A call in that reply did not go through (${failed.name}), so it is not a way of doing this.`);
 
   const names = made.map((s) => s.name!);
@@ -181,12 +201,13 @@ export function lessonFromTurn(turnId: number, registry: Registry): Lesson {
   const after = db
     .prepare(`SELECT t.system_prompt AS said, s.name, s.args FROM turns t LEFT JOIN turn_steps s ON s.turn_id = t.id AND s.kind = 'harness' WHERE t.session_id = ? AND t.id > ? ORDER BY t.id, s.seq`)
     .all(turn.sessionId, turn.id) as Array<{ said: string; name: string | null; args: string | null }>;
-  const outcomes: Array<{ step: string; status: string }> = [];
+  const outcomes: Array<{ step: string; status: string; planId: string }> = [];
   for (const row of after) {
     if (!row.said.startsWith("(harness:")) break;
     if (!row.name) continue;
     try {
-      outcomes.push({ step: row.name, status: String((JSON.parse(row.args ?? "{}") as { status?: unknown }).status ?? "") });
+      const said = JSON.parse(row.args ?? "{}") as { status?: unknown; planId?: unknown };
+      outcomes.push({ step: row.name, status: String(said.status ?? ""), planId: typeof said.planId === "string" ? said.planId : "" });
     } catch {
       /* an outcome that cannot be read vouches for nothing */
     }
@@ -198,6 +219,21 @@ export function lessonFromTurn(turnId: number, registry: Registry): Lesson {
     if (theirs.some((o) => !card.accepted.includes(o.status))) throw new LessonRefused(card.declined);
     if (theirs.length < names.filter((n) => CARDS[n]?.step === card.step).length) throw new LessonRefused(card.waiting);
   }
+
+  // A plan the person changed before approving: what ran is what they
+  // approved, and the trace holds what the model wrote. The lesson takes
+  // the steps that ran, each as the script it was.
+  const ran = outcomes.filter((o) => o.step === CARDS.propose_plan!.step);
+  calls
+    .filter((c) => c.name === "propose_plan")
+    .forEach((call, k) => {
+      const plan = ran[k]?.planId ? (db.prepare(`SELECT summary, payload, edited FROM plans WHERE id = ?`).get(ran[k]!.planId) as { summary: string; payload: string; edited: number } | undefined) : undefined;
+      if (!plan?.edited) return;
+      const args = defanged(planAsCall(plan.summary, plan.payload));
+      if (!args) throw new LessonRefused("The plan that ran could not be read back, so there is nothing to show.");
+      if (JSON.stringify(args).length > LESSON_LIMITS.args) throw new LessonRefused(`The plan that ran is more than a lesson can show (${LESSON_LIMITS.args} characters).`);
+      call.args = args;
+    });
 
   return {
     format: LESSON_FORMAT,
@@ -212,6 +248,24 @@ export function lessonFromTurn(turnId: number, registry: Registry): Lesson {
     measured: Object.create(null) as Lesson["measured"],
     reported: Object.create(null) as Lesson["reported"],
   };
+}
+
+/** A stored plan's steps as the `propose_plan` call that would propose
+ *  them: each step a script in the language it ran in. */
+function planAsCall(summary: string, payload: string): Record<string, unknown> | null {
+  try {
+    const steps = JSON.parse(payload) as Array<{ summary?: unknown; script?: unknown; kind?: unknown }>;
+    if (!Array.isArray(steps) || steps.length === 0) return null;
+    return {
+      summary,
+      steps: steps.map((s) => ({
+        summary: String(s.summary ?? "").trim(),
+        [s.kind === "shell" ? "shell" : s.kind === "python" ? "python" : "script"]: String(s.script ?? ""),
+      })),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** The newest replies a cloud model gave, each with the lesson it holds or
@@ -245,6 +299,7 @@ interface StoredRow {
   closing: string;
   variations: string;
   status: string;
+  source?: string | null;
 }
 
 function fromRow(row: StoredRow): { lesson: Lesson; status: LessonStatus; turnId: number | null } {
@@ -303,6 +358,45 @@ export function keepCandidate(lesson: Lesson, turnId: number): Lesson {
     now,
   );
   return lesson;
+}
+
+/**
+ * A lesson saved from a conversation (learn-store.ts): Enio's own model did
+ * nothing for a request, was shown a cloud model's example, proposed a plan,
+ * and the person approved it and it ran. Kept at once, because saving it was
+ * the person's press, and recorded as helping the model that is running: not
+ * done without, done with. That was found on the lesson's own request, which
+ * measures that the example can be followed and nothing about another
+ * request of its kind; it has no variations, so it is shown for its own
+ * sentence and no other until the person gives it some and checks it.
+ */
+export function keepLearned(lesson: Lesson, turnId: number, model: string): Lesson {
+  if (!OWN_ID.test(lesson.id)) throw new LessonRefused("Only a lesson read off a reply can be put among yours.");
+  const db = getDb();
+  const held = db.prepare(`SELECT * FROM lessons WHERE id = ? OR turn_id = ?`).get(lesson.id, turnId) as StoredRow | undefined;
+  if (held) return fromRow(held).lesson;
+  const now = Date.now();
+  db.prepare(`INSERT INTO lessons (id, turn_id, area, owner, task, calls, closing, variations, status, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'kept', 'learned', ?, ?)`).run(
+    lesson.id,
+    turnId,
+    lesson.area,
+    lesson.owner,
+    lesson.task,
+    JSON.stringify(lesson.calls),
+    lesson.closing,
+    now,
+    now,
+  );
+  recordVerdict(lesson.id, model, "helps", { without: [0, 1], with: [1, 1] });
+  return lesson;
+}
+
+/** One of the person's lessons given the calls of a later turn that ran:
+ *  they changed the plan it led to before approving, and what ran is the
+ *  better way. A person's press; the request and what it is shown for stay. */
+export function replaceCalls(id: string, calls: LessonCall[]): void {
+  const done = getDb().prepare(`UPDATE lessons SET calls = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(calls), Date.now(), id);
+  if (done.changes === 0) throw new LessonRefused(`None of your lessons is called ${id}.`);
 }
 
 const same = (a: string, b: string): boolean => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
@@ -382,9 +476,11 @@ export interface LessonRow {
   /** Shown to its agent on this model, and if not, why not, in a sentence. */
   shown: boolean;
   why: string;
+  /** Saved from a conversation, on its own request (keepLearned). */
+  learned: boolean;
 }
 
-function rowFor(lesson: Lesson, pool: LessonRow["pool"], status: LessonRow["status"], model: string): LessonRow {
+function rowFor(lesson: Lesson, pool: LessonRow["pool"], status: LessonRow["status"], model: string, learned = false): LessonRow {
   const here = getDb().prepare(`SELECT verdict, runs FROM lesson_verdicts WHERE lesson_id = ? AND model = ?`).get(lesson.id, model) as { verdict: string; runs: string } | undefined;
   const filed = Object.hasOwn(lesson.measured, model) ? lesson.measured[model]! : null;
   const verdict: LessonRow["verdict"] = here && (VERDICTS as readonly string[]).includes(here.verdict) ? (here.verdict as Verdict) : (filed ?? "unmeasured");
@@ -419,6 +515,7 @@ function rowFor(lesson: Lesson, pool: LessonRow["pool"], status: LessonRow["stat
     reported: Object.hasOwn(lesson.reported, model) ? lesson.reported[model]!.verdict : null,
     shown: why === "",
     why,
+    learned,
   };
 }
 
@@ -428,7 +525,7 @@ export function lessonRows(model: string): LessonRow[] {
   const db = getDb();
   const own = (db.prepare(`SELECT * FROM lessons ORDER BY created_at DESC, id DESC`).all() as StoredRow[]).map((row) => {
     const { lesson, status } = fromRow(row);
-    return rowFor(lesson, "own", status, model);
+    return rowFor(lesson, "own", status, model, row.source === "learned");
   });
   const off = new Set((db.prepare(`SELECT lesson_id FROM lesson_switches WHERE off = 1`).all() as Array<{ lesson_id: string }>).map((r) => r.lesson_id));
   const shipped = shippedLessons().lessons.map((lesson) => rowFor(lesson, "shipped", off.has(lesson.id) ? "off" : "on", model));

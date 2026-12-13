@@ -158,7 +158,22 @@ async function authHeaders() {
  * they arrive, so the caller decides how to render rather than being handed a
  * finished string.
  */
+/**
+ * Learn how: the next send of this request asks it again with the example
+ * a cloud model gave (components/LearnCard.jsx). Named by the turn the
+ * example was asked for; the agent checks it against the conversation and
+ * the request, so a stale one is an ordinary message. One use.
+ */
+let learnNext = null;
+const plain = (text) => String(text ?? "").replace(/\s+@canvas$/i, "").replace(/\s+/g, " ").trim().toLowerCase();
+export function learnOnNextSend(turn, request) {
+  learnNext = { turn, request: plain(request) };
+}
+
 export async function* streamTurn(messages, signal, conversationId = null, canvasPath = null, inApp = null) {
+  const asked = [...messages].reverse().find((m) => m.role === "user");
+  const learn = learnNext && learnNext.request === plain(asked?.content) ? learnNext.turn : null;
+  if (learn) learnNext = null;
   const res = await fetch(`${AGENT_BASE}/v1/chat/completions`, {
     method: "POST",
     headers: await authHeaders(),
@@ -177,6 +192,7 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       // What is listening in the person's own terminal, so that a turn does
       // not start a second server beside one already up (tools/shell.ts).
       ...(servingNow().length > 0 ? { terminal: servingNow() } : {}),
+      ...(learn ? { learn } : {}),
     }),
     signal,
   });

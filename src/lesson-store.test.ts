@@ -582,7 +582,9 @@ describe("what these files may reach", () => {
     assert.deepEqual(who("lessons-routes"), ["routes/index.ts"]);
     assert.deepEqual(who("lesson-check-worker"), ["lesson-run.ts"]);
     // The turn loop reads the store, for one thing: which lesson to show.
-    assert.deepEqual(who("lesson-store"), ["agent.ts", "lesson-jobs.ts", "lessons-cli.ts", "routes/lessons-routes.ts"]);
+    // And Learn how (learn-store.ts), which keeps a lesson from a conversation on a
+    // person's press: who may reach that is held in learn.test.ts.
+    assert.deepEqual(who("lesson-store"), ["agent.ts", "learn-store.ts", "lesson-jobs.ts", "lessons-cli.ts", "routes/lessons-routes.ts"]);
     const taken = [...read("agent.ts").matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\/lesson-store\.js"/g)].flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean));
     assert.deepEqual(taken, ["lessonFor"], "and nothing that makes, checks, keeps or exports one");
   });

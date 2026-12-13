@@ -56,6 +56,9 @@ const forWindow = (row: LessonRow) => ({
   reported: row.reported,
   shown: row.shown,
   why: row.why,
+  // Saved from a conversation on its own request (Learn how): the window
+  // says so beside what was found, because that count is not a check.
+  learned: row.learned,
   // An agent the harness calls first is shown no lesson, so there is
   // nothing a check of one could find.
   checkable: !HARNESS_CALLS_FIRST.has(row.lesson.owner),

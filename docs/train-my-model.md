@@ -59,6 +59,50 @@ says nothing about another.
 does it. It cannot tell a command that works from one with the right
 words, and it counts another way that works as a miss.
 
+## Learn how, under a reply
+
+You do not have to open Train my model to teach a task. When your own
+model does nothing for a request to do something on this computer ("set
+volume to 45 percent" answered "no tool is available"), or the plan it
+proposed fails when it runs, a card appears under the reply:
+
+1. **Ask … how.** One press sends one request to the cloud model named on
+   the button. What is sent is said on the card: your request, what kind
+   of computer this is, and the definition of Enio's plan tool. You can
+   add one line of your own in the box. It needs a key saved under
+   Connections, Cloud models; chat does not have to be on a cloud model.
+2. **Read the answer.** It is shown on the card, each step with the text
+   it would run, and nothing of it has run. If it is not what you want,
+   write a line in the box (more context, another way to do it, an option
+   of your own) and ask again; the earlier answer is sent back with your
+   line, and after a plan failed so are the steps that failed and the
+   first line of the failure.
+3. **Try it on my own model.** Your own model is asked the same request
+   again with the answer as its example, and proposes a plan. The card
+   says whether that plan's steps are the answer's, with the answer still
+   shown. If they are not, **Put these steps on the plan** hands the
+   answer's steps to the plan's card; nothing runs until you run it.
+4. **Read the plan, change it if it is wrong, and approve it**, as with
+   any plan. Review opens each step as text you can edit and test alone.
+5. Once it has run, the card shows the steps that ran and offers **Save
+   lesson**. Saved, your own model is shown those steps the next time that
+   sentence is the first message of a conversation.
+
+A lesson saved this way is for that sentence only. It was tried on its own
+request, which shows the example can be followed and nothing about another
+request of its kind. To widen it, give it other requests in Train my model
+and press Check; what was found before is then forgotten, so it is not
+shown again until that check says it helps.
+
+**Correcting one.** A lesson holds the steps that ran, including any change
+you made before approving. To correct it later, send the sentence, change
+the plan it leads to before approving, and the card offers to update the
+lesson with what ran. To drop it, strike it in Train my model.
+
+The card is offered for the first message of a conversation, and for
+things done on this computer. It is not offered while a cloud model answers
+the conversation, which needs no example.
+
 ## When a kept lesson is shown
 
 On the first message of a conversation, when that message is one of the
@@ -92,9 +136,10 @@ model's, it offers to bring the request here as an exercise.
 
 ## What leaves this computer
 
-Nothing, by anything on this page. The cloud model answers the practice
-conversation because you turned it on for chat, as it would any
-conversation. Making, checking and keeping a lesson happen on this
+One thing, by one press: **Ask … how** on the card under a reply sends
+what the card says it sends. Nothing else on this page sends anything. The
+cloud model answers a practice conversation because you turned it on for
+chat, as it would any conversation. Making, checking and keeping a lesson happen on this
 machine. A practice conversation stays in History, marked **Practice**,
 and is left out of memory and of the suggestions for what to automate.
 

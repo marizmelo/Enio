@@ -270,11 +270,12 @@ exported keys (`tools/shell.ts`), which is a guard against the one-line read,
 not a wall: that tool runs as the person. Do not claim more than that. A hand-off run
 through a key (`startApiRun` in `handoffs.ts`) is the same job as one run
 through the person's own CLI agent: the reviewed file is what leaves, and a
-person pressed the button. There are four other sends, and each has its own
+person pressed the button. There are five other sends, and each has its own
 entry below: a draft of an app or a described change to one, held to the same and to more ("No cloud
 model stands behind Enio's own"), a draft of an automation, held as an
 app's is ("An automation can be drafted by a cloud model the press
-names"), a picture for a photo face, which asks
+names"), how a request is done, asked under a reply that did nothing
+("Learn how is one press under a reply that did nothing"), a picture for a photo face, which asks
 for an image and has a sender of its own ("The pictures a photo face is
 made from can be asked of an image model"), and the conversation itself while a person
 has a cloud model turned on for it ("A cloud model answers the conversation
@@ -1160,16 +1161,106 @@ and it goes over things made by hand only when the press says `replace`.
 It goes with its draft, with nothing said, when the draft is added or
 discarded (`dropRun`), and it does not outlive a restart, which is known
 and left. `app-author.test.ts` holds that a send of a file, a draft or a
-described change is written in four places only, the hand-off, the author,
-`revise-app.ts` (its own entry, below) and `automation-author.ts` (an
-automation's draft, its own entry), that a picture for a face is
-asked for in a fifth by a sender of its own (`askForPicture`, one caller,
+described change is written in five places only, the hand-off, the author,
+`revise-app.ts` (its own entry, below), `automation-author.ts` (an
+automation's draft, its own entry) and `learn.ts` (Learn how, its own
+entry), that a picture for a face is
+asked for in a sixth by a sender of its own (`askForPicture`, one caller,
 `avatar-generate.ts`), and that nothing
 a tool, a turn, an automation or a schedule can reach leads to any of them: of
 everything those reach, the turn loop reaches `cloud.ts` through one file,
 `cloud-chat.ts`, which takes from it the one request a chat turn makes. Do
 not add another, a fallback, a writer chosen or remembered in the editor,
 or a CLI agent as the writer.
+
+**Learn how is one press under a reply that did nothing, and what is
+saved is the plan that ran.** The owner sent "set volume to 45 percent",
+the lesson for "Set the volume to … percent" did not fit by one word, the
+4B said no tool was available, and what they expected next was not a
+dialog elsewhere: the reply itself should lead to learning it. So at the
+foot of a conversation whose one request came to nothing (the operator
+called no tool for a request to act, or its plan failed when it ran), a
+card offers to ask a cloud model how (`LearnCard.jsx`, `src/learn.ts`,
+`src/learn-store.ts`). The answer is one call to `propose_plan`, kept as
+an example, never run, and shown on the card as it came, each step with
+its text. Trying it is a second press: the request is asked again of
+Enio's own model with that example shown as the call it was, the plan it
+proposes goes to the approval card like any plan, with the answer still
+shown beside it and a line that says whether the plan's steps are the
+answer's, and once that has run the card offers to save it as a lesson
+for that sentence. (The first build tried the answer the moment it
+arrived and showed it nowhere. On the owner's first real press Gemini
+answered `osascript -e 'set volume output volume 45'`, the 4B wrote an
+AppleScript of its own that does not compile, and nothing on screen said
+the two differed.) Ten things not to undo. It is a
+press and not a fallback: the owner was asked, automatic or one press, and
+said one press; the rule that a send is never something a failure starts
+stands. What leaves is the text of one function (`learnText`): fixed
+instructions, the kind of computer (system, version, architecture), the
+plan tool's definition, and the request, one line of 300 characters; asked
+again, also the answer given before (the provider's own words back, or it
+gives them again), after a plan failed the steps that failed and the
+first line of what the failure said, which can hold a path, and one line
+the person typed on the card for it (300 characters, made one line): more
+context, another way, an option of their own. The card says so in a
+line before the press. No mark, for the reason a described change has
+none: the request is the turn's own, read from the trace by the agent, and
+the press carries only which conversation and which provider. The provider
+is named by the press (`by`); the file never reads who answers chat. Once,
+one at a time, no second asking, and a reply that is not one JSON call to
+the plan tool, held to the tool's schema and a lesson's size, is a failed
+ask and is not mended. Nothing of the answer runs by itself: Enio's own
+model writes the plan, and a plan a model has just composed always goes to
+the approval sheet. When that plan is not the answer's, one press puts the
+answer's steps on the waiting plan's card (**Put these steps on the
+plan**), the way steps changed in the editor come back to it: the card
+holds them, nothing is stored or run until the person runs it from the
+sheet, and the plan is then marked as changed. Only for an answer whose
+every step is a plain script (`asPlan`): a click or a reminder is compiled
+by the plan tool, and nothing here writes script text. Which answer is
+untried is told by turn and not by clock (`after_turn`). The retry is told to the turn loop by the chat route and by nothing
+else (`learnedFor`, one caller): the window names the turn, and it counts
+only for that turn's own conversation and request, word for word, with the
+thread cut to nothing, because its own "I cannot" is the one thing the
+model must not be shown again (`asksAgain`). Never on a cloud turn. Only
+for the first request of a conversation, where the request alone says what
+was meant, and only for the operator, where an example in call form was
+measured (15 of 16) and the call's result is a sentence the harness
+holds; another agent's call has a result nobody has. Every state the card
+draws is the agent's, read off the trace on each look: a retry is the turn
+whose recorded `lesson_shown` is `learn-<turn>`, and whether its plan ran
+is the harness's own outcome turn. What is saved is what ran: a plan the
+person changed before approving is marked (`edited` on `plans`, set where
+the steps are written back) and the lesson takes the stored steps, each as
+the script it was; this holds for a lesson read off a cloud turn too,
+which until now took what the model wrote. And a learned lesson is kept at
+once with `helps` recorded as 0 of 1 without and 1 of 1 with, on its own
+request: that says the example can be followed and nothing about another
+request of its kind, which is why it has no variations and is shown for
+its own sentence only (`keepLearned`). The owner was told that before
+choosing. A lesson is corrected the way it was made: shown one of their
+own, a person who changes the plan before approving is offered the lesson
+with the steps that ran (`replaceCalls`), and only for steps they changed,
+never because the model wrote another plan. No tool, turn, automation or
+schedule reaches `learn.ts`; `learn.test.ts` walks for it, and holds what
+is sent, the refusals and the key taken out of a failure. Whoever holds
+the bearer token can start one, billed; `docs/remote-access.md` says so.
+Driven in the bundle in a plain browser against a scratch agent and a
+stand-in model, at desktop width, 375 wide and 460 tall: the card, the
+retry, a step changed on the sheet, Run, Save, the lesson shown in a new
+chat, a step changed again there and Update lesson; then the answer shown
+beside a waiting plan, Ask again with a line typed (answered by a stand-in
+loaded in front of the scratch agent, so the press never left the
+machine), Try it on my own model, Put these steps on the plan, Run, and
+the Save card holding the answer's steps. Seen once for real, by the
+owner: Gemini's answer to `learnText` was a correct one-step plan, and the
+4B shown it did not follow it. That is one turn. Not seen: a plan that
+fails and is asked about again outside a test, a provider's answer to a
+person's line, and any of the second build in the Electron window. Not
+measured: how often the 4B follows a cloud model's example; the lessons
+that ship were followed 15 times in 16. Not
+built: the same for any agent but the operator, for a request in the
+middle of a conversation, and from the terminal.
 
 **An automation can be drafted by a cloud model the press names, and a
 draft that ran teaches Enio's own composer.** Compose in the Automations
@@ -1888,6 +1979,8 @@ src/
   lesson-run.ts   starts a check in its own process on a scratch folder (lesson-check-worker.ts is that process)
   lessons-cli.ts  enio lessons: the person's commands
   lesson-jobs.ts  the one check or exam the window has running; reached by its route and nothing else
+  learn-store.ts  Learn how: where a conversation stands after a reply that did nothing, the example kept, the lesson saved from the plan that ran
+  learn.ts        Learn how's one send: a cloud model asked how a request is done, as one call to the plan tool; reached by its route and nothing else
   tasks.ts        scheduler
   suggest.ts      mines traces for what's worth automating
   vision.ts       images → text
@@ -2656,6 +2749,16 @@ for staleness.
   (its schedule, its runs), with the keyboard on Keep: the dialog deleting
   an app has. A delete that takes runs and a standing job with it is not a
   one-click act because it has no schedule today.
+- A plan opened in the editor showed an empty canvas under "1 step". The
+  canvas library draws a step hidden until it has measured it, and hands
+  the measurement back as a change; for a plan the editor let only
+  selection through (so a step could not be dragged or deleted from the
+  canvas) and built new step objects on every render, so whether the
+  measurement survived was timing. It had worked when first driven. The
+  two kinds a plan's canvas may change by itself are a list now
+  (`PLAN_CHANGES`: selection and size). A filter on what a library reports
+  is checked against everything it reports, not only what was meant to be
+  stopped.
 - One press was up to eight answers of 1,500 tokens with no deadline, on
   the server the person chats on. The client puts no timeout on a request,
   so a model server that took one and said nothing held the press, and

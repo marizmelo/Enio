@@ -188,6 +188,9 @@ const agentStepNote = (ability) =>
   `${ability.title} is an agent step. A computer plan runs scripts only, so it cannot be added to this plan. It can be a step of an automation.`;
 const planEdges = (nodes) =>
   nodes.slice(1).map((n, i) => ({ id: `${nodes[i].id}-${n.id}`, source: nodes[i].id, target: n.id }));
+/** What the canvas may change of a plan's steps by itself: which one is
+ *  picked, and the size it measured. Never a position or a removal. */
+const PLAN_CHANGES = new Set(["select", "dimensions"]);
 const planSteps = (nodes) => nodes.map((n) => ({ summary: n.data.summary, script: n.data.script, kind: n.data.kind }));
 
 const nodeTypes = { ability: AbilityNode, script: ScriptNode };
@@ -1625,7 +1628,11 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                   setNodes((ns) =>
                     // A plan's steps are removed and moved from the panel
                     // beside the canvas, which keeps their numbers right.
-                    applyNodeChanges(planEdit ? changes.filter((c) => c.type === "select") : changes, ns),
+                    // What the canvas measured is kept: a step with no
+                    // size on record is drawn hidden, and with the
+                    // measurement dropped here whether a plan's steps
+                    // showed at all was a matter of timing.
+                    applyNodeChanges(planEdit ? changes.filter((c) => PLAN_CHANGES.has(c.type)) : changes, ns),
                   )
                 }
                 onEdgesChange={(changes) => !running && !planEdit && setEdges((es) => applyEdgeChanges(changes, es))}

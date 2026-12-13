@@ -206,9 +206,17 @@ export function getPlan(id: string): Plan | null {
  * thing rather than three versions of it.
  */
 export function replacePlanSteps(id: string, steps: PlanStep[]): void {
+  // Marked when what is written back is not what was proposed: the window
+  // sends the steps with every approval, changed or not, and a lesson read
+  // off this plan later has to know which it was (lesson-store.ts).
+  const plan = getPlan(id);
+  const was = plan ? planSteps(plan) : [];
+  const same =
+    was.length === steps.length &&
+    was.every((s, i) => s.script === steps[i]!.script && s.summary === String(steps[i]!.summary ?? "").trim() && s.kind === (steps[i]!.kind ?? "applescript"));
   getDb()
-    .prepare(`UPDATE plans SET payload = ? WHERE id = ? AND status = 'pending'`)
-    .run(JSON.stringify(steps), id);
+    .prepare(`UPDATE plans SET payload = ?, edited = CASE WHEN ? THEN 1 ELSE edited END WHERE id = ? AND status = 'pending'`)
+    .run(JSON.stringify(steps), same ? 0 : 1, id);
 }
 
 export function settlePlan(id: string, status: Plan["status"], result?: string): void {

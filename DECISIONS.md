@@ -11918,3 +11918,88 @@ one at all; the bench is written and unrun. What a real provider answers
 to these instructions: every test uses a stand-in, and the window was
 driven as far as the text shown, at 800 and 375 wide, and Cancel. Send
 was not pressed, since the only key there was made up.
+
+### Learn how: the failed reply leads to the lesson, by one press (December 2026)
+
+The owner ran the first lesson test by hand. The check said `helps`
+(0 of 2 without, 2 of 2 with), and then the real message was "set volume
+to 45 percent": no "the", so the lesson for "Set the volume to … percent"
+did not fit, and the 4B answered that no tool was available. Their words
+for what should happen next: reach "cannot do this", see whether a cloud
+model is available, ask it how this is done on this kind of computer, read
+the answer, try again on the local model, then plan, execute, and save,
+reject or try again with their approval.
+
+Every piece of that existed (Teach, Show how, the check, Keep), in four
+places, each a visit to a dialog. What was missing was the join at the
+moment of failure. Built as `learn-store.ts`, `learn.ts` and a card at the
+foot of the thread.
+
+Considered and declined:
+
+- **Asking automatically when a key is saved.** It was put to the owner as
+  the one decision and they chose the press. A send that a failure starts
+  is the fallback every other entry here refuses.
+- **A how-to in prose.** Their step 2 reads as a question answered in
+  words. The form measured to help the 4B is calls (15 of 16), and the one
+  guide in prose that showed a call made it worse (the Reminders guide). So
+  the cloud model is asked for one call to the plan tool, and that is shown
+  as a lesson is.
+- **Running what the cloud model wrote.** That is Show how, and it needs
+  cloud chat on and sends tool results. Here its call is an example and the
+  local model writes the plan, so the person approves their own model's
+  plan and the saved lesson is something that model was seen to produce.
+- **A check on a variation before saving.** Nobody has typed a variation at
+  that moment, and asking for one in the middle of getting something done
+  is the dialog again. Saved on its own request it is shown for its own
+  sentence only, which is also what fixes the missing "the": the lesson is
+  in the person's wording. The count says what it is (0 of 1, 1 of 1) and
+  the Train dialog says "on its own sentence".
+- **Editing a lesson's steps as text.** The owner asked whether what is
+  saved can be seen and corrected by hand. Seen, yes: the card shows the
+  steps that ran, and so does the dialog. Corrected, yes, by the route that
+  vouches for a lesson's command: change the plan before approving, and
+  what ran is what the lesson takes. A step typed into a lesson and never
+  run is the script that never worked.
+- **Matching nearer than the exact sentence.** Still declined, for the
+  measured reason. This is the other answer to a sentence that does not
+  fit: learn that sentence.
+
+Found on the way: a lesson read off a cloud turn took the call as the
+model wrote it even when the person had changed the plan before approving.
+The window sends the steps with every approval, so a plan is marked edited
+where they are written back and both kinds of lesson now take what ran.
+
+Measured: nothing new on a model. The tests script Enio's own model as the
+bench found it (a plan only with an example shown) and the provider as a
+stand-in. Driven once in a plain browser against a scratch agent, with the
+example put in by hand so no provider was contacted. Unknown: what a real
+provider answers to `learnText`; whether the 4B follows a cloud model's
+example as it follows a shipped lesson's; how often the example is a
+command that fails.
+
+**The same day, after the owner's first real press.** Gemini answered
+with one shell step, `osascript -e 'set volume output volume 45'`. The 4B,
+shown it, first said what it would do, was sent back, and proposed an
+AppleScript of its own that does not compile. The card had tried the
+answer the moment it arrived, so the owner never saw what the cloud model
+said, and asked for exactly that: to see the response, to ask again
+another way or with more context, to propose an option. Three changes.
+The answer is shown as it came and trying it is a press. Asking again
+carries the earlier answer back and one line of the person's. And where
+the plan is not the answer's, a press puts the answer's steps on the
+waiting plan's card. That last one softens "nothing of the answer runs":
+it was written to keep a cloud model's command from running on a press
+meant for something else, and it still cannot. The steps go to the card,
+the person reads them on the sheet, and Run is theirs. Declined: putting
+them on the plan unasked when the 4B's plan differs. A difference is not
+proof the answer is the right one.
+
+Not settled by any of this: why the 4B did not follow. One turn is not a
+rate. What it does point at is that the operator has nothing that tells
+it when a shell command is the right step and when AppleScript is, which
+is its own piece of work and needs the bench. The owner's direction for
+it, the same day: AppleScript is Apple's, Enio is meant to be the same on
+any platform, so a shell command is the first way to do anything that is
+not an Apple app's own window or data.
+

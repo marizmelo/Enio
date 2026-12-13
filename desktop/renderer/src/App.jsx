@@ -26,6 +26,7 @@ import {
 import { HistoryDialog } from "@/components/HistoryDialog";
 import { ProjectsDialog } from "@/components/ProjectsDialog";
 import { PipelinesDialog } from "@/components/PipelinesDialog";
+import { LearnCard } from "@/components/LearnCard";
 import { TrainDialog } from "@/components/TrainDialog";
 import { ConnectionsDialog } from "@/components/ConnectionsDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -1842,6 +1843,10 @@ export function App() {
                 )}
               </Fragment>
             ))}
+            {/* Learn how: under a request Enio's own model did nothing
+                for, a cloud model can be asked how it is done. The agent
+                says whether there is anything to offer. */}
+            {conversationId && backendReady && <LearnCard sessionId={conversationId} tick={messages.length} streaming={streaming} />}
           </div>
         )}
       </main>

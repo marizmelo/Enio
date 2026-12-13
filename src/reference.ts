@@ -92,7 +92,7 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   cloud: "Cloud models: whether a key is held (never the key), which model answers, a send a person pressed, and whether one answers the conversation.",
   handoffs: "Hand-offs to a bigger model.",
   teach: "A reply put to a bigger model: writing the file, and reading what the answer says about the turn.",
-  lessons: "Train my model: the lessons and what is known of each on the model that is running, a practice conversation, a lesson made from a reply, and the check that asks Enio's own model.",
+  lessons: "Train my model: the lessons and what is known of each on the model that is running, a practice conversation, a lesson made from a reply, and the check that asks Enio's own model. Under `/lessons/learn`, Learn how: what to offer under a reply that did nothing, the press that asks a cloud model how, and saving the plan that then ran.",
   library: "The library of the person's own documents.",
   meetings: "Meeting recordings.",
   memory: "What memory holds: facts, preferences, gaps, summaries, the graph.",

@@ -281,6 +281,10 @@ function migrate(d: Database.Database): void {
   addColumn(d, "plans", "request", "TEXT");
   addColumn(d, "plans", "source", "TEXT");
   addColumn(d, "saved_recipes", "request", "TEXT");
+  // Whether the person changed the steps before approving. A lesson read
+  // off a plan that ran has to hold what ran, and the trace holds what the
+  // model wrote (lesson-store.ts).
+  addColumn(d, "plans", "edited", "INTEGER NOT NULL DEFAULT 0");
   // The running summary compaction produces mid-session, kept so the final
   // session summary can cover the whole arc instead of the first 12k chars.
   addColumn(d, "sessions", "fold_summary", "TEXT");
@@ -411,6 +415,30 @@ function migrate(d: Database.Database): void {
       created_at  INTEGER NOT NULL
     );
   `);
+  // Learn how (learn-store.ts): what a cloud model answered when asked how
+  // a request that Enio's own model did nothing for is done. One per turn
+  // that did nothing; asked again, the newest replaces the last. The call
+  // is never run: it is the example Enio's own model is shown on the retry.
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS lesson_examples (
+      turn_id     INTEGER PRIMARY KEY,
+      session_id  TEXT NOT NULL,
+      request     TEXT NOT NULL,
+      owner       TEXT NOT NULL,
+      call        TEXT NOT NULL,
+      provider    TEXT NOT NULL,
+      model       TEXT NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'asked',
+      asked       INTEGER NOT NULL DEFAULT 1,
+      created_at  INTEGER NOT NULL
+    );
+  `);
+  // The newest turn of the conversation when the answer arrived: with no
+  // turn after it, the answer has been read and not yet tried.
+  addColumn(d, "lesson_examples", "after_turn", "INTEGER NOT NULL DEFAULT 0");
+  // Where a lesson of the person's came from when not from a cloud turn:
+  // 'learned' is one saved from a conversation, on its own request.
+  addColumn(d, "lessons", "source", "TEXT");
 
   // The document library. Unlike facts, these tables are wholly derived: the
   // files on disk are the source of truth, so a wipe-and-rescan is always

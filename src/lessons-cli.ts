@@ -28,7 +28,9 @@ const USAGE = `  enio lessons                      every lesson, and what is kno
 /** The sentences a lesson is shown for, as a person would read them. */
 const shownFor = (lesson: Lesson): string => {
   const forms = formsOf(lesson).map((f) => `"${[...f.before, "…", ...f.after].join(" ")}"`);
-  return forms.length > 0 ? `the requests it was checked on, and ${forms.join(" or ")} with another value` : "the requests it was checked on, word for word";
+  if (forms.length > 0) return `the requests it was checked on, and ${forms.join(" or ")} with another value`;
+  // Nothing to be checked on: learned in a conversation, shown for its own sentence.
+  return lesson.variations.length === 0 ? "this sentence, word for word" : "the requests it was checked on, word for word";
 };
 
 /** What a lesson that passed every gate is told. It says where it is

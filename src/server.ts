@@ -134,6 +134,7 @@ import { appById, installedApps } from "./apps/manifest.js";
 import { putAwayForm, waitingFormsHolding } from "./apps/records.js";
 import { KEEPER } from "./apps/keeper.js";
 import { cloudChat } from "./cloud.js";
+import { learnedFor } from "./learn-store.js";
 import { thisMachine } from "./machine.js";
 import { packStatus, setPackOn } from "./packs.js";
 import { avatarStatus } from "./avatar.js";
@@ -1709,6 +1710,19 @@ async function handle(
     typeof payload?.conversation_id === "string" && payload.conversation_id
       ? payload.conversation_id
       : sessionId;
+  // Learn how (learn-store.ts): the window asks the conversation's request
+  // again after a cloud model answered how it is done. The turn is shown
+  // that example as the call it was, goes to the agent the example is for,
+  // and is asked in the thread as it stood when the request was first made,
+  // which is empty: its own earlier "I cannot" is the one thing the model
+  // must not be shown again (asksAgain). The window names the turn; whether
+  // it counts is settled against this conversation and this request. Not
+  // while a cloud model answers the conversation, which is shown no lesson.
+  const learned = overrides.cloud ? null : learnedFor(payload?.learn, conversationId, prompt);
+  if (learned) {
+    history.length = 0;
+    Object.assign(overrides, { specialist: learned.owner, lesson: learned });
+  }
   setMemorySession(conversationId);
   setPlanSession(conversationId);
   setBrowseSession(conversationId);
