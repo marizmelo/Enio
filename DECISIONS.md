@@ -11212,7 +11212,9 @@ through the same code as a person's and never written; its name comes from
 a closed table in the agent and is refused for any other face even where
 the folder is missing. Not done, and not asked: the shipped face as the
 default on a new install. Which face is shown is a person's press, and the
-3D head's setup card is what a new install has. Left alone: the owner's
+3D head's setup card is what a new install has. (Asked two days later;
+"Enio's face is the default, and the panel's face can be zoomed", below.)
+Left alone: the owner's
 own earlier save called Enio, which now stands beside the shipped one with
 the same picture; it is a person's data and is theirs to delete. And **Use in Enio** only showed once the builder
 was closed, because the main window was told nothing until then. The
@@ -11259,6 +11261,63 @@ their own to the shipped face keeps them over the new head (they hold no
 picture or point, so they still make a face), and a teeth nudge made for
 the old mouth is then theirs to put back with **Apply**. The old picture
 is in the history and nowhere else in the checkout.
+
+**Enio's face is the default, and the panel's face can be zoomed (13
+December).** The owner, the same day: "make the Enio face the default on a
+new install", and scroll to zoom the face with a way back, the minimized
+face keeping the zoom it has. Two questions were asked first. Whether the
+face should be on screen at first launch: no, it stays off until turned
+on, because the face being on turns Read replies aloud on and a new
+install that speaks unasked is the startling thing the off default exists
+for. And whether the 3D head zooms too: no, photo faces only.
+
+The default is one branch of `activeAvatar`: with no kind in the sidecar
+and no 3D head on the machine, the face worn is the first row of
+`SHIPPED_FACES`. Nothing is written for it. Declined: writing
+`kind: "photo"` into the sidecar the first time it is read, which would
+turn "nobody picked" into a pick nobody made and would stand in front of a
+3D head set up the next day. Declined: the default over an installed 3D
+head. Setting a head up was how a face was chosen before there was a menu,
+and an install from then has no kind in its sidecar; it would have changed
+face under its person on the day it updated. And "glb" in the sidecar is a
+choice even with no head set up, so that person still gets the card that
+offers one, and a picked face whose folder has gone is still the 3D head
+and not the default, so it comes back when its folder does. What this
+costs: someone on a new install who wants the 3D head sets it up and it
+shows, with nothing more to press, but the setup card is no longer the
+first thing the pane offers; the way to it is `enio addons add avatar`, or
+picking **3D head** in the Faces menu, which shows the card.
+
+The zoom is a multiple of the size a face is kept at, and it is the
+window's: `localStorage`, by face, no request. Declined: keeping it in the
+face (`setFaceLook`). The builder's Head size is already how big a face
+is, the same in every window that shows it, and a wheel over the pane
+writing to a face is a write nobody pressed for; for the shipped face it
+would be a file in the person's data made by a scroll. The owner then
+asked for caps against too big and too small, and a cap on the multiple
+alone is not one: a face is kept at anything from a tenth of the stage to
+all of it, so three times one face is the eyes and mouth filling the pane
+and three times another is a cheek. So there are two (`PANEL_ZOOM`, half
+to three times; `PANEL_HEAD`, the head no smaller than 0.15 of the pane's
+shorter side and no bigger than 1.3), and a face's range is where both
+hold, always with its own size inside it, since a face kept outside the
+caps was set so in the builder and zoom has to be able to come back to
+it. Every way a zoom arrives is held to them (`panelZoom`): each wheel
+event, what was remembered, what is drawn. Held at each event and not only
+at the drawing, or a zoom runs on past the cap unseen and has to be
+scrolled all the way back before the head moves. One event moves it by a
+bounded step however far a flick says. It lives in the engine the builder
+shares (`headSizeFor`), so the two cannot come to frame a head
+differently; the builder passes no zoom. The compact avatar ignores it by
+the function's own branch, which a test holds. Which way is nearer: a
+wheel event with a negative `deltaY`, which is "scroll up" as a page means
+it and what maps do. Which way the fingers move for that is the system's
+own scrolling setting, which a page in Chromium cannot read; if it feels
+backwards on the owner's trackpad it is one sign in `zoomAfterWheel`, and
+the main process can read the setting if it should follow it. Not built:
+zoom for the 3D
+head, moving the head about in the pane (it stays centred), a key for
+zoom, and the zoom on a second computer.
 
 **Not built**, in the order they were planned: the node canvas (React
 Flow), which this entry does not yet answer "A trace inspector, not a node

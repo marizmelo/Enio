@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { config, projectRoot } from "./config.js";
-import { avatarDir, readAvatarMeta, writeAvatarMeta } from "./avatar.js";
+import { avatarDir, avatarInstalled, readAvatarMeta, writeAvatarMeta } from "./avatar.js";
 
 /**
  * Photo faces: a face made from a person's own photographs, kept beside the
@@ -590,16 +590,35 @@ export const AVATAR_KINDS = ["glb", "photo"] as const;
 export type AvatarKind = (typeof AVATAR_KINDS)[number];
 
 /**
- * Which face Enio shows. The 3D head unless a person picked a photo face
- * that is still there and still reads: a face deleted or damaged since is
- * the 3D head again, and the sidecar is left as it was, so the face comes
- * back when its folder does.
+ * The face a new install wears: the first of the ones that come with Enio.
+ * A row of the closed table, so what is worn unpicked is a face every
+ * install has and never something read from a person's data.
+ */
+export const DEFAULT_FACE: string = Object.keys(SHIPPED_FACES)[0] ?? "";
+
+/**
+ * Which face Enio shows. What a person picked, when it is still there: a
+ * photo face deleted or damaged since is the 3D head again, and the sidecar
+ * is left as it was, so the face comes back when its folder does.
+ *
+ * With nothing picked it is the face that comes with Enio, unless a 3D head
+ * was set up on this machine: setting one up was the choosing, before there
+ * was a menu to choose in, and an install from then must not change face
+ * under its person. Nothing is written for it, so it stays "not picked" and
+ * a head set up later is still what shows. A person who picks the 3D head
+ * with none set up gets the card that offers one, as before: "glb" in the
+ * sidecar is a choice, and no default stands in front of a choice.
  */
 export function activeAvatar(): { kind: AvatarKind; face: FaceSummary | null } {
   const meta = readAvatarMeta();
   if (meta.kind === "photo" && typeof meta.face === "string" && isFaceId(meta.face)) {
     const face = readJson(meta.face);
     if (face) return { kind: "photo", face: summaryOf(meta.face, face) };
+  }
+  const picked = (AVATAR_KINDS as readonly unknown[]).includes(meta.kind);
+  if (!picked && !avatarInstalled() && isShipped(DEFAULT_FACE)) {
+    const face = readJson(DEFAULT_FACE);
+    if (face) return { kind: "photo", face: summaryOf(DEFAULT_FACE, face) };
   }
   return { kind: "glb", face: null };
 }

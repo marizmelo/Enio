@@ -6,9 +6,11 @@ nav_order: 23
 
 # Avatar
 
-A face for Enio in the app: a 3D head that speaks the replies the voice
-already speaks, looks at you while you talk, glances down while it works,
-and wears a mood the harness picked — never one the model claimed.
+A face for Enio in the app: it speaks the replies the voice already
+speaks, looks at you while you talk, glances down while it works, and
+wears a mood the harness picked — never one the model claimed. It is a
+photograph bent live, or a 3D head; a new install has the first, a face
+called Enio, with nothing to set up.
 
 It adds no new mechanics. The voice loop, the sentence-by-sentence speech
 and the turn stream are what they were; the face is one more thing reading
@@ -21,6 +23,12 @@ Click the face button in the status bar, or ask in chat — "open avatar",
 expand it into a side panel, shrink it back, or hide it. Off by default,
 for the same reason replies are not read aloud until you ask: a face that
 appears unasked is startling. The window remembers your choice.
+
+**Which face you get.** The first time you turn it on, the face is
+**Enio**, the [photo face](#a-face-from-a-photo) that comes with Enio.
+That is only what is worn while nobody has picked: choose another in the
+**Faces** menu and that is the face from then on, the 3D head included. A
+computer that already has a 3D head set up keeps showing the 3D head.
 
 Turning the face on turns **Read replies aloud** on with it, so the face
 speaks in the [built-in voice](chatting.md#spoken-replies); mute the speaker and the face still reacts, silently. While
@@ -40,8 +48,10 @@ left open behind a window with no way to close it.
 
 ## Installing a face
 
-Enio ships no face in the app itself: the head is a file of tens of
-megabytes, downloaded once into `~/.enio/avatar/`.
+This is about the 3D head. Enio comes with a photo face and needs nothing
+installed to show one; the 3D head is a file of tens of megabytes that
+does not ship in the app, downloaded once into `~/.enio/avatar/`. Once
+one is set up, pick **3D head** in the **Faces** menu.
 
 - **The default head** — `enio addons add avatar`, or the *Set up* button in
   the empty thumbnail. A 21 MB download: a male head built from MakeHuman's
@@ -146,6 +156,19 @@ pick which one Enio wears, and can go back at any time.
 menu lists **3D head**, every photo face you have saved, and **Enio**, the
 face that comes with Enio, with a tick on the one showing. Picking one
 changes it at once.
+
+**Zooming.** With a photo face in the side panel, scroll up over it to
+bring the head nearer and down to move it away: a mouse wheel, or two
+fingers on a trackpad. It stops at a head about a seventh of the panel's
+shorter side one way and a little bigger than that side the other, and
+never at less than half or more than three times the size
+the face was saved at, so no face can be scrolled down to a speck or up to
+a cheek. Once it is anything but the face's own size, a **Reset zoom**
+button appears with the others when you hover the face; its tip says how
+far in you are. The zoom is this window's, remembered for each face, and
+it is not part of the face: the builder's **Head size** is. The thumbnail
+is not zoomed by it and keeps the size the face asks for (**Compact
+zoom**, below), and the 3D head has no zoom.
 
 **The face called Enio.** One photo face is not yours: it comes with Enio
 and is the same on every computer. It is picked and opened in the builder

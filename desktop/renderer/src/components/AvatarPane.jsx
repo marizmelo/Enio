@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Loader2, Maximize2, Minimize2, ScanFace, X } from "lucide-react";
+import { Loader2, Maximize2, Minimize2, RotateCcw, ScanFace, X } from "lucide-react";
 import { TipButton } from "@/components/TipButton";
 import { cn } from "@/lib/utils";
 import { clearSpeechSink, onSpeaking, setSpeechSink } from "@/lib/speech";
@@ -7,6 +7,7 @@ import { createAvatarSink } from "@/lib/avatar-sink";
 import { createTalkingHead, disposeTalkingHead } from "@/lib/avatar-head";
 import { loadAvatarModel } from "@/lib/avatar-assets";
 import { createPhotoHead, loadPhotoFace } from "@/lib/avatar-photo";
+import { atCap, isZoomed, keepFaceZoom, readFaceZoom, zoomAfterWheel } from "@/lib/face-zoom";
 import { AvatarTalk } from "@/components/AvatarTalk";
 import { AvatarFaces } from "@/components/AvatarFaces";
 
@@ -32,6 +33,10 @@ import { AvatarFaces } from "@/components/AvatarFaces";
  * Degrades to nothing: a model that fails to load, a GPU that refuses, a
  * route that 404s -- the words still arrive as text and audio, and a broken
  * face is worse than no face.
+ *
+ * A photo face in the panel can be zoomed: a wheel, or two fingers on a
+ * trackpad, over the pane (lib/face-zoom). It is this window's and is kept
+ * by face; the thumbnail is never zoomed by it, and the 3D head not at all.
  */
 const VIEW = { pip: "head", panel: "upper" };
 
@@ -64,6 +69,20 @@ export const AvatarPane = forwardRef(function AvatarPane(
   const usable = installed || Boolean(photoId);
   const [phase, setPhase] = useState(usable ? "loading" : "setup");
   const [setup, setSetup] = useState(null); // null | "installing" | "failed"
+  // The panel's zoom of a photo face, as the head holds it. Kept here only
+  // so the way back to the face's own size shows when there is one to take.
+  const zoomable = Boolean(photoId) && mode === "panel";
+  const [zoom, setZoom] = useState(1);
+  const keepRef = useRef(0);
+  const resetZoom = () => {
+    const head = headRef.current;
+    if (!zoomable || !head?.setZoom) return;
+    // A write still waiting from the scroll before must not land after this one.
+    clearTimeout(keepRef.current);
+    keepRef.current = 0;
+    setZoom(head.setZoom(1));
+    keepFaceZoom(photoId, 1);
+  };
 
   const apply = (cmd) => {
     const head = headRef.current;
@@ -95,9 +114,10 @@ export const AvatarPane = forwardRef(function AvatarPane(
     }
     let cancelled = false;
     setPhase("loading");
+    setZoom(1);
     let head;
     try {
-      head = photoId ? createPhotoHead(nodeRef.current, { compact: mode === "pip" }) : createTalkingHead(nodeRef.current, { view: VIEW[mode] ?? "head", rotate: mode === "panel" });
+      head = photoId ? createPhotoHead(nodeRef.current, { compact: mode === "pip", zoom: zoomable ? readFaceZoom(photoId) : 1 }) : createTalkingHead(nodeRef.current, { view: VIEW[mode] ?? "head", rotate: mode === "panel" });
     } catch (err) {
       // No WebGL to draw on. The words still arrive.
       console.error("[avatar]", err);
@@ -111,6 +131,9 @@ export const AvatarPane = forwardRef(function AvatarPane(
           const loaded = await loadPhotoFace(photoId, photoRev);
           if (cancelled) return;
           head.showFace(loaded);
+          // What was remembered, as this face allows it today: its size may
+          // have been changed in the builder since.
+          if (zoomable) setZoom(head.zoom);
         } else {
           const { url } = await loadAvatarModel();
           // avatarIgnoreCamera: the library's "look at the camera" folds the
@@ -165,6 +188,24 @@ export const AvatarPane = forwardRef(function AvatarPane(
     const offSpeaking = onSpeaking((on) => {
       if (on) presence();
     });
+    // On the pane and not the canvas, as the pointer is: the buttons drawn
+    // over the face are part of it. Not passive, because the event is taken:
+    // a pinch is a wheel with the control key down, and left alone it would
+    // zoom the whole window. The zoom is written a moment after the last
+    // event, not at each one of a scroll's sixty a second.
+    const pane = nodeRef.current.parentElement;
+    const wheeled = (e) => {
+      if (!zoomable || !head.setZoom || !head.look) return;
+      e.preventDefault();
+      const next = head.setZoom(zoomAfterWheel(head.zoom, e, head.look));
+      setZoom(next);
+      clearTimeout(keepRef.current);
+      keepRef.current = setTimeout(() => {
+        keepRef.current = 0;
+        keepFaceZoom(photoId, next);
+      }, 250);
+    };
+    if (zoomable) pane?.addEventListener("wheel", wheeled, { passive: false });
     return () => {
       cancelled = true;
       clearInterval(clock);
@@ -174,6 +215,12 @@ export const AvatarPane = forwardRef(function AvatarPane(
       window.removeEventListener("keydown", presence);
       window.removeEventListener("focus", presence);
       offSpeaking();
+      pane?.removeEventListener("wheel", wheeled);
+      if (keepRef.current) {
+        clearTimeout(keepRef.current);
+        keepRef.current = 0;
+        keepFaceZoom(photoId, head.zoom);
+      }
       if (sinkRef.current) {
         clearSpeechSink(sinkRef.current);
         sinkRef.current.dispose();
@@ -250,6 +297,11 @@ export const AvatarPane = forwardRef(function AvatarPane(
           for a keyboard, which has no hover. */}
       <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
         {faces}
+        {zoomable && phase === "ready" && isZoomed(zoom) && (
+          <TipButton tip={`Reset zoom (${Math.round(zoom * 100)}%${atCap(zoom, headRef.current?.look) ? ", as far as it goes" : ""})`} className="size-6" onClick={resetZoom}>
+            <RotateCcw className="size-3" />
+          </TipButton>
+        )}
         {mode === "pip" && onExpand && (
           <TipButton tip="Expand" className="size-6" onClick={onExpand}>
             <Maximize2 className="size-3" />

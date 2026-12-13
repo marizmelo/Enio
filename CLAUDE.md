@@ -1852,7 +1852,26 @@ landmarks (`desktop/renderer/src/lib/face/`), with other pictures of the
 same face lending the parts a portrait has none of (teeth, closed lids).
 Which is shown is `kind` in `avatar.json`, set by `POST /avatar/active` and
 nothing else; a photo face that cannot be read is the 3D head again
-(`activeAvatar`). Seven things not to undo. No tool, turn, automation or
+(`activeAvatar`). With no kind there and no 3D head on the machine, what
+is worn is the face that comes with Enio (`DEFAULT_FACE`), and nothing is
+written to make it so: written, "nobody picked" would be a pick nobody
+made, and it would stand in front of a 3D head set up the next day. Never
+over an installed 3D head (setting one up was the choosing, before there
+was a menu) and never over "glb" in the sidecar, which is a choice even
+with no head. The face is still off until a person turns it on. In the
+panel a person can zoom a photo face by scrolling over it, and that is
+the window's and not the face's (`lib/face-zoom.js`, kept in the window's
+storage by face, sent nowhere): do not keep it with `setFaceLook`, which
+would be a write to a face that nobody pressed for. It is held to two
+caps wherever a zoom arrives (`panelZoom` in `engine/pack.js`: the
+multiple, and the size of head it makes, since a face is kept at anything
+from a tenth of the stage to all of it), a face's own size is always in
+its range, and the compact avatar never reads it. `face-zoom.test.ts`
+holds the caps. Seen in the real dev window: a scroll over the panel's
+face resized the head, Reset zoom appeared, and the thumbnail kept its own
+size; a second agent on an empty data folder reported Enio's face with
+nothing written. Not seen there: a head at either cap, a pinch, a real
+mouse wheel (the scroll was a tool's), and a new install's own window. Seven things not to undo. No tool, turn, automation or
 schedule reaches `avatar-faces.ts`: a face is somebody's photographs, and
 `avatar-faces.test.ts` walks the sources. Nothing in a request is a path:
 a face's id and a picture's name are made by the agent and held to their

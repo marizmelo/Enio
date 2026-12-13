@@ -578,6 +578,53 @@ describe("the face that comes with Enio", () => {
     await send("/avatar/active", "POST", { kind: "glb" });
   });
 
+  // What a new install shows when the face is turned on. Each line here is
+  // a way the default could stand in front of something a person did.
+  test("it is what Enio wears with nothing picked, and never over a choice or a 3D head", async () => {
+    const sidecar = join(scratch, "avatar", "avatar.json");
+    const head = join(scratch, "avatar", "default.glb");
+    const kept = readFileSync(sidecar, "utf8");
+    try {
+      // The body form alone is no choice of face.
+      const unpicked = JSON.stringify({ body: "F" });
+      writeFileSync(sidecar, unpicked);
+      const worn = faces.activeAvatar();
+      assert.deepEqual([worn.kind, worn.face?.id, worn.face?.shipped], ["photo", faces.DEFAULT_FACE, true]);
+      assert.equal(faces.DEFAULT_FACE, "enio");
+      assert.equal((await json(await send("/avatar/faces", "GET"))).active.face.id, "enio");
+      // Nothing was written to make it so: it is still "not picked".
+      assert.equal(readFileSync(sidecar, "utf8"), unpicked);
+      // No sidecar at all is the same.
+      rmSync(sidecar);
+      assert.equal(faces.activeAvatar().face?.id, "enio");
+      writeFileSync(sidecar, unpicked);
+
+      // A 3D head set up on this machine was the choosing, before there was a menu.
+      const glb = Buffer.alloc(12);
+      glb.write("glTF", 0, "latin1");
+      glb.writeUInt32LE(2, 4);
+      writeFileSync(head, glb);
+      assert.deepEqual(faces.activeAvatar(), { kind: "glb", face: null });
+      rmSync(head);
+
+      // The 3D head picked with none set up is a choice, and the card that offers one is what shows.
+      await send("/avatar/active", "POST", { kind: "glb" });
+      assert.deepEqual(faces.activeAvatar(), { kind: "glb", face: null });
+      // A picked face that has gone is the 3D head, and comes back with its folder: not the default.
+      writeFileSync(sidecar, JSON.stringify({ kind: "photo", face: "a".repeat(12) }));
+      assert.deepEqual(faces.activeAvatar(), { kind: "glb", face: null });
+
+      // With the shipped face missing from this machine there is nothing to wear.
+      writeFileSync(sidecar, unpicked);
+      process.env.ENIO_BUILTIN_FACES = join(scratch, "nothing-shipped");
+      assert.deepEqual(faces.activeAvatar(), { kind: "glb", face: null });
+    } finally {
+      process.env.ENIO_BUILTIN_FACES = shippedDir;
+      rmSync(head, { force: true });
+      writeFileSync(sidecar, kept);
+    }
+  });
+
   test("no request writes it, saves over it or deletes it", async () => {
     const before = readFileSync(join(shipped, "face.json"), "utf8");
     const put = await send("/avatar/faces/enio", "PUT", { name: "Mine now", rev: 1, look: { ...LOOK, headSize: 0.9 }, images: [image("neutral", file)] });

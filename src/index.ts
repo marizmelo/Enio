@@ -1434,6 +1434,7 @@ async function main(): Promise<void> {
       // The face's model file: what is installed, whose, and swapping it.
       // Every rule lives in avatar.ts; this is a status line and three verbs.
       const { avatarStatus, useAvatarFile, setAvatarBody, removeAvatar, BODIES } = await import("./avatar.js");
+      const { activeAvatar } = await import("./avatar-faces.js");
       const sub = rest[0];
       try {
         if (sub === "use" && rest[1]) useAvatarFile(rest[1]);
@@ -1449,7 +1450,10 @@ async function main(): Promise<void> {
       }
       const a = avatarStatus();
       if (!a.installed) {
-        console.log("No avatar installed.");
+        // With no 3D head a new install wears the photo face that comes
+        // with Enio, so "no avatar" would be untrue of what the window shows.
+        const shown = activeAvatar();
+        console.log(shown.face ? `No 3D head installed. Enio shows the photo face "${shown.face.name}".` : "No avatar installed.");
         console.log("  enio addons add avatar        download the default Enio head");
         console.log("  enio avatar use <file.glb>    use your own (ARKit + Oculus blend shapes, Mixamo rig)");
       } else {

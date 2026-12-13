@@ -11,7 +11,7 @@
 import { ambientAt } from "../engine/ambient.js";
 import { ATTENTION, attend, attentionAt, mannerOptions } from "../engine/attention.js";
 import { makePose, poseFace } from "../engine/face.js";
-import { DEFAULT_LOOK, headSizeFor, lookOf } from "../engine/pack.js";
+import { DEFAULT_LOOK, headSizeFor, lookOf, panelZoom } from "../engine/pack.js";
 import { frameHead } from "../engine/stage.js";
 import { sizedMouth } from "../engine/visemes.js";
 import { createPhotoRenderer } from "./photo-renderer.js";
@@ -56,8 +56,10 @@ export function gazeToward(dx, dy, iod) {
  * @param onFrame called after each drawing with the pose and where it sits
  * @param compact whether this is the avatar's compact size, where a face is
  *   drawn bigger by what it asks (`look.compactZoom`)
+ * @param zoom how many times bigger the person has the head in the panel;
+ *   theirs and the window's, not the face's, and nothing in the compact size
  */
-export function createLiveFace(canvas, { mouth = null, extra = null, onFrame = null, headMaxDeg = 8, compact = false } = {}) {
+export function createLiveFace(canvas, { mouth = null, extra = null, onFrame = null, headMaxDeg = 8, compact = false, zoom = 1 } = {}) {
   const renderer = createPhotoRenderer(canvas);
   let scene = null;
   let look = { ...DEFAULT_LOOK };
@@ -71,6 +73,12 @@ export function createLiveFace(canvas, { mouth = null, extra = null, onFrame = n
   const want = { mood: "neutral", gaze: "camera", listening: false };
   const now_ = { smile: 0, squint: 0, brow: 0, blink: 0, pitch: 0, still: 0, gazeX: 0, gazeY: 0, gazeHold: 0, pointerX: 0, pointerY: 0, pointer: 0 };
   let pointer = null;
+  // The person's zoom as asked for, and where the head has got to on the
+  // way: a wheel reports in steps, and a head that jumped by steps would
+  // look dropped. What is asked is held to the face's own range where it is
+  // read, since the range is the face's and a face arrives after the zoom.
+  let zoomAsked = zoom;
+  let zoomNow = panelZoom(zoomAsked, look);
   const talk = { from: null, to: null };
   let view = { scale: 1, x: 0, y: 0 };
 
@@ -158,7 +166,8 @@ export function createLiveFace(canvas, { mouth = null, extra = null, onFrame = n
     const side = Math.min(canvas.width, canvas.height);
     // Bigger in the compact avatar, about the same middle: the face stays
     // where it was and what is lost is the air round it.
-    view = frameHead(scene.face, { width: side, height: side }, { headSize: headSizeFor(look, compact) });
+    zoomNow += (panelZoom(zoomAsked, look) - zoomNow) * (1 - Math.exp(-dt / 70));
+    view = frameHead(scene.face, { width: side, height: side }, { headSize: headSizeFor(look, compact, zoomNow) });
     view = { scale: view.scale, x: view.x + (canvas.width - side) / 2, y: view.y + (canvas.height - side) / 2 };
     const shown = scene.photo !== false;
     renderer.draw(scene.pose, {
@@ -179,6 +188,8 @@ export function createLiveFace(canvas, { mouth = null, extra = null, onFrame = n
     setFace(face, image, keyImages = [], nextLook = look) {
       scene = { face, pose: makePose(face), photo: true };
       look = lookOf(nextLook);
+      // The size a face opens at is not a move: no growing in from 1.
+      zoomNow = panelZoom(zoomAsked, look);
       renderer.setFace(face, image, keyImages);
     },
     setLook(next) {
@@ -190,6 +201,23 @@ export function createLiveFace(canvas, { mouth = null, extra = null, onFrame = n
     /** Drawn as the compact avatar draws it, or as the panel does. */
     setCompact(on) {
       compact = Boolean(on);
+    },
+    /**
+     * The person's zoom of the panel's face, held to what this face may be
+     * zoomed to.
+     * @returns the zoom the head is now going to
+     */
+    setZoom(next) {
+      zoomAsked = panelZoom(next, look);
+      return zoomAsked;
+    },
+    /** The zoom the head is at or going to, as this face allows it. */
+    get zoom() {
+      return panelZoom(zoomAsked, look);
+    },
+    /** The look as it is drawn: what a zoom's caps are worked out from. */
+    get look() {
+      return look;
     },
     /** Idle life on or off: off, the face moves only as it is told. */
     setIdle(on) {

@@ -51,8 +51,11 @@ export function loadPhotoFace(id, rev) {
   return kept.loading;
 }
 
-/** @param compact the pane's thumbnail size, where a face is drawn bigger by what it asks */
-export function createPhotoHead(node, { compact = false } = {}) {
+/**
+ * @param compact the pane's thumbnail size, where a face is drawn bigger by what it asks
+ * @param zoom the person's zoom of the panel's face, as it was left
+ */
+export function createPhotoHead(node, { compact = false, zoom = 1 } = {}) {
   const canvas = document.createElement("canvas");
   canvas.style.cssText = "display:block;width:100%;height:100%";
   canvas.setAttribute("aria-label", "Enio's face");
@@ -62,7 +65,7 @@ export function createPhotoHead(node, { compact = false } = {}) {
   const lipsync = new LipsyncEn();
   const shapes = (word) => lipsync.wordsToVisemes(lipsync.preProcessText(String(word)));
   const voice = createClipVoice(audioCtx, shapes);
-  const live = createLiveFace(canvas, { mouth: () => voice.mouth(), compact });
+  const live = createLiveFace(canvas, { mouth: () => voice.mouth(), compact, zoom });
 
   // Drawn at the pane's own size, twice over on a dense screen and no more.
   const fit = () => {
@@ -97,6 +100,14 @@ export function createPhotoHead(node, { compact = false } = {}) {
     },
     start: () => live.start(),
     stop: () => live.stop(),
+    /** The panel's zoom, as the face allows it; `setZoom` answers what it came to. */
+    setZoom: (next) => live.setZoom(next),
+    get zoom() {
+      return live.zoom;
+    },
+    get look() {
+      return live.look;
+    },
     /** What the window's director asks of a face, carried out on this one. */
     apply(cmd) {
       if (cmd.cmd === "mood") live.setMood(cmd.mood);
