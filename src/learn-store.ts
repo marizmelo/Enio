@@ -174,7 +174,7 @@ export type LearnState =
       state: "ask";
       turn: number;
       request: string;
-      why: "nothing" | "failed" | "waiting";
+      why: "nothing" | "failed" | "waiting" | "discarded";
       /** A cloud model has been asked before for this request. */
       again: boolean;
       /** An answer is in hand and has not been tried: no send is needed. */
@@ -344,7 +344,11 @@ export function learnState(sessionId: string, registry: Registry, model: string)
     }
     const follows = answer !== null && JSON.stringify(mine.map((s) => s.does)) === JSON.stringify(answer.steps.map((s) => s.does));
     const waiting = db.prepare(`SELECT id FROM plans WHERE session_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`).get(sessionId) as { id: string } | undefined;
-    return { state: "ask", turn: first.id, request, why: "waiting", again: true, ready, tried: null, answer, follows, plan: waiting?.id ?? null };
+    // Discarded: nothing ran and nothing waits. A discard leaves no outcome
+    // turn, so it is read off the plan itself. The answer is still here to
+    // be asked about again, or tried once more.
+    if (!waiting) return { state: "ask", turn: first.id, request, why: "discarded", again: true, ready, tried: null, answer, follows: false, plan: null };
+    return { state: "ask", turn: first.id, request, why: "waiting", again: true, ready, tried: null, answer, follows, plan: waiting.id };
   }
 
   // A lesson of the person's was shown for its own sentence, they changed

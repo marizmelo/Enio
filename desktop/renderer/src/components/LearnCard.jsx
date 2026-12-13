@@ -159,14 +159,18 @@ export function LearnCard({ sessionId, tick, streaming }) {
           : "Your own model's plan is not the same as the answer it was shown."
         : st.why === "failed"
           ? "That plan did not work."
-          : "Enio's own model did not do this.";
+          : st.why === "discarded"
+            ? "That plan was discarded. Nothing ran."
+            : "Enio's own model did not do this.";
     const says = st.ready
       ? "Read it. Try it, and your own model is asked again with this answer as its example; the plan it proposes is yours to read, change and approve as usual. Or ask again, with a line of your own."
       : waiting && placed === st.plan
         ? "Review on the plan shows them, each can be tested alone, and Run it runs them. What runs is what a lesson would hold."
         : waiting
         ? "The plan above is the one that would run. Compare the two before running it: Review or Edit on the plan changes its steps, and what runs is what a lesson would hold."
-        : "A cloud model can be asked how it is done. Its answer is shown here first. Your own model then tries again with it as its example, and the plan it proposes is yours to read, change and approve as usual.";
+        : answer
+          ? "The answer is still here. Ask again with a line of your own, or have your own model try it once more: it does not always write the same plan."
+          : "A cloud model can be asked how it is done. Its answer is shown here first. Your own model then tries again with it as its example, and the plan it proposes is yours to read, change and approve as usual.";
     return (
       <Box>
         <Head onClose={busy ? undefined : putAside}>
@@ -207,6 +211,11 @@ export function LearnCard({ sessionId, tick, streaming }) {
               {st.ready && (
                 <Button size="sm" className="h-7 text-xs" onClick={() => again(st.turn, st.request)}>
                   Try it on my own model
+                </Button>
+              )}
+              {answer && !st.ready && !waiting && (
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => again(st.turn, st.request)}>
+                  Try it again on my own model
                 </Button>
               )}
               {canPlace && (

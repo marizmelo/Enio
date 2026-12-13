@@ -455,6 +455,12 @@ describe("the retry, and what is saved", () => {
     assert.ok(JSON.stringify(sent.at(-1)!.body).includes("The person adds: use the output volume"));
     const fresh = state(sid);
     assert.ok(fresh.state === "ask" && fresh.why === "waiting" && fresh.ready && fresh.answer?.steps[0]?.does === SHELL, "the new answer is shown, and tried only on a press");
+
+    // Discarded, the plan leaves no outcome behind: it is read off the plan.
+    await retry(sid, turn);
+    for (const p of plans.listPendingPlans().filter((p) => plans.getPlan(p.id)?.sessionId === sid)) plans.settlePlan(p.id, "declined", "");
+    const gone = state(sid);
+    assert.ok(gone.state === "ask" && gone.why === "discarded" && !gone.ready && gone.plan === null && gone.answer?.steps[0]?.does === SHELL);
   });
 });
 

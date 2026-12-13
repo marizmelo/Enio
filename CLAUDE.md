@@ -1218,7 +1218,10 @@ holds them, nothing is stored or run until the person runs it from the
 sheet, and the plan is then marked as changed. Only for an answer whose
 every step is a plain script (`asPlan`): a click or a reminder is compiled
 by the plan tool, and nothing here writes script text. Which answer is
-untried is told by turn and not by clock (`after_turn`). The retry is told to the turn loop by the chat route and by nothing
+untried is told by turn and not by clock (`after_turn`). A plan that was
+discarded leaves no outcome turn, so that is read off the plan: the card
+says nothing ran and keeps the answer, to ask about again or try once
+more. The retry is told to the turn loop by the chat route and by nothing
 else (`learnedFor`, one caller): the window names the turn, and it counts
 only for that turn's own conversation and request, word for word, with the
 thread cut to nothing, because its own "I cannot" is the one thing the
