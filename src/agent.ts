@@ -12,6 +12,7 @@ import type { Skill } from "./skills.js";
 import { replacesWholeFile, safePath, sameFileThere, SAME_AS_BEFORE } from "./tools/fs.js";
 import { runsWhatItMade } from "./run-made.js";
 import { writesAsCalls, WRITE_TOOLS, type TracedTurn } from "./earlier-writes.js";
+import { lessonAsCalls, type Lesson } from "./lessons.js";
 import { filesToReadFirst, onlyGreets, sourceFiles } from "./made-project.js";
 import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
@@ -347,6 +348,11 @@ ${SHARED_RULES}`;
 
 /* ───────────────────────────────────── a turn answered by a cloud model ── */
 
+/** The share of the context budget a shown lesson may take, in characters
+ *  of the budget's tokens times four. Beside the coder's tenth for its
+ *  earlier writes: the fold counts the thread as text and sees neither. */
+const LESSON_SHARE = 0.08;
+
 /** What a turn answered by a cloud model is recorded as, where every
  *  other turn names an agent. No agent has this name, so a later turn on
  *  Enio's own model is routed afresh and not carried to it (route). */
@@ -581,6 +587,15 @@ export interface TurnOverrides {
    * sources for who names this field.
    */
   cloud?: string | null;
+  /**
+   * A lesson to show this turn's agent as the calls it was (lessons.ts),
+   * just before the message. Harness-set, by the replay that measures
+   * whether a lesson helps: an object shows that one, null shows none.
+   * Shown only to the agent that owns it and holds every tool it calls,
+   * and never on a cloud turn, which does not pass through where it is
+   * put in.
+   */
+  lesson?: Lesson | null;
 }
 
 /**
@@ -2106,7 +2121,7 @@ export function asksAgain(text: string): boolean {
  *  other harness step is a note written, a plan proposed, a message left
  *  waiting, a file saved. A name missing here reads as work, which is the
  *  safe way to be wrong: the retry is then left to the model, as before. */
-const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected", "in_app", "answered_by"]);
+const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected", "in_app", "answered_by", "lesson_shown"]);
 
 /**
  * The request a typed "try again" is about, and where it sits in the
@@ -3260,7 +3275,7 @@ async function runTurnInner(
   // The coder's earlier writes likewise (earlier-writes.ts), read from the
   // trace once: the turns before this one do not change while it runs.
   let writesBefore: TracedTurn[] | null | undefined;
-  const keeperSees = (messages: Message[]): Message[] => {
+  const earlierAsCalls = (messages: Message[]): Message[] => {
     const from = messages.indexOf(thisTurn);
     if (from < 0) return messages;
     if (specialistName === KEEPER && turnApp) return formsAsCalls(messages, from, turnApp);
@@ -3272,6 +3287,23 @@ async function runTurnInner(
     // thread as text and does not see what this adds, so it is kept to a
     // share that a thread at the fold's own ceiling can carry.
     return writesBefore ? writesAsCalls(messages, from, writesBefore, Math.floor(contextBudget() * 4 * 0.1)) : messages;
+  };
+  // A lesson, to the agent that owns it and holds every tool it calls
+  // (lessons.ts). Put in at the model boundary, after the earlier turns
+  // have been shown as what they were and just before this turn's
+  // message: `history` never holds it, so nothing that reads what the
+  // person said can read an example's recipient or day as theirs. The
+  // same text on every round of the turn, so nothing read is read again.
+  const lesson = overrides.lesson && specialistName === overrides.lesson.owner ? overrides.lesson : null;
+  let lessonShown = false;
+  const shownAs = (messages: Message[]): Message[] => {
+    const earlier = earlierAsCalls(messages);
+    if (!lesson || !lesson.calls.every((c) => allowedToolNames.has(c.name))) return earlier;
+    const at = earlier.indexOf(thisTurn);
+    if (at < 0) return earlier;
+    const out = lessonAsCalls(earlier, at, lesson, Math.floor(contextBudget() * 4 * LESSON_SHARE));
+    if (out !== earlier) lessonShown = true;
+    return out;
   };
   history.push(thisTurn);
   logMessage(sessionId, "user", userInput);
@@ -3998,7 +4030,7 @@ async function runTurnInner(
     }
 
     const result = await completeWatched(
-      withDateOnLatest(keeperSees(history), alsoSay),
+      withDateOnLatest(shownAs(history), alsoSay),
       // On the final permitted iteration, withhold tools so the model is forced
       // to produce an answer instead of another call it has no budget to run.
       isLast ? [] : wireTools,
@@ -4128,7 +4160,7 @@ async function runTurnInner(
         // Watched like the main call: the no-think retry is where the worst
         // observed loops actually streamed from.
         retry = await completeWatched(
-          withDateOnLatest(keeperSees(history), alsoSay),
+          withDateOnLatest(shownAs(history), alsoSay),
           retryTools,
           { onContent: emitContent },
           { enableThinking: false, maxTokens: outputBudget, adapter: adapterPath },
@@ -5572,6 +5604,11 @@ async function runTurnInner(
   if (cloudBy) steps.push(answeredByStep(steps.length, cloudBy));
   const answeredAs = cloudBy ? CLOUD_AGENT : specialistName || "single";
   if (turnApp) steps.push(inAppStep(steps.length, { id: turnApp.id, name: turnApp.manifest.name }));
+  // A lesson the model was shown is part of what the turn was given, and
+  // the trace is the only place that says so afterwards.
+  if (lesson && lessonShown) {
+    steps.push({ seq: steps.length, kind: "harness", name: "lesson_shown", args: JSON.stringify({ id: lesson.id }), output: "", error: null, durationMs: 0 });
+  }
   // The mood, settled: rules may still upgrade the classifier's label, and a
   // reply that never completed a sentence gets labelled now. Recorded as a
   // harness step, so a restored conversation carries it like basis.

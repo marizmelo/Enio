@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "say-aloud",
+  "area": "computer",
+  "owner": "operator",
+  "task": "Say dinner is ready out loud",
+  "calls": [
+    {
+      "name": "propose_plan",
+      "args": {
+        "summary": "Say dinner is ready out loud",
+        "steps": [
+          {
+            "summary": "Speak the words",
+            "shell": "say \"dinner is ready\""
+          }
+        ]
+      },
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool."
+    }
+  ],
+  "closing": "I proposed a plan that says dinner is ready out loud. Approve it to run.",
+  "fixtures": [
+    "plain-mac"
+  ],
+  "variations": [
+    "Say the meeting starts now out loud",
+    "Speak the words good night everyone out loud"
+  ],
+  "measured": {},
+  "reported": {}
+}

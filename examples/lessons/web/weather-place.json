@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "weather-place",
+  "area": "web",
+  "owner": "researcher",
+  "task": "What is the weather in Lisbon tomorrow?",
+  "calls": [
+    {
+      "name": "weather",
+      "args": {
+        "location": "Lisbon"
+      },
+      "result": "Lisbon: tomorrow 19 C, light rain in the morning, clearing by the afternoon."
+    }
+  ],
+  "closing": "Tomorrow in Lisbon it will be about 19 degrees, with light rain in the morning that clears by the afternoon.",
+  "fixtures": [
+    "example-web"
+  ],
+  "variations": [
+    "What is the weather in Oslo tomorrow?",
+    "Will it rain in Kyoto this weekend?"
+  ],
+  "measured": {},
+  "reported": {}
+}

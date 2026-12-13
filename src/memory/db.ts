@@ -362,6 +362,42 @@ function migrate(d: Database.Database): void {
     );
   `);
 
+  // Lessons a person made from a cloud model's turn (lesson-store.ts). The
+  // row is the request and the calls as the trace held them, so nothing here
+  // is a model's account. A verdict is kept apart, by model: what helps the
+  // 4B says nothing about another model, and the lessons that come with
+  // Enio are files that are never written, so what this machine measured of
+  // them is here too, with the switch that turns one off.
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS lessons (
+      id          TEXT PRIMARY KEY,
+      turn_id     INTEGER,
+      area        TEXT NOT NULL,
+      owner       TEXT NOT NULL,
+      task        TEXT NOT NULL,
+      calls       TEXT NOT NULL,
+      closing     TEXT NOT NULL,
+      variations  TEXT NOT NULL DEFAULT '[]',
+      status      TEXT NOT NULL DEFAULT 'candidate',
+      embedding   BLOB,
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_lessons_turn ON lessons(turn_id) WHERE turn_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS lesson_verdicts (
+      lesson_id   TEXT NOT NULL,
+      model       TEXT NOT NULL,
+      verdict     TEXT NOT NULL,
+      runs        TEXT NOT NULL DEFAULT '{}',
+      checked_at  INTEGER NOT NULL,
+      PRIMARY KEY (lesson_id, model)
+    );
+    CREATE TABLE IF NOT EXISTS lesson_switches (
+      lesson_id   TEXT PRIMARY KEY,
+      off         INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+
   // The document library. Unlike facts, these tables are wholly derived: the
   // files on disk are the source of truth, so a wipe-and-rescan is always
   // correct and reindex owns them. Paths are workspace-relative so what

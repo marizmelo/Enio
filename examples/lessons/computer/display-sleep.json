@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "display-sleep",
+  "area": "computer",
+  "owner": "operator",
+  "task": "Put the display to sleep",
+  "calls": [
+    {
+      "name": "propose_plan",
+      "args": {
+        "summary": "Put the display to sleep",
+        "steps": [
+          {
+            "summary": "Sleep the display",
+            "shell": "pmset displaysleepnow"
+          }
+        ]
+      },
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool."
+    }
+  ],
+  "closing": "I proposed a plan that puts the display to sleep. Approve it to run.",
+  "fixtures": [
+    "plain-mac"
+  ],
+  "variations": [
+    "Turn the screen off now",
+    "Sleep the display"
+  ],
+  "measured": {},
+  "reported": {}
+}

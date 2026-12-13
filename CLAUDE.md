@@ -321,6 +321,57 @@ in every prompt of every agent and none of that was measured. Not built: a
 local bigger model as the one asked, a way to teach from the terminal, and
 anything that keeps a verdict.
 
+**A lesson is the calls a turn made, shown to Enio's own model only where
+a check measured that it helps.** Train my model: a cloud model does a task
+with Enio's tools in an ordinary conversation, and the harness reads a
+lesson off that turn's trace (`lessonFromTurn` in `src/lesson-store.ts`):
+the request, each call with the arguments the tool was given, the first
+line of what came back. It is shown to the agent that owns those tools as
+the calls they were, just before the message (`lessonAsCalls`,
+`TurnOverrides.lesson`), the way an earlier form is shown to the keeper.
+Lessons also ship (`examples/lessons/`, one file each, format in
+`src/lessons.ts`). Nine things not to undo. No model writes any of it and
+none is asked: what a lesson says is what happened. A turn is refused with
+a conversation before it (a trace holds no thread), with calls that are two
+agents' work, with a call that failed, never ran or was refused, and with a
+card nobody accepted: a plan has to have been approved and to have run,
+which is the one thing that vouches for a lesson's command. Whether a
+lesson helps is measured on a request that is not its own
+(`variations`): with the lesson shown, its own request is answered one
+message up, and doing it again measures copying, which is the Reminders
+guide again. A verdict is one model's (`lesson_verdicts`, or `measured` in
+a file), and a lesson is shown only when the model that is running has
+`helps` and a person kept it; `shown` on a row of `lessonRows` is the one
+place that says, and a contributor's `reported` shows a lesson to nobody. A
+check is never a turn of the running agent: it is a process of its own on
+a scratch folder (`lesson-check-worker.ts`, started by `checkLesson`),
+because a turn writes its trace whatever its tools do and a replay
+recorded as a clean turn would be mined as one; every tool in it is a
+stand-in, and it is given the model server as an address, so its exit
+stops nothing. A value carried from a lesson into a call for another
+request is a miss (`copiedFromLesson`), never a pass. Not the
+researcher's (`HARNESS_CALLS_FIRST`): the harness searches before the
+model is asked, and with a lesson shown the model fetched the search
+result and not the page the question gave, 0 of 4 either way; a kind of
+request that fails there is fixed where the harness makes its call. A file
+that ships is refused whole when it does not fit and is never written by
+anything but the bench's `--write-measured`; what this machine found of it
+and the switch that turns it off are the person's, in the database. And
+nothing of a person's leaves by any press: `enio lessons export` writes a
+draft into a checkout they are standing in, which the loader passes over
+until it is redone on a made-up task. No tool, turn, automation or
+schedule makes, checks, keeps or exports a lesson, and nothing here names
+a provider; `lesson-store.test.ts` walks the sources for both. Nothing
+here starts a training run.
+Measured once, on the 4B, 12 December 2026: the operator did 1 of 16
+requests without its lesson and 15 of 16 with (DECISIONS.md has every
+call). Not measured: a lesson shown for a request it does not fit, any
+thread, more than one call, any agent but the operator, any other model.
+The judge compares an attempt to the lesson and cannot tell a command
+that works from one with the right words, so every check prints its
+calls: read them, not the count. Not built yet: showing a kept lesson in
+a real turn (nothing reads `shown` today), the window, rows for training.
+
 **An app is opened when the person asked for it; otherwise it is
 proposed.** The harness marks every `open_app` call in a conversation with
 whether the message asked for that app (`openAsked` in `agent.ts`), written
@@ -1697,6 +1748,11 @@ src/
   earlier-writes.ts  the coder's earlier writes, shown to it as the calls they were
   made-project.ts  a code folder Enio made, opened as a project by a press; its file list and what is read first
   teach.ts        a reply put to a bigger model: the file from the trace, the verdict read off the answer
+  lessons.ts      what a lesson is: the format, where each value came from, how one is shown as calls
+  lesson-check.ts stand-in tools for a replay, and the judge that reads an attempt against a lesson
+  lesson-store.ts a lesson read off a cloud turn's trace; what is kept, the verdict per model, the export
+  lesson-run.ts   starts a check in its own process on a scratch folder (lesson-check-worker.ts is that process)
+  lessons-cli.ts  enio lessons: the person's commands; nothing else reaches a check, a keep or an export
   tasks.ts        scheduler
   suggest.ts      mines traces for what's worth automating
   vision.ts       images → text
@@ -1728,6 +1784,7 @@ desktop/          Electron client
 examples/skills/  shipped example skills
 examples/apps/    the apps that come with Enio; none is added until a person adds it
 examples/faces/   the photo face that comes with Enio, called Enio; read, never written
+examples/lessons/ the lessons and tasks that come with Enio, one file each; fixtures/ answers their tools in a replay
 packs/            one folder per app Enio has actions for (README.md is the format)
 ```
 
@@ -1773,6 +1830,14 @@ the second is `examples/apps/`, redirected by a suite that makes an app up.
 `ENIO_BUILTIN_FACES` is that door for the photo face that comes with Enio:
 `avatar-faces.test.ts` points it at a folder of its own, so the faces it
 lists are the ones it made, and reads the real `examples/faces/` in one test.
+`ENIO_BUILTIN_LESSONS` is that door for the lessons that come with Enio.
+It is read at each call and not at load, so `lesson-store.test.ts` points
+it at a folder of its own inside the tests that need a made-up file and
+deletes it after; the suites leave it unset otherwise, because that the
+real files read and fit their agents is part of what they hold. A suite
+that runs a check starts a stand-in model server of its own before config
+is imported: the check is another process, and a stubbed `fetch` does not
+reach it.
 Drafts (`.drafts`) and removed apps (`.removed`) are kept under the first,
 so the suites for making and changing an app delete both variables: their
 drafts land under the redirected data dir, and the apps that ship are the
@@ -2724,7 +2789,7 @@ for staleness.
   in 14 turns of 14. `writesAsCalls` (`earlier-writes.ts`) turns each
   earlier turn whose `write_file` or `edit_file` is in the trace back into
   that call, its result, and the reply with the repeated code taken out,
-  at the model boundary and for the coder only (`keeperSees` in
+  at the model boundary and for the coder only (`earlierAsCalls` in
   `agent.ts`). With it a small change is a small edit: the heading is one
   line changed, right, 6 turns of 6, and "make delete button red" is one
   `edit_file` in 35 to 82 seconds where it was two files pasted in 100.

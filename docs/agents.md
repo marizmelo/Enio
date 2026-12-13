@@ -228,6 +228,48 @@ Training itself is the one machine-specific piece: on a Mac it is the MLX
 runtime; on Linux it will be a trainer chosen with the hardware. The
 registry, history, rollback and failure mining work everywhere already.
 
+### Lessons: showing your model how a task is done
+
+Training changes weights. A lesson does not: it is one worked example,
+the request and the tool calls that did it, shown to an agent just before
+a request of the same kind. A lesson is read off a reply a cloud model
+gave with Enio's tools; nothing in it is written by a model.
+
+```sh
+enio lessons                  # every lesson, and what is known of each on the model that is running
+enio lessons from             # the replies a cloud model gave, and which hold a lesson
+enio lessons from 512         # make a lesson from one of them
+enio lessons vary mine-512 "Set the volume to 65 percent"   # the requests it is checked on
+enio lessons check mine-512   # ask your own model with the lesson and without
+enio lessons keep mine-512    # yours to show; `strike` for never
+enio lessons score            # what your model does unaided on the tasks that came with Enio
+```
+
+- **A reply holds a lesson only when it worked.** It has to be the first
+  message of its conversation, every call has to have gone through, and a
+  card it ended on has to have been accepted: a plan approved and run, a
+  message sent, a form saved.
+- **A check is how a lesson earns its place.** It asks your own model the
+  requests you gave with `vary`, never the lesson's own request, once with
+  the lesson shown and once without. The verdict is `known` (done without
+  it), `helps` or `no_help`, and it belongs to the model that was running:
+  switch models and the lesson is unmeasured again. The check runs apart
+  from your conversations, with stand-ins for every tool, so nothing is
+  sent, opened or written.
+- **Read the calls.** The check compares each attempt to the lesson. It
+  cannot tell a command that works from one with the right words, so it
+  prints every call.
+- **Some lessons come with Enio.** They are listed under "Came with Enio",
+  start unmeasured on your model, and can be turned `off` and `on`.
+- **Not for the web agent yet.** Enio searches before that agent's model
+  is asked, and a lesson measured as changing nothing there.
+
+Today a kept lesson that helps is marked ready and changes no reply:
+showing one in a conversation is the next piece and is not built.
+Nothing of yours leaves the machine. `enio lessons export` writes one
+lesson into a checkout of the repository as a draft, for you to redo on a
+made-up task before proposing it.
+
 **Duplicate** on any card starts a new agent of your own from it — the way to
 make "a coder for Godot" or "mail, but terse". It copies the description,
 example, instructions, tools and pins; the name is yours to choose, and the

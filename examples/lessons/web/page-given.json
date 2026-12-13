@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "page-given",
+  "area": "web",
+  "owner": "researcher",
+  "task": "What does https://docs.example.org/returns say about refunds?",
+  "calls": [
+    {
+      "name": "web_fetch",
+      "args": {
+        "url": "https://docs.example.org/returns"
+      },
+      "result": "Returns policy https://docs.example.org/returns Refunds are issued within 14 days of a return being received."
+    }
+  ],
+  "closing": "The page says refunds are issued within 14 days of a return being received.",
+  "fixtures": [
+    "example-web"
+  ],
+  "variations": [
+    "What does https://help.example.com/shipping say about delivery times?",
+    "Summarize https://blog.example.net/launch-notes for me"
+  ],
+  "measured": {},
+  "reported": {}
+}

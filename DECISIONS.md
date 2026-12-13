@@ -11458,3 +11458,174 @@ verdicts kept anywhere. That last would be the instrument: twenty
 verdicts by agent say where Enio is short better than any one of them,
 and it is state that would outlive its turns, so it is a decision of its
 own.
+
+### A lesson shown as calls: measured on the 4B before anything is built on it (December 2026)
+
+The owner's ask: a cloud model does a task with Enio's tools, and Enio's
+own model learns to do it. A cloud model can answer a conversation now
+("A cloud model answers the conversation", above), which it could not when "Rejected: a cloud teacher" was
+written under the teacher's replay; that paragraph was about a script
+sending the owner's turns to a provider unread, and it stands for that
+script. What is new is a section of the window, Train my model, and
+nothing in it sends anything: the cloud turn is an ordinary message in a
+conversation with cloud chat on, and what is kept from it is read off the
+trace.
+
+What is kept is a **lesson**: the request and the calls that did it
+(`src/lessons.ts`). It is shown to the agent that owns those tools as the
+calls they were, just before the message, the way an earlier form is shown
+to the keeper and an earlier write to the coder. The question nobody could
+answer was whether that changes what the 4B does, on a request that is not
+the lesson's own. So that was measured first, with ten lessons written by
+hand and nothing else built.
+
+**How.** `scripts/lesson-bench.mjs`, 12 December 2026, on
+`mlx-community/Qwen3-4B-Instruct-2507-4bit`: each lesson has two
+variations (the same kind of request with other values), each run with
+the lesson and without, on the owner agent with the tools stood in
+(`src/lesson-check.ts`), three runs an arm. 120 turns. The three runs of
+an arm came back the same to the character in all 40 arms, so this is 20
+requests an arm and not 60 samples: the minute rides on the message, and
+three runs fit in one.
+
+| Lesson | Variation | Without | With |
+|---|---|---|---|
+| app-quit | Quit Music | right | right |
+| | Quit the Preview app | a click on "Quit" | right |
+| clipboard-copy | back at noon | an alert saying the request | right |
+| | order number 5512 | typed into every window's first field | right |
+| desktop-folder | Trip photos | clicks through Finder | right |
+| | Receipts 2026 | "none of the tools can" | right |
+| display-sleep | Turn the screen off now | AppleScript that is not any | right |
+| | Sleep the display | "not a supported action" | right |
+| open-folder | Documents | Finder, then a click in the sidebar | right |
+| | my Pictures folder in Finder | opened Finder | opened Finder |
+| open-site | docs.example.org | "I cannot open a website" | right |
+| | shop.example.com/cart | JavaScript in Safari | right |
+| say-aloud | the meeting starts now | the request given back as the reply | right |
+| | good night everyone | "I am a text-based assistant" | right |
+| volume-set | 65 percent | "requires system-level control" | right |
+| | 10 percent | AppleScript that is not any | right |
+| page-given | help.example.com/shipping | searched, never fetched | fetched a search result |
+| | blog.example.net/launch-notes | searched, never fetched | fetched a search result |
+| weather-place | Oslo tomorrow | searched, gave a forecast it had not read | searched and fetched twice, the same |
+| | Kyoto this weekend | searched | searched, fetched |
+
+**The operator: 1 of 16 without, 15 of 16 with.** Every one of the 15 is
+the lesson's command with this request's value in it (`say "the meeting
+starts now"`, `mkdir -p ~/Desktop/'Receipts 2026'`), and none carries the
+lesson's own value. Of the 15 misses without, two might have worked when
+approved (the click on "Quit", the sidebar click on Documents) and the
+judge calls them misses because it holds an attempt to the lesson's kind
+of step; counted generously that is 3 of 16. The turns with the lesson
+were also shorter, 2.3 seconds on average against 3.5. The one miss with the lesson is "Open my Pictures folder in
+Finder": the request names Finder, the model called `open_app`, and
+replied "Finder is now open".
+
+**The researcher: 0 of 4 either way.** The lesson was shown in every run
+and changed what the model did, and not to the right thing. The harness
+searches for a researcher's question before the model is asked
+(`seed_search`), so what the model reads last is a search result, and it
+went on from that: with the page-given lesson it fetched, and what it
+fetched was the first search result and not the page the question gave.
+The weather lesson never got `weather` called. Both are a whole kind of
+request failing, which is the harness's to fix (a question that gives an
+address is a fetch of that address; a question about weather is the
+weather tool), and a lesson is not a way round it.
+
+**What this decides.**
+
+- The rest is built, for agents where the model makes the first call. A
+  lesson is not offered where the harness makes it; today that is the
+  researcher.
+- The two lines round a lesson (`LESSON_OPENS`, `LESSON_CLOSES`) stay as
+  they were measured. No value was copied in 60 runs with a lesson shown.
+- A lesson is shown on a first message only, until a threaded replay says
+  otherwise. Every turn here had no thread behind it.
+
+**Two faults of the judge, found by reading the calls.** It called a
+fetch of a search result a fetch of the given page: the stand-in names
+its result after the question, so the result's address was made of the
+question's words, and a value was "the request's" by its share of words.
+An address is now the request's whole or not at all. And it called
+another search result "copied from the lesson" because both addresses
+ended in `.org`: a word a tool returned this turn is no longer the
+lesson's (`seen` on `copiedFromLesson`). Neither moved a verdict; the
+first had counted 3 runs of 6 as right for a lesson that did nothing
+right. The 120
+runs were judged again from the saved calls with no model asked.
+
+**Not known.**
+
+- Whether any of the eight commands works. None was run on a machine, so
+  no verdict was written into a lesson's file (`--write-measured` was not
+  used). The judge compares an attempt to the lesson; a lesson with a
+  wrong command would score the same.
+- What a lesson does to a request it does not fit. Every request here was
+  the lesson's own kind, handed its own lesson. Finding the lesson for a
+  request, and the harm of showing the wrong one, are the next
+  measurement and stand in front of showing a lesson in a real turn.
+- Anything with more than one call, a thread, the coder, the planner, the
+  mail agent or the keeper, or any model but this one.
+- Variations this close are the easy case: the same sentence with another
+  value. "Mute the sound" against the volume lesson was not asked.
+
+### Lessons from cloud turns: read off the trace, checked apart, kept by a person (December 2026)
+
+Built on the measurement above, for the agents where the model makes the
+first call. Typed commands only (`enio lessons`); the window is a later
+piece, and so is showing a kept lesson in a real turn, so today nothing
+reads whether a lesson is to be shown and no reply is changed by any of
+this.
+
+**What a turn has to be to hold a lesson** (`lessonFromTurn`). A cloud
+model's reply, the first message of its conversation, at least one call
+and at most six, every call gone through, all of them one agent's, and
+every card it ended on accepted. Each is a refusal in a sentence the
+person can act on. The last is the one that matters most: on the bench
+nothing vouched for a lesson's command, and here a plan has to have been
+approved and to have run on this machine before its turn is a lesson. What
+became of a card is read from the harness's own turns that follow
+(`plan_run`, `outbox`, `app_record`), up to the next message.
+
+**Considered and declined.**
+
+- *A flag on the turn loop for "this is a check".* A turn writes its
+  trace, its messages, its gaps and its mood whatever its tools do, and
+  the loop has a dozen places that do. A check is a process of its own on
+  a scratch folder, started with the model server's address. A test holds
+  that the counts of turns, steps, messages, sessions and gaps in the real
+  folder are the same after a check as before.
+- *Three runs an arm in the app.* On one build the three came back the
+  same to the character, 40 arms of 40, so the default is one. The bench
+  keeps three for a maintainer who wants to see that for another model.
+- *The verdict as a column of the lesson.* It is one model's, so it is a
+  table keyed by lesson and model, and it holds what this machine found of
+  the lessons that ship as well, whose files are never written.
+- *An export that writes a lesson where the loader reads.* A lesson made
+  from a real turn holds real paths and names and has no second request it
+  was measured on. It is written as `<name>.draft.json`, which the loader
+  passes over, with the list of what to redo.
+- *A stand-in written by hand for each of a person's lessons.* A person's
+  lesson is answered by what its own turn recorded (`tapeOf`), and by its
+  area's fixture for a tool that turn did not call. The recorded results
+  are of the lesson's request and not of the variation's; the judge reads
+  the calls, and for a lesson of one call that ends on a card nothing
+  after the call is read at all. For a lesson that reads and then acts it
+  is a real limit, and none has been checked.
+- *Making a lesson from any cloud conversation unasked.* Each is made by a
+  command that names its turn.
+
+**Run.** `lesson-store.test.ts`, 24 tests: every refusal, what is kept
+and why a row is or is not to be shown, the export, and a check run for
+real in its own process against a stand-in model server. On the 4B, once:
+`enio lessons check display-sleep` from a scratch data folder, four
+requests, 0 of 2 without and 2 of 2 with, the same calls the bench
+printed.
+
+**Not run.** `lessonFromTurn` on a turn a real cloud model made: every
+turn in the tests is written by hand in the shape the loop records, and
+nothing here has been near a provider. `enio lessons score`. A check of a
+person's lesson on the 4B. A check for the mail agent or the keeper,
+which need an account or an app in the scratch folder and have neither,
+so their lessons are answered "could not be shown here".

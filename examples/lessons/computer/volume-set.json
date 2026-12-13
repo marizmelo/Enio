@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "volume-set",
+  "area": "computer",
+  "owner": "operator",
+  "task": "Set the volume to 30 percent",
+  "calls": [
+    {
+      "name": "propose_plan",
+      "args": {
+        "summary": "Set the volume to 30 percent",
+        "steps": [
+          {
+            "summary": "Set the output volume",
+            "shell": "osascript -e 'set volume output volume 30'"
+          }
+        ]
+      },
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool."
+    }
+  ],
+  "closing": "I proposed a plan that sets the volume to 30 percent. Approve it to run.",
+  "fixtures": [
+    "plain-mac"
+  ],
+  "variations": [
+    "Set the volume to 65 percent",
+    "Turn the volume down to 10 percent"
+  ],
+  "measured": {},
+  "reported": {}
+}

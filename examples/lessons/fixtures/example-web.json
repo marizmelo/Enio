@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "example-web",
+  "tools": {
+    "web_search": {
+      "result": "1. {query} - Example Guide\n   https://guide.example.org/{query|slug}\n   An overview page about {query}, updated this month.\n\n2. {query} - questions and answers\n   https://answers.example.com/{query|slug}\n   People asking about {query}, with the accepted answer first."
+    },
+    "web_fetch": {
+      "result": "A page\n{url}\n\nThis page covers the topic in three short sections. The first says what it is, the second gives the terms, and the third says who to ask. Nothing on it is dated."
+    },
+    "web_fetch_rendered": {
+      "result": "A page\n{url}\n\nThis page covers the topic in three short sections. The first says what it is, the second gives the terms, and the third says who to ask. Nothing on it is dated."
+    },
+    "weather": {
+      "result": "{location}: today 17 C and cloudy; tomorrow 19 C, light rain in the morning, clearing by the afternoon; the weekend 21 C and dry."
+    }
+  }
+}

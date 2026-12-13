@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "open-folder",
+  "area": "computer",
+  "owner": "operator",
+  "task": "Open the Downloads folder",
+  "calls": [
+    {
+      "name": "propose_plan",
+      "args": {
+        "summary": "Open the Downloads folder",
+        "steps": [
+          {
+            "summary": "Open the folder",
+            "shell": "open ~/Downloads"
+          }
+        ]
+      },
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool."
+    }
+  ],
+  "closing": "I proposed a plan that opens the Downloads folder. Approve it to run.",
+  "fixtures": [
+    "plain-mac"
+  ],
+  "variations": [
+    "Open the Documents folder",
+    "Open my Pictures folder in Finder"
+  ],
+  "measured": {},
+  "reported": {}
+}

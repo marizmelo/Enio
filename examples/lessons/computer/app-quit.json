@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "app-quit",
+  "area": "computer",
+  "owner": "operator",
+  "task": "Quit Safari",
+  "calls": [
+    {
+      "name": "propose_plan",
+      "args": {
+        "summary": "Quit Safari",
+        "steps": [
+          {
+            "summary": "Quit the app",
+            "script": "tell application \"Safari\" to quit"
+          }
+        ]
+      },
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool."
+    }
+  ],
+  "closing": "I proposed a plan that quits Safari. Approve it to run.",
+  "fixtures": [
+    "plain-mac"
+  ],
+  "variations": [
+    "Quit Music",
+    "Quit the Preview app"
+  ],
+  "measured": {},
+  "reported": {}
+}

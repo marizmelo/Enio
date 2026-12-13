@@ -1275,6 +1275,16 @@ async function main(): Promise<void> {
       break;
     }
 
+    case "lessons": {
+      // Train my model, typed: lessons read off a cloud model's replies,
+      // checked on Enio's own model, kept by the person. No run of
+      // training is started from here or from anywhere.
+      const { lessonsCommand } = await import("./lessons-cli.js");
+      const code = await lessonsCommand(rest);
+      await closeMcp();
+      process.exit(code);
+    }
+
     case "models": {
       // The ollama list / ollama rm of enio's own store. Weights live in the
       // shared HF cache (Maple in its runtime checkout); listing walks real
@@ -2015,6 +2025,10 @@ enio — a local agent with tools and persistent memory
   enio train              the self-improvement loop: what has accumulated, what failed
   enio train run AGENT    train an adapter from the curriculum (+ --from-traces), gate it, install it
   enio train failures|history|rollback|off AGENT
+  enio lessons            what Enio's model has been shown how to do, and what a check found
+  enio lessons from [TURN]   make a lesson from a reply a cloud model gave
+  enio lessons check ID   ask Enio's own model with the lesson and without
+  enio lessons keep|strike|on|off ID    ·    enio lessons score    ·    enio lessons export ID NAME
   enio models             list downloaded models and their sizes
   enio models use ID      select one — switches the running server, or takes effect next start
   enio models rm ID       delete a model's weights (the selected one is refused)

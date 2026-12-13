@@ -1,0 +1,422 @@
+/**
+ * Lessons: a request, and the calls that did it, shown to the agent that
+ * owns those tools when a request like it arrives.
+ *
+ * A bigger model does a task with Enio's tools and the trace keeps what it
+ * called. That is a worked example the small model was never shown: an
+ * exemplar (memory/learning.ts) is a question and an answer in words, and
+ * what a tool-using turn has to get right is not in its words. So a lesson
+ * is shown as the calls it was, the way an earlier form is shown to the
+ * keeper (formsAsCalls) and an earlier write to the coder (writesAsCalls).
+ *
+ * Three things this file holds to, each a failure seen before:
+ *
+ * - A lesson teaches a shape and never supplies a value. The Reminders
+ *   guide that showed a call got the example back as the call, so every
+ *   string in a lesson is sorted by where it came from (`leavesOf`): said
+ *   in the lesson's own request, read from an earlier result, or known
+ *   (the procedure, which is what is being taught). What was said or read
+ *   in the lesson must not turn up in a call made for another request
+ *   (`copiedFromLesson`).
+ * - Whether a lesson helps is a measurement on a model, kept under that
+ *   model's name. Nothing here decides it.
+ * - A lesson that ships is a file somebody else may have written, and its
+ *   text reaches the model of every install. `readLesson` refuses, it does
+ *   not mend: a file that does not fit is not a lesson.
+ *
+ * Nothing here sends anything anywhere, and the turn loop imports this
+ * file: it must never import the cloud senders, the hand-offs or the loop.
+ */
+
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { projectRoot } from "./config.js";
+import { neutralizeControlTokens } from "./sanitize.js";
+import { allSpecialists, toolsFor } from "./specialists.js";
+import type { Registry } from "./tools/index.js";
+
+export const LESSON_FORMAT = 1;
+
+/** What a person picks in the window, and the agent that owns it. A closed
+ *  list: an area is an agent's tools under the name a person knows. */
+export const LESSON_AREAS = {
+  web: "researcher",
+  code: "coder",
+  mail: "mail",
+  planning: "planner",
+  computer: "operator",
+  apps: "keeper",
+} as const;
+
+export type LessonArea = keyof typeof LESSON_AREAS;
+
+/** What a replay found, for one model. `known`: done without the lesson.
+ *  `helps`: not done without, done with. `no_help`: not done either way. */
+export const VERDICTS = ["known", "helps", "no_help"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+export interface LessonCall {
+  name: string;
+  args: Record<string, unknown>;
+  /** What came back, as one short line: what the model is shown. */
+  result: string;
+  /** The turn ended on this call's own account (a plan, a message, a form).
+   *  Read off the trace for a person's lesson, so a replay ends there too.
+   *  A file that ships says it in its fixture. */
+  ends?: boolean;
+}
+
+export interface Lesson {
+  format: typeof LESSON_FORMAT;
+  id: string;
+  area: LessonArea;
+  /** The agent that holds every tool called. */
+  owner: string;
+  /** The request the calls were made for. */
+  task: string;
+  calls: LessonCall[];
+  /** What was said when it was done. */
+  closing: string;
+  /** The stand-ins that answer the tools in a replay (lesson-check.ts). */
+  fixtures: string[];
+  /** The same kind of request with other values: what a replay is run on. */
+  variations: string[];
+  /** Model id to what a replay found there. Only this makes a lesson show. */
+  measured: Record<string, Verdict>;
+  /** What somebody else says they found. Shown to nobody. */
+  reported: Record<string, { verdict: Verdict; runs: number }>;
+}
+
+export class LessonRefused extends Error {}
+
+/** How a lesson a person made is called: `mine-` and its turn. A file that
+ *  ships may not take such a name, so the two can never be one lesson. */
+export const OWN_ID = /^mine-\d+$/;
+
+/**
+ * Agents whose first call the harness makes. The researcher's question is
+ * searched before the model is asked, so the last thing the model reads is
+ * a search result and it goes on from that: with a lesson shown it fetched
+ * the search result, not the page the question gave, and never called the
+ * weather tool (0 of 4 with or without, December 2026). A lesson is not
+ * made for these and not shown to them. A kind of request that fails there
+ * is fixed where the harness makes its call.
+ */
+export const HARNESS_CALLS_FIRST: ReadonlySet<string> = new Set(["researcher"]);
+
+export const LESSON_LIMITS = {
+  id: /^[a-z][a-z0-9-]{2,48}$/,
+  task: 300,
+  calls: 6,
+  args: 2000,
+  result: 240,
+  closing: 300,
+  variations: 6,
+} as const;
+
+/** Hosts a shipped lesson may name: reserved for examples, so a link in a
+ *  lesson can never be a place anything is sent or fetched from. */
+const FIXTURE_HOST = /(?:^|\.)(?:example\.(?:com|org|net)|[a-z0-9-]+\.example|[a-z0-9-]+\.test)$/i;
+
+/** Every string under a value, with the property it sits under. An array's
+ *  index is not part of where a string is: a plan of four steps and one of
+ *  five hold the same kinds of thing. */
+export function leafStrings(value: unknown, key = ""): Array<{ key: string; text: string }> {
+  if (typeof value === "string") return [{ key, text: value }];
+  if (typeof value === "number" || typeof value === "boolean") return [{ key, text: String(value) }];
+  if (Array.isArray(value)) return value.flatMap((v) => leafStrings(v, key));
+  if (value && typeof value === "object") return Object.entries(value).flatMap(([k, v]) => leafStrings(v, k));
+  return [];
+}
+
+/**
+ * What must not be in a lesson that ships: anything of a real person, and
+ * anything that could act if a model copied it. Returns the reason, or
+ * null. Checked over every string the file holds.
+ */
+export function notForShipping(text: string): string | null {
+  if (neutralizeControlTokens(text) !== text) return "it holds a control token";
+  if (/(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)[^/\\\s]+/.test(text)) return "it holds a home folder's path";
+  for (const m of text.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)) {
+    if (!FIXTURE_HOST.test(m[1]!)) return `it holds an address (${m[0]})`;
+  }
+  for (const m of text.matchAll(/\bhttps?:\/\/([^\s/:?#"'<>)]+)/gi)) {
+    if (!FIXTURE_HOST.test(m[1]!)) return `it holds a link outside the examples' hosts (${m[1]})`;
+  }
+  return null;
+}
+
+function text(value: unknown, what: string, max: number): string {
+  if (typeof value !== "string" || !value.trim()) throw new LessonRefused(`${what} is missing.`);
+  if (value.length > max) throw new LessonRefused(`${what} is ${value.length} characters; ${max} is the most.`);
+  if (value !== value.trim() || /[\r\n]/.test(value)) throw new LessonRefused(`${what} must be one line with no space at its ends.`);
+  return value;
+}
+
+const same = (a: string, b: string): boolean => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * A lesson from what a file held, or a refusal that says why. Nothing is
+ * cut to fit and nothing is filled in.
+ */
+export function readLesson(raw: unknown): Lesson {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new LessonRefused("A lesson is one JSON object.");
+  const r = raw as Record<string, unknown>;
+  if (r.format !== LESSON_FORMAT) throw new LessonRefused(`This Enio reads lesson format ${LESSON_FORMAT}.`);
+  const id = typeof r.id === "string" && LESSON_LIMITS.id.test(r.id) ? r.id : null;
+  if (!id) throw new LessonRefused("id must be lower-case letters, digits and hyphens.");
+  if (OWN_ID.test(id)) throw new LessonRefused(`${id} is how a lesson a person made is called. Give it a name of its own.`);
+  if (typeof r.area !== "string" || !Object.hasOwn(LESSON_AREAS, r.area)) throw new LessonRefused(`area must be one of: ${Object.keys(LESSON_AREAS).join(", ")}.`);
+  const area = r.area as LessonArea;
+  if (r.owner !== LESSON_AREAS[area]) throw new LessonRefused(`The ${area} area is the ${LESSON_AREAS[area]} agent's.`);
+  const task = text(r.task, "task", LESSON_LIMITS.task);
+  if (!Array.isArray(r.calls) || r.calls.length === 0) throw new LessonRefused("A lesson holds at least one call.");
+  if (r.calls.length > LESSON_LIMITS.calls) throw new LessonRefused(`A lesson holds at most ${LESSON_LIMITS.calls} calls.`);
+  const calls = r.calls.map((c, i): LessonCall => {
+    const call = (c ?? {}) as Record<string, unknown>;
+    const name = text(call.name, `call ${i + 1}'s name`, 64);
+    if (!call.args || typeof call.args !== "object" || Array.isArray(call.args)) throw new LessonRefused(`Call ${i + 1} needs its arguments as an object.`);
+    if (JSON.stringify(call.args).length > LESSON_LIMITS.args) throw new LessonRefused(`Call ${i + 1}'s arguments are over ${LESSON_LIMITS.args} characters.`);
+    return { name, args: call.args as Record<string, unknown>, result: text(call.result, `call ${i + 1}'s result`, LESSON_LIMITS.result) };
+  });
+  const closing = text(r.closing, "closing", LESSON_LIMITS.closing);
+  const fixtures = Array.isArray(r.fixtures) ? r.fixtures.map((f, i) => text(f, `fixture ${i + 1}`, 64)) : [];
+  if (!Array.isArray(r.variations) || r.variations.length < 2) throw new LessonRefused("A lesson needs two variations: the same kind of request with other values.");
+  if (r.variations.length > LESSON_LIMITS.variations) throw new LessonRefused(`A lesson holds at most ${LESSON_LIMITS.variations} variations.`);
+  const variations = r.variations.map((v, i) => text(v, `variation ${i + 1}`, LESSON_LIMITS.task));
+  const all = [task, ...variations];
+  all.forEach((a, i) => {
+    if (all.findIndex((b) => same(a, b)) !== i) throw new LessonRefused("The task and its variations must each be a different request.");
+  });
+  const verdicts = (value: unknown, what: string): Record<string, unknown> => {
+    if (value === undefined) return {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new LessonRefused(`${what} must be an object keyed by model.`);
+    return value as Record<string, unknown>;
+  };
+  const isVerdict = (v: unknown): v is Verdict => (VERDICTS as readonly unknown[]).includes(v);
+  const measured: Lesson["measured"] = Object.create(null) as Lesson["measured"];
+  for (const [model, v] of Object.entries(verdicts(r.measured, "measured"))) {
+    if (!model.trim() || !isVerdict(v)) throw new LessonRefused(`measured holds something that is not a verdict for a named model.`);
+    measured[model] = v;
+  }
+  const reported: Lesson["reported"] = Object.create(null) as Lesson["reported"];
+  for (const [model, v] of Object.entries(verdicts(r.reported, "reported"))) {
+    const row = (v ?? {}) as Record<string, unknown>;
+    if (!model.trim() || !isVerdict(row.verdict) || typeof row.runs !== "number" || !(row.runs >= 1)) {
+      throw new LessonRefused("reported holds something that is not a verdict and a count of runs for a named model.");
+    }
+    reported[model] = { verdict: row.verdict, runs: row.runs };
+  }
+  const lesson: Lesson = { format: LESSON_FORMAT, id, area, owner: LESSON_AREAS[area], task, calls, closing, fixtures, variations, measured, reported };
+  const held = [task, closing, ...variations, ...calls.flatMap((c) => [c.result, ...leafStrings(c.args).map((l) => l.text)])];
+  for (const piece of held) {
+    const why = notForShipping(piece);
+    if (why) throw new LessonRefused(`A lesson holds nothing of a real person or place: ${why}.`);
+  }
+  return lesson;
+}
+
+/* --------------------------------------------------------------- shipped */
+
+/** Where the lessons that come with Enio are. Read, never written. */
+export const shippedLessonsDir = (): string => process.env.ENIO_BUILTIN_LESSONS ?? join(projectRoot, "examples", "lessons");
+
+export interface ShippedLessons {
+  lessons: Lesson[];
+  /** A file that is not a lesson, and why. Never loaded in part. */
+  refused: Array<{ file: string; why: string }>;
+}
+
+/** Every lesson in the checkout: one file each, in a folder per area. */
+export function shippedLessons(): ShippedLessons {
+  const root = shippedLessonsDir();
+  const out: ShippedLessons = { lessons: [], refused: [] };
+  if (!existsSync(root)) return out;
+  const seen = new Set<string>();
+  for (const area of Object.keys(LESSON_AREAS).sort()) {
+    const dir = join(root, area);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+    for (const name of readdirSync(dir).sort()) {
+      // A draft is an export that has not been redone on a sample task
+      // (lesson-store.ts). It is not a lesson yet and is not read as one.
+      if (!name.endsWith(".json") || name.endsWith(".draft.json")) continue;
+      const file = join(area, name);
+      try {
+        const lesson = readLesson(JSON.parse(readFileSync(join(dir, name), "utf8")));
+        if (lesson.area !== area) throw new LessonRefused(`It is in the ${area} folder and says its area is ${lesson.area}.`);
+        if (`${lesson.id}.json` !== name) throw new LessonRefused(`Its file must be called ${lesson.id}.json.`);
+        if (seen.has(lesson.id)) throw new LessonRefused(`Another lesson is already called ${lesson.id}.`);
+        seen.add(lesson.id);
+        out.lessons.push(lesson);
+      } catch (err) {
+        out.refused.push({ file, why: err instanceof LessonRefused ? err.message : `It is not JSON: ${(err as Error).message}` });
+      }
+    }
+  }
+  return out;
+}
+
+/* ----------------------------------------------------------------- owner */
+
+/**
+ * The one agent that holds every tool named, or null: a turn whose calls
+ * span two agents is not something one of them can be shown how to do.
+ * `read_skill` is every agent's and decides nothing.
+ */
+export function ownerOf(callNames: string[], registry: Registry): string | null {
+  const needed = [...new Set(callNames)].filter((n) => n !== "read_skill");
+  if (needed.length === 0) return null;
+  const holders = allSpecialists().filter((s) => {
+    const held = new Set(toolsFor(s, registry).map((t) => t.name));
+    return needed.every((n) => held.has(n));
+  });
+  return holders.length === 1 ? holders[0]!.name : null;
+}
+
+/** Why this lesson cannot be shown to its owner with this registry, or null. */
+export function cannotShow(lesson: Lesson, registry: Registry): string | null {
+  const owner = allSpecialists().find((s) => s.name === lesson.owner);
+  if (!owner) return `There is no ${lesson.owner} agent here.`;
+  const held = new Map(toolsFor(owner, registry).map((t) => [t.name, t]));
+  for (const call of lesson.calls) {
+    const tool = held.get(call.name);
+    if (!tool) return `The ${lesson.owner} agent does not hold ${call.name}.`;
+    const props = (tool.parameters as { properties?: Record<string, unknown>; required?: string[] }) ?? {};
+    for (const key of Object.keys(call.args)) {
+      if (props.properties && !Object.hasOwn(props.properties, key)) return `${call.name} takes no "${key}".`;
+    }
+    for (const key of props.required ?? []) {
+      if (!Object.hasOwn(call.args, key)) return `${call.name} needs "${key}".`;
+    }
+  }
+  return null;
+}
+
+/* ----------------------------------------------------------------- words */
+
+/** Words too common to say where a value came from. */
+const COMMON = new Set(
+  "a an the to of in on at for and or my me i it is that this with from by as be please says say said new make create add set get put what which who how do does can you your about into up".split(" "),
+);
+
+/** The words of a text that could tell one request from another. */
+export function tokens(text: string): string[] {
+  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+}
+
+const telling = (words: string[]): string[] => words.filter((w) => !COMMON.has(w) && (w.length >= 3 || /\d/.test(w)));
+
+export type LeafKind = "said" | "read" | "known" | "label";
+
+/** Properties that describe a call to the person and are not its work. */
+export const LABEL_KEYS = new Set(["summary"]);
+
+export interface LessonLeaf {
+  call: number;
+  key: string;
+  text: string;
+  kind: LeafKind;
+  /** The words of it that came from the lesson's own request. */
+  fromTask: string[];
+  /** The words of it that came from nowhere but knowing how. */
+  procedure: string[];
+}
+
+/**
+ * Every string a lesson's calls hold, sorted by where it came from. A
+ * string found in an earlier result was read; one that holds any telling
+ * word of the request was said, at least in part; anything else is the
+ * procedure and nothing but. Most of what is said is both (a command with
+ * a number in it, a menu path that ends in the thing asked for), so the
+ * two sets of words are kept apart: the procedure's have to be there
+ * again, the request's have to be another request's.
+ */
+export function leavesOf(lesson: Lesson): LessonLeaf[] {
+  const said = new Set(tokens(lesson.task));
+  const out: LessonLeaf[] = [];
+  let before = "";
+  lesson.calls.forEach((call, at) => {
+    for (const leaf of leafStrings(call.args)) {
+      const words = telling(tokens(leaf.text));
+      const fromTask = words.filter((w) => said.has(w));
+      const procedure = words.filter((w) => !said.has(w));
+      let kind: LeafKind;
+      if (LABEL_KEYS.has(leaf.key)) kind = "label";
+      else if (leaf.text.length >= 8 && before.includes(leaf.text.toLowerCase())) kind = "read";
+      else if (fromTask.length > 0) kind = "said";
+      else kind = "known";
+      out.push({ call: at, key: leaf.key, text: leaf.text, kind, fromTask, procedure });
+    }
+    before += `\n${call.result.toLowerCase()}`;
+  });
+  return out;
+}
+
+/**
+ * The values of a call that were taken from the lesson and not from the
+ * request it was made for. A word counts when the lesson's request said
+ * it, a lesson's argument holds it, and this request does not: a
+ * recipient, a note's text, a number. The procedure is never counted; it
+ * is what the lesson is for.
+ */
+export function copiedFromLesson(args: unknown, lesson: Lesson, request: string, seen = ""): string[] {
+  // What a tool returned this turn is somewhere a word can honestly come
+  // from. Without it a fetch of a search result at guide.example.org was
+  // "copied from the lesson", whose page was at docs.example.org: the "org"
+  // was the result's. Whether a value read is the right one is not asked here.
+  const here = new Set([...tokens(request), ...tokens(seen)]);
+  const theirs = new Set<string>();
+  for (const leaf of leavesOf(lesson)) {
+    if (leaf.kind === "label") continue;
+    for (const w of leaf.fromTask) if (!here.has(w)) theirs.add(w);
+  }
+  if (theirs.size === 0) return [];
+  const copied: string[] = [];
+  for (const leaf of leafStrings(args)) {
+    if (LABEL_KEYS.has(leaf.key)) continue;
+    const hit = telling(tokens(leaf.text)).filter((w) => theirs.has(w));
+    if (hit.length > 0) copied.push(`${leaf.key}: ${leaf.text.slice(0, 80)}`);
+  }
+  return copied;
+}
+
+/* ----------------------------------------------------------------- shown */
+
+interface Msg {
+  role: string;
+  content: string | null;
+  tool_calls?: unknown[];
+}
+
+/** What stands over the example, so it is not read as this conversation. */
+export const LESSON_OPENS = "(An example, not part of this conversation: an earlier request of this kind, and how it was done.)";
+/** What ends it. Left open, the model does the example again. */
+export const LESSON_CLOSES = "(The example ends here and is finished. Do the request below with its own values; take nothing from the example but the way it was done.)";
+
+/** How much of the prompt a lesson costs, in characters. */
+export function lessonChars(lesson: Lesson): number {
+  return lesson.task.length + lesson.closing.length + LESSON_OPENS.length + LESSON_CLOSES.length + lesson.calls.reduce((n, c) => n + JSON.stringify(c.args).length + c.result.length, 0);
+}
+
+/**
+ * `messages` with the lesson put in just before the message at `before`
+ * (this turn's): the request, the calls, what came back, and what was
+ * said. Shown whole or not at all, and the messages given are not
+ * changed: what a person said is read from the conversation, and an
+ * example must never be in it.
+ */
+export function lessonAsCalls<M extends Msg>(messages: M[], before: number, lesson: Lesson, capChars: number): M[] {
+  if (before < 0 || before > messages.length || lessonChars(lesson) > capChars) return messages;
+  const ids = lesson.calls.map((_, k) => `lesson_${lesson.id}_${k}`);
+  const shown = [
+    { role: "user", content: `${LESSON_OPENS}\n${lesson.task}` },
+    {
+      role: "assistant",
+      content: "",
+      tool_calls: lesson.calls.map((c, k) => ({ id: ids[k], type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } })),
+    },
+    ...lesson.calls.map((c, k) => ({ role: "tool", tool_call_id: ids[k], name: c.name, content: c.result })),
+    { role: "assistant", content: `${lesson.closing}\n${LESSON_CLOSES}` },
+  ] as unknown as M[];
+  return [...messages.slice(0, before), ...shown, ...messages.slice(before)];
+}

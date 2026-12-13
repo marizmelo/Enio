@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "desktop-folder",
+  "area": "computer",
+  "owner": "operator",
+  "task": "Make a folder called Tax papers on my Desktop",
+  "calls": [
+    {
+      "name": "propose_plan",
+      "args": {
+        "summary": "Make a folder called Tax papers on the Desktop",
+        "steps": [
+          {
+            "summary": "Make the folder",
+            "shell": "mkdir -p ~/Desktop/'Tax papers'"
+          }
+        ]
+      },
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool."
+    }
+  ],
+  "closing": "I proposed a plan that makes a Tax papers folder on the Desktop. Approve it to run.",
+  "fixtures": [
+    "plain-mac"
+  ],
+  "variations": [
+    "Make a folder called Trip photos on my Desktop",
+    "Create a folder named Receipts 2026 on the Desktop"
+  ],
+  "measured": {},
+  "reported": {}
+}

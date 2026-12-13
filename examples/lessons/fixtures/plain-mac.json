@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "id": "plain-mac",
+  "tools": {
+    "propose_plan": {
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool.",
+      "ends": true
+    },
+    "open_app": {
+      "result": "Opened {app} — running."
+    },
+    "mac_recipe": {
+      "result": "(nothing to report)"
+    },
+    "take_screenshot": {
+      "result": "Screenshot saved to screen.png\n\nAn empty desktop with the Finder in front."
+    }
+  }
+}

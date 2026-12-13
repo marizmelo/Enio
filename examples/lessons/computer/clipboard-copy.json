@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "clipboard-copy",
+  "area": "computer",
+  "owner": "operator",
+  "task": "Copy the words hello world to the clipboard",
+  "calls": [
+    {
+      "name": "propose_plan",
+      "args": {
+        "summary": "Copy hello world to the clipboard",
+        "steps": [
+          {
+            "summary": "Put the words on the clipboard",
+            "shell": "printf %s 'hello world' | pbcopy"
+          }
+        ]
+      },
+      "result": "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool."
+    }
+  ],
+  "closing": "I proposed a plan that copies hello world to the clipboard. Approve it to run.",
+  "fixtures": [
+    "plain-mac"
+  ],
+  "variations": [
+    "Copy the words back at noon to the clipboard",
+    "Put the text order number 5512 on the clipboard"
+  ],
+  "measured": {},
+  "reported": {}
+}
