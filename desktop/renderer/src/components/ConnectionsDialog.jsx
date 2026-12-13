@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Loader2, Plug, Plus, Trash2 } from "lucide-react";
 import {
   Dialog,
@@ -42,22 +42,19 @@ export function ConnectionsDialog({ open, onOpenChange, onChanged, initialView =
     listMcpServers().then(setServers).catch(() => setServers([]));
   }, []);
 
-  // "cloud" is the list, opened at its Cloud models section: the hand-off
-  // button sends people here to save a key, and the section is below the
-  // accounts.
-  const cloudRef = useRef(null);
+  // "cloud" is the cloud models alone, under their own title, with Back:
+  // the model menu and the arrow under a reply send people here to save a
+  // key. It was the list scrolled to that section, which opened under the
+  // title "Connections" with the accounts still on top, and the owner asked
+  // for the two places models come from to be named alike: "Local AI
+  // Models" and "Cloud AI Models". The section stays in the list as well.
   useEffect(() => {
     if (open) {
       refresh();
       setError("");
       setAdding(false);
-      setView(initialView === "cloud" ? "list" : initialView);
-      if (initialView === "cloud") {
-        const timer = setTimeout(() => cloudRef.current?.scrollIntoView({ block: "start" }), 150);
-        return () => clearTimeout(timer);
-      }
+      setView(initialView);
     }
-    return undefined;
   }, [open, refresh, initialView]);
 
   /** Runs a mutation that returns the new list; connection changes also
@@ -113,6 +110,20 @@ export function ConnectionsDialog({ open, onOpenChange, onChanged, initialView =
                 sends from — connects under Settings.
               </DialogDescription>
             </>
+          ) : view === "cloud" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setView("list")}
+                className="mb-1 inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5" /> Connections
+              </button>
+              <DialogTitle>Cloud AI Models</DialogTitle>
+              <DialogDescription>
+                The models at a provider that Enio can ask, each with a key of your own.
+              </DialogDescription>
+            </>
           ) : (
             <>
               <DialogTitle>Connections</DialogTitle>
@@ -136,6 +147,10 @@ export function ConnectionsDialog({ open, onOpenChange, onChanged, initialView =
               onError={setError}
             />
           </div>
+        ) : view === "cloud" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto" data-testid="cloud-models-view">
+            <CloudModelsPanel onError={setError} />
+          </div>
         ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
           <section className="space-y-2">
@@ -150,7 +165,7 @@ export function ConnectionsDialog({ open, onOpenChange, onChanged, initialView =
             />
           </section>
 
-          <section className="space-y-2" ref={cloudRef}>
+          <section className="space-y-2">
             <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
               Cloud models
             </h3>

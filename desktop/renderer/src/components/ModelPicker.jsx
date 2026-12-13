@@ -11,6 +11,7 @@ import {
 import { currentModel, switchModel } from "@/lib/recipes";
 import { ModelsDialog } from "@/components/ModelsDialog";
 import { CLOUD_CHANGED, fetchCloud, saveCloudChat } from "@/lib/cloud";
+import { modelName } from "@/lib/model-name";
 
 // A group's heading and the one sentence under it: what a press there means.
 const GROUP = "text-[11px] leading-snug font-normal whitespace-normal text-muted-foreground";
@@ -60,6 +61,9 @@ export function ModelPicker({ backendReady }) {
   const [error, setError] = useState("");
   // Why this Enio cannot switch, in the agent's own sentence, or null.
   const [fixed, setFixed] = useState(null);
+  // The catalogue, for what each model is called. Kept from the last
+  // listing that was read, so a failed refresh does not rename the bar.
+  const [catalogue, setCatalogue] = useState([]);
   // Who answers the conversation in place of the model above, or null;
   // and the providers that could.
   const [cloud, setCloud] = useState(null);
@@ -83,6 +87,7 @@ export function ModelPicker({ backendReady }) {
       setCurrent(data.current);
       setAvailable(data.available ?? []);
       setFixed(data.cannotSwitch ?? null);
+      if (Array.isArray(data.catalogue)) setCatalogue(data.catalogue);
     } catch {
       setCurrent(null);
     }
@@ -127,7 +132,7 @@ export function ModelPicker({ backendReady }) {
 
   if (!current) return null;
 
-  const shortName = (id) => (id === "maple" ? "Maple" : id.split("/").pop());
+  const shortName = (id) => modelName(id, catalogue);
 
   const pick = async (id) => {
     if (id === current || switching) return;
@@ -235,6 +240,17 @@ export function ModelPicker({ backendReady }) {
               {fixed}
             </DropdownMenuLabel>
           ) : null}
+          {/* Each group ends on its own way to more. It was one line at the
+              foot of the menu, "Other models…", which opened the models to
+              download: under a list that also names cloud models the owner
+              looked there for those. They are not the same act (a download
+              that has to fit this machine, a key and a conversation that
+              leaves it), so they are not one dialog either. */}
+          <DropdownMenuItem className="text-xs" onClick={() => setBrowsing(true)} data-testid="other-local-models">
+            <span className="w-3 shrink-0" />
+            <LibraryBig className="size-3" />
+            Other local models…
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           {/* Said whether or not one is on: it is what a press here starts. */}
           <DropdownMenuLabel className={GROUP}>
@@ -253,24 +269,18 @@ export function ModelPicker({ backendReady }) {
                 {t.model ? <span className="truncate text-muted-foreground">{t.model}</span> : null}
               </DropdownMenuItem>
             ))}
-          {!providers.some((t) => t.available) && (
-            <DropdownMenuItem
-              className="text-xs"
-              onClick={() => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"))}
-              data-testid="answer-add-key"
-            >
-              <span className="w-3 shrink-0" />
-              <KeyRound className="size-3" />
-              Add a key to use a cloud model…
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
+          {/* Always there, in the words the menu under a reply uses: with
+              a key saved it was missing, and the only way to a second
+              provider was to know where Connections keeps them. It opens a
+              panel and sends nothing. */}
           <DropdownMenuItem
             className="text-xs"
-            onClick={() => setBrowsing(true)}
+            onClick={() => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"))}
+            data-testid="answer-add-key"
           >
-            <LibraryBig className="size-3" />
-            Other models…
+            <span className="w-3 shrink-0" />
+            <KeyRound className="size-3" />
+            {providers.some((t) => t.available) ? "Add another cloud model…" : "Set up a cloud model…"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

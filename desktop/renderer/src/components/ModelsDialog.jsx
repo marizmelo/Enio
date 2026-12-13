@@ -17,6 +17,7 @@ import {
   modelDownload,
 } from "@/lib/recipes";
 import { cn } from "@/lib/utils";
+import { modelName } from "@/lib/model-name";
 
 const gb = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
 
@@ -115,10 +116,7 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
   const installedRows = installed.map((id) => ({
     id,
     ...(catalogue.find((m) => m.id === id) ?? {}),
-    label:
-      id === "maple"
-        ? "Maple"
-        : (catalogue.find((m) => m.id === id)?.label ?? id.split("/").pop()),
+    label: modelName(id, catalogue),
   }));
   const rest = catalogue.filter((m) => !m.installed);
 
@@ -126,7 +124,7 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[80vh] gap-0 overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Models</DialogTitle>
+          <DialogTitle>Local AI Models</DialogTitle>
           <DialogDescription>
             {data?.machineMemory
               ? `This machine has ${gb(data.machineMemory)} of memory, shared between the model and everything else running.`

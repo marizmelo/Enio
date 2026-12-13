@@ -20,7 +20,7 @@ pending approvals and history all stay up. The choice persists in
 
 That menu is deliberately only what is already here, because those switch
 instantly and cannot fail on a network. Anything that would have to be fetched
-lives one item further down, under **Other models…**.
+lives one item further down, under **Other local models…**.
 
 If a model fails to load, the switch reverts — on disk and running — so a bad
 choice cannot become what every boot serves.
@@ -39,7 +39,7 @@ server, and nothing here writes to `~/.enio/model.json`.
 
 ## Getting another model
 
-**Model ▸ Other models…** lists everything Enio offers to fetch, with its size,
+**Model ▸ Other local models…** lists everything Enio offers to fetch, with its size,
 what it is good for, and whether it fits in this machine's memory. **Get**
 downloads it into your Hugging Face cache with a progress bar, and you can stop
 part-way — the cache resumes rather than starting over.
@@ -377,8 +377,9 @@ this computer, until you turn it off.
 **To turn it on:** open the model menu in the status bar. It is one list,
 **Who answers**, with one mark, on whichever model answers you. Under
 **Cloud**, pick **Claude API**, **OpenAI API** or **Gemini API** (only the
-ones that hold a key are listed; with none, **Add a key to use a cloud
-model…** opens the place to save one). To turn it off, pick a model under
+ones that hold a key are listed; the line under them, **Set up a cloud
+model…** or **Add another cloud model…**, opens the place to save a key).
+To turn it off, pick a model under
 **On this computer** in the same menu: the one marked **loaded** answers at
 once, and another is loaded first, which takes a minute or so. While a
 cloud model is on, the name in the status bar is the cloud model's, with a
@@ -483,9 +484,9 @@ enio models rm <id>        # delete a model's weights
 ```
 
 The selected model is always refused by `rm` — `use` another first, then
-delete. The app's Models panel does all of the same: click a row to switch,
+delete. The app's **Local AI Models** dialog does all of the same: click a row to switch,
 the trash on a row (click twice) to delete. Downloading new models stays in
-the panel, which knows what fits this machine.
+that dialog, which knows what fits this machine.
 
 ## Trained agents follow the model
 

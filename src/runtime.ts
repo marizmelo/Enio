@@ -183,7 +183,7 @@ export function modelServerCommand(id: string = currentModelId()): ServerCommand
     if (!modelIsCached(id)) {
       throw new Error(
         `${entry.label} is the chosen model and its files are not on this computer.\n` +
-          `Download it from the model picker (Other models…), or choose another:  enio models use <model>\n`,
+          `Download it from the model picker (Other local models…), or choose another:  enio models use <model>\n`,
       );
     }
     return {
