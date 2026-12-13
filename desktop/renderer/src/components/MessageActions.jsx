@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { ArrowUpRight, Brain, Check, Copy, Cpu, Globe, GraduationCap, Square, ThumbsUp, Volume2 } from "lucide-react";
+import { ArrowUpRight, Brain, Check, Copy, Cpu, Globe, GraduationCap, Plus, Square, ThumbsUp, Volume2 } from "lucide-react";
 import { TipButton } from "@/components/TipButton";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { speakAll, stopSpeaking } from "@/lib/speech";
@@ -16,10 +17,13 @@ import { speakAll, stopSpeaking } from "@/lib/speech";
  * Under the message rather than beside it: these act on a finished reply, and
  * putting them inline would put them in the way of reading it.
  */
-export function MessageActions({ content, canSpeak = true, onAskBigger, askable = [], onAskCloud, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
+export function MessageActions({ content, canSpeak = true, onAskBigger, askable = [], onAskCloud, onCloudSetup, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
   const [copied, setCopied] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const asks = askable.length > 0 && Boolean(onAskCloud);
+  // The menu is drawn whenever a cloud model could be asked or set up: it
+  // lists the ones that hold a key, and its last cloud line opens the place
+  // a key is saved, so with one set up (or none) the way to another is here.
+  const asks = Boolean(onAskCloud) && (askable.length > 0 || Boolean(onCloudSetup));
 
   const copy = async () => {
     try {
@@ -148,11 +152,26 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, askable 
                 </span>
               </DropdownMenuItem>
             ))}
+            {askable.length === 0 && (
+              <div className="px-2 py-1.5 text-[11px] text-muted-foreground" data-testid="ask-cloud-none">
+                No cloud model is set up yet.
+              </div>
+            )}
+            {onCloudSetup && (
+              <DropdownMenuItem onSelect={onCloudSetup} data-testid="ask-cloud-setup">
+                <Plus className="size-3.5" />
+                <span className="flex flex-col">
+                  <span>{askable.length === 0 ? "Set up a cloud model…" : "Add another cloud model…"}</span>
+                  <span className="text-[11px] text-muted-foreground">opens Connections, Cloud models</span>
+                </span>
+              </DropdownMenuItem>
+            )}
+            {(askable.length > 0 || onCloudSetup) && (onAskBigger || (upgrade && onTryUpgrade)) && <DropdownMenuSeparator />}
             {onAskBigger && (
               <DropdownMenuItem onSelect={onAskBigger}>
                 <Globe className="size-3.5" />
                 <span className="flex flex-col">
-                  <span>Write it up as a file instead</span>
+                  <span>{askable.length === 0 ? "Write it up as a file" : "Write it up as a file instead"}</span>
                   <span className="text-[11px] text-muted-foreground">nothing leaves until you send or paste it</span>
                 </span>
               </DropdownMenuItem>

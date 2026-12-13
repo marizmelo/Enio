@@ -1360,9 +1360,15 @@ answered by Enio's own model instead. The menu item is the send, so it
 names the provider and the model and says the conversation and what the
 tools read leave for that one reply. And writing the task up as a file is
 still in the menu under it: that is the way for an AI with no key here,
-and the only one where nothing leaves until a person has read it. Seen in
-the real window as far as the menu; the press was not made, and no turn
-has been answered this way outside the tests of the cloud turn itself.
+and the only one where nothing leaves until a person has read it. The
+menu lists every provider that holds a key and can answer a turn, read
+from `GET /cloud` and again when a key changes, and under them a line that
+opens Connections, Cloud models ("Add another cloud model…", or "Set up a
+cloud model…" with none): the owner asked to be shown what is set up and
+given the way to more. That line opens a panel and sends nothing. Seen in
+the real window as far as the menu and the panel it opens; the press on a
+provider was not made, and no turn has been answered this way outside the
+tests of the cloud turn itself.
 
 Every gate is the one Enio's own model is held to, because every call goes
 through `runToolCalls` and so through `executeCall`: a message is written

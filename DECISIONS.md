@@ -12073,3 +12073,22 @@ person reads what leaves, and with two keys saved it is also where they
 choose. The file hand-off stays, as the one way where nothing leaves
 unread and the only way for an AI with no key here.
 
+### A terminal command before AppleScript: the bench, and no wording yet (December 2026)
+
+The owner's direction, after the 4B twice wrote System Events AppleScript
+that does not compile for "set volume to 45 percent" (once with a shell
+answer shown to it): a terminal command first, because it is the same on
+every platform, and AppleScript only for what is inside an Apple app's own
+window or data. The plan tool already says to prefer shell "for files, git,
+network and anything with a CLI", so this is not a missing sentence, and
+whether another wording moves the model is not known. Nothing model-facing
+was changed. `scripts/plan-kind-bench.mjs` carries the candidate wording
+for the three script keys and puts it on the tool for its own run only,
+beside the tool as it ships: ten requests about the computer itself, four
+inside an app (a candidate that turns those into shell guesses has moved
+too far), each step compiled or parsed without being run. Written and
+unrun: it needs the model server with nobody chatting on it. Also not
+tried, and next if the wording does not move it: refusing at propose time
+an AppleScript step that does not compile, which is a check and not a
+judgement, but sends a model that "keeps trying variations" round again.
+

@@ -105,7 +105,7 @@ export function CloudModelsPanel({ onError }) {
       <p className="text-xs text-muted-foreground">
         For <span className="font-medium text-foreground">Ask a bigger model</span>: Enio writes the task up as a file, and
         you choose who to send it to. Nothing is sent on its own. A key saved here stays on this Mac, in a file only your
-        account can read, and is used only when you press the button on a hand-off. What the provider charges is billed to
+        account can read, and is used only by a press that names the provider. What the provider charges is billed to
         that key.
       </p>
       <p className="text-xs text-muted-foreground" data-testid="cloud-chat-note">
@@ -113,6 +113,8 @@ export function CloudModelsPanel({ onError }) {
         <span className="font-medium text-foreground">answer the conversation</span> in place of the model on this Mac.
         That is off until you turn it on in the model menu at the foot of the window. While it is on, each message and
         what Enio's tools return for it is sent to the provider, and every such reply is marked with the model's name.
+        The arrow under a reply does the same for that one reply, with the setting left off: it lists the models that
+        hold a key here.
       </p>
       <div className="rounded-md border">
         {apis.map((t) => {

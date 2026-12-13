@@ -1873,6 +1873,7 @@ export function App() {
                   onAskBigger={askBigger}
                   askable={askable}
                   onAskCloud={askCloud}
+                  onCloudSetup={() => openPanel("connections", "cloud")}
                   upgrade={upgrade}
                   onTryUpgrade={tryUpgrade}
                   speakDisabled={!!voiceState}
