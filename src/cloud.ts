@@ -903,6 +903,21 @@ export function chatProvider(id: string): { id: string; name: string; model: str
   return { id: api.id, name: api.name, model: read().models[api.id] || api.model };
 }
 
+/**
+ * A provider a press named to answer one turn (the arrow under a reply):
+ * it has to be one that can answer a chat turn and holds a key. The
+ * sentence when it is not is for the person who pressed. Nothing is read
+ * of who answers chat, and nothing is changed.
+ */
+export function turnProvider(id: unknown): { ok: true; id: string; name: string } | { ok: false; why: string } {
+  const api = typeof id === "string" ? API_TARGETS.find((t) => t.id === id) : undefined;
+  if (!api) return { ok: false, why: "No cloud model by that name. Pick one under Connections, Cloud models." };
+  if (api.turns === null) return { ok: false, why: `${api.name} cannot answer in chat: Enio cannot read a tool call from it yet.` };
+  const held = heldKey(read(), api);
+  if (!held.key) return { ok: false, why: held.why ? `${api.label}: ${held.why}.` : `Save a key for ${api.label} first, under Connections, Cloud models.` };
+  return { ok: true, id: api.id, name: api.name };
+}
+
 /** Turn chat by a provider on, or (null) back to Enio's own model. */
 export function setCloudChat(provider: string | null): void {
   const settings = read();

@@ -44,6 +44,35 @@ contextBridge.exposeInMainWorld("maple", {
     return () => ipcRenderer.removeListener("avatar-face-changed", handler);
   },
 
+  /**
+   * Opens the Automations editor in a window of its own, on a draft or a
+   * plan's steps when one is given. The same page as this one, asked to
+   * draw the editor only. Resolves { ok, message }.
+   */
+  openAutomations(draft) {
+    return ipcRenderer.invoke("open-automations", draft ?? null);
+  },
+  /** In the editor's window: what it was opened on, once. Null for the list. */
+  automationsDraft() {
+    return ipcRenderer.invoke("automations-draft");
+  },
+  /** In the editor's window: something to open, sent while it is already up. */
+  onAutomationsDraft(callback) {
+    const handler = (_event, draft) => callback(draft);
+    ipcRenderer.on("automations-draft", handler);
+    return () => ipcRenderer.removeListener("automations-draft", handler);
+  },
+  /** In the editor's window: steps handed back to the card they came from. */
+  automationsToChat(name, detail) {
+    ipcRenderer.send("automations-to-chat", name, detail);
+  },
+  /** In the main window: what the editor's window handed back. */
+  onAutomationsToChat(callback) {
+    const handler = (_event, name, detail) => callback(name, detail);
+    ipcRenderer.on("automations-to-chat", handler);
+    return () => ipcRenderer.removeListener("automations-to-chat", handler);
+  },
+
   /** One-time voice setup, run from the composer's not-yet-installed mic. */
   installVoice() {
     return ipcRenderer.invoke("install-voice");

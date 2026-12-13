@@ -12041,3 +12041,35 @@ not a number still needs a second request to point at it, which the
 Train dialog takes and the card under a reply does not. Not replayed on
 the model: any of the three.
 
+### The Automations editor in a window of its own (December 2026)
+
+The owner asked for the editor as an external window like the face
+builder's, for the room to work in. Built as a second window on the main
+window's own page, not as a page the agent serves. The builder is served
+and walled off because it runs a model and a WebAssembly runtime the main
+window's policy refuses; the editor needs none of that, and as a served
+page it would have needed its own copy of the canvas, the components and
+the agent's key, with the builder's trick of adding the key on the way
+out widened from `/avatar` to every route the editor calls. Declined for
+that reason. What a second window on the same page costs is that the two
+cannot hear each other's events, so the two things that have to cross
+(what to open on, steps handed back) go through the main process by name.
+Also declined: a detachable panel inside the main window (it is the room
+that was asked for), and giving the second window its own terminal.
+
+### The arrow under a reply asks the cloud model (December 2026)
+
+It wrote a hand-off file. On the owner's press Enio's own model composed
+the file, about "packaging a prompt", for a request it had just failed,
+and a second button then sent that. The owner's correction: use the cloud
+model that is available in the model menu, ask it with the conversation
+and the request, and have it reply and act. That is a cloud turn, which
+existed, for one turn, which did not: the chat route takes a provider
+named by the press. This is the per-press provider the Train my model
+plan left for when the owner asked. Declined: turning cloud chat on for
+the conversation from this button (a setting that stands is another
+decision than one reply), and asking with no menu. The item is where the
+person reads what leaves, and with two keys saved it is also where they
+choose. The file hand-off stays, as the one way where nothing leaves
+unread and the only way for an AI with no key here.
+

@@ -133,7 +133,7 @@ import { appsStatus } from "./computer-apps.js";
 import { appById, installedApps } from "./apps/manifest.js";
 import { putAwayForm, waitingFormsHolding } from "./apps/records.js";
 import { KEEPER } from "./apps/keeper.js";
-import { cloudChat } from "./cloud.js";
+import { cloudChat, turnProvider } from "./cloud.js";
 import { learnedFor } from "./learn-store.js";
 import { thisMachine } from "./machine.js";
 import { packStatus, setPackOn } from "./packs.js";
@@ -1701,6 +1701,22 @@ async function handle(
     // model answers, and this is where those arrive.
     cloud: cloudChat()?.id ?? null,
   };
+
+  // One turn asked of a provider the press named: the arrow under a reply
+  // ("Ask Gemini"). It rides on a message somebody sent to a conversation
+  // and on nothing else, it is that turn's only, and the setting for who
+  // answers chat is neither read for it nor changed. A name that cannot
+  // answer is refused here, before anything is asked of anybody: falling
+  // back to Enio's own model would be the answer the person asked not to
+  // get again.
+  if (payload?.by !== undefined && payload.by !== null) {
+    const once = turnProvider(payload.by);
+    if (!once.ok) {
+      sendJson(res, 400, { error: { message: once.why } });
+      return;
+    }
+    overrides.cloud = once.id;
+  }
 
   // A client may pin the turn to a stored conversation. Without it, the boot
   // session applies — which is what keeps plain OpenAI clients working.

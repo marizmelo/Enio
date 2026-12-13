@@ -864,6 +864,8 @@ function createWindow() {
     mainWindow = null;
     // A shell with no window to draw it is a process nobody can reach.
     terminals?.closeAll();
+    // The editor's window hands its work to this one, and is nothing alone.
+    if (automationsWindow && !automationsWindow.isDestroyed()) automationsWindow.destroy();
   });
 
   // Re-send the last known status as soon as the page finishes loading, in
@@ -1038,6 +1040,83 @@ let endQuestion = null;
 // to consume there), so it needs the key. This is our own trusted page with no
 // remote content loaded into it.
 ipcMain.handle("get-token", () => readToken());
+
+/**
+ * The Automations editor's window.
+ *
+ * The editor is a canvas, and as a dialog it had four fifths of a window
+ * that also holds the conversation. Here it has a window to itself. Unlike
+ * the face builder's, this window is the main window's own page again
+ * (the same file, the same preload, the same policy), asked to draw the
+ * editor and nothing else: the editor runs nothing the main window's
+ * policy does not allow, so there was nothing to wall off, and a second
+ * page would be a second copy of everything the editor draws with.
+ *
+ * What it does not get is anything the main window's shells have:
+ * `fromWindow` still means the main window, so a terminal is opened,
+ * typed into and read from there only.
+ *
+ * Two things cross between the windows, both through here and both by
+ * name. The main window opens the editor, with or without something to
+ * open it on: a draft from a reply, or a plan's steps to be changed. And
+ * the editor hands steps back to the card they came from ("Use in
+ * chat"), as one of the two events in TO_CHAT. Nothing is run by either:
+ * a plan runs from its card, with its approval, as before.
+ */
+let automationsWindow = null;
+/** What the editor is to open on, held until its page asks for it. */
+let automationsDraft = null;
+const TO_CHAT = new Set(["enio:flow-edited", "enio:plan-edited"]);
+const fromAutomations = (event) =>
+  Boolean(automationsWindow && !automationsWindow.isDestroyed() && event.sender === automationsWindow.webContents);
+
+function openAutomations(draft) {
+  const given = draft && typeof draft === "object" ? draft : null;
+  if (automationsWindow && !automationsWindow.isDestroyed()) {
+    if (given) automationsWindow.webContents.send("automations-draft", given);
+    if (automationsWindow.isMinimized()) automationsWindow.restore();
+    automationsWindow.focus();
+    return { ok: true };
+  }
+  automationsDraft = given;
+  automationsWindow = new BrowserWindow({
+    width: 1360,
+    height: 900,
+    minWidth: 900,
+    minHeight: 560,
+    title: "Automations",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090b" : "#ffffff",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  const contents = automationsWindow.webContents;
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  contents.on("will-navigate", (event) => event.preventDefault());
+  automationsWindow.on("closed", () => {
+    automationsWindow = null;
+    automationsDraft = null;
+  });
+  automationsWindow.loadFile(path.join(__dirname, "renderer", "dist", "index.html"), { hash: "automations" });
+  return { ok: true };
+}
+ipcMain.handle("open-automations", (event, draft) => (fromWindow(event) ? openAutomations(draft) : { ok: false, message: "Not from the window." }));
+ipcMain.handle("automations-draft", (event) => {
+  if (!fromAutomations(event)) return null;
+  const draft = automationsDraft;
+  automationsDraft = null;
+  return draft;
+});
+ipcMain.on("automations-to-chat", (event, name, detail) => {
+  if (!fromAutomations(event) || !TO_CHAT.has(name) || !mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send("automations-to-chat", name, detail);
+  // The card that now holds the steps is in the conversation.
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
 
 /**
  * The face builder's window.

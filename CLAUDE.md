@@ -1343,6 +1343,27 @@ leaves those out whatever they carry. `cloud-chat.test.ts` walks the
 sources for both. Do not let `runTurn` read the setting itself: every caller
 would then be a cloud turn the day the switch is on, schedules included.
 
+One turn can be a cloud turn with the setting off: the arrow under a reply
+("Ask Gemini API"). The owner pressed the hand-off there, got a file Enio's
+own model had written about the task, and said what it should have been:
+ask the cloud model that is set up, with the conversation, and have it
+reply and act. So the chat route takes a provider named in the body of a
+message (`by`), has `turnProvider` in `cloud.ts` say whether it holds a key
+and can answer a turn, and hands it to that turn and no other. The window
+sends the request before that reply again, word for word, as the person's
+message, with the name on it once (`cloudOnNextSend`). Four things not to
+undo. It is still a caller naming a provider on a message somebody sent:
+the setting is not read for it and not turned on by it, the terminal has
+no such press, and a test holds that the name reaches a turn in that one
+line. A name that cannot answer is refused before anybody is asked, never
+answered by Enio's own model instead. The menu item is the send, so it
+names the provider and the model and says the conversation and what the
+tools read leave for that one reply. And writing the task up as a file is
+still in the menu under it: that is the way for an AI with no key here,
+and the only one where nothing leaves until a person has read it. Seen in
+the real window as far as the menu; the press was not made, and no turn
+has been answered this way outside the tests of the cloud turn itself.
+
 Every gate is the one Enio's own model is held to, because every call goes
 through `runToolCalls` and so through `executeCall`: a message is written
 to the outbox and the turn ends there, a row is a form a person saves, a
@@ -1705,6 +1726,37 @@ label, so an app never changed reads byte for byte as it did when the
 keeper was measured. The keeper on an app after a rename or a put-away
 line has not been replayed on the model; `scripts/app-bench.mjs` on such
 an app is the measurement, and nobody has made it.
+
+**The Automations editor has a window of its own, and it is the main
+window's page again.** The owner asked for it to be a window like the face
+builder's, for the room. It is not built like the builder's. That one is a
+page the agent serves, walled off because it runs what the main window's
+policy does not allow; the editor runs nothing of the kind, so its window
+loads the same file with the same preload and `#automations`
+(`openAutomations` in `desktop/main.js`, `AutomationsWindow.jsx`), and
+draws the one editor component to the edges (`windowed` on
+`PipelinesDialog`). A second page would have been a second copy of
+everything the editor draws with. Five things not to undo. Only the main
+window opens it, one at a time, and it goes when the main window goes.
+What crosses is by name and through the main process: the main window
+gives it what to open on (a draft from a reply, a plan's steps), and the
+editor hands steps back as one of the two events in `TO_CHAT`; a name not
+on that list is dropped. Nothing new runs anything: a plan still runs from
+its card with its approval. `fromWindow` still means the main window, so a
+shell is opened, typed into and read there only, and the second window is
+refused. And a changed plan is asked about once on the way out there too:
+the window's own close button asks nobody, so the first close is held and
+the editor's own line is shown. Served to a plain browser there is no
+second window, and the editor is the dialog it was, which is also what
+every drive of the bundle in a browser sees. What the editor reads of the
+main window's state (who answers chat, which accounts are connected) is
+read again when its window is come back to, since no event reaches it.
+`automations-window.test.ts` reads the sources for the first four. Driven
+in the real dev window over a debugging port: opened from the main window,
+drawn to the edges (1360 by 872), a plan's steps sent in and drawn, steps
+handed back and heard by the main window, a name off the list dropped, a
+terminal refused. Not driven: the held close, a draft from a reply's card,
+a run from that window, the packaged app, Linux and Windows.
 
 **The terminal in the window is the person's, and nothing of the agent's
 reaches it.** The panel along the bottom of the desktop window is a login

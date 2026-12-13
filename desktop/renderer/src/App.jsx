@@ -6,7 +6,8 @@ import { StatusBar } from "@/components/StatusBar";
 import { Message } from "@/components/Message";
 import { Composer } from "@/components/Composer";
 import { EmptyState } from "@/components/EmptyState";
-import { streamTurn } from "@/lib/agent";
+import { cloudOnNextSend, streamTurn } from "@/lib/agent";
+import { CLOUD_CHANGED, fetchCloud } from "@/lib/cloud";
 import { appendMention, attachedFiles, enableDesktopControl, fetchCapabilities } from "@/lib/capabilities";
 import { FilesDialog } from "@/components/FilesDialog";
 import { CommandsDialog } from "@/components/CommandsDialog";
@@ -366,11 +367,27 @@ export function App() {
     setShowJump(false);
   }, []);
 
+  // The Automations editor has a window of its own in the app
+  // (desktop/main.js). Served to a plain browser there is no second
+  // window to open, and it is the dialog it was.
+  const openAutomations = useCallback((draft = null) => {
+    if (window.maple?.openAutomations) {
+      window.maple.openAutomations(draft);
+      return;
+    }
+    setFlowDraft(draft);
+    setPipelinesOpen(true);
+  }, []);
+  // What the editor's window hands back is for a card in this one.
+  useEffect(
+    () => window.maple?.onAutomationsToChat?.((name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }))),
+    [],
+  );
   useEffect(() => {
     const onFlow = (e) => {
       const d = e.detail;
       if (!Array.isArray(d?.nodes) || d.nodes.length === 0) return;
-      setFlowDraft({
+      openAutomations({
         id: d.id ?? null,
         request: d.request ?? "",
         nodes: d.nodes,
@@ -378,19 +395,17 @@ export function App() {
         runId: d.runId ?? null,
         nonce: Date.now(),
       });
-      setPipelinesOpen(true);
     };
     // A computer plan's card asking to be changed: its steps go to the
     // same editor, laid out as steps (PipelinesDialog, planEdit).
     const onPlan = (e) => {
       const d = e.detail;
       if (!d?.id || !Array.isArray(d.steps) || d.steps.length === 0) return;
-      setFlowDraft({
+      openAutomations({
         plan: { id: d.id, summary: d.summary ?? "", request: d.request ?? "" },
         steps: d.steps,
         nonce: Date.now(),
       });
-      setPipelinesOpen(true);
     };
     window.addEventListener("enio:open-flow", onFlow);
     window.addEventListener("enio:open-plan", onPlan);
@@ -490,7 +505,7 @@ export function App() {
       memory: () => setMemoryOpen(true),
       agents: () => setAgentsOpen(true),
       skills: () => setSkillsOpen(true),
-      automations: () => setPipelinesOpen(true),
+      automations: () => openAutomations(),
       train: () => setTrainOpen(true),
       projects: () => setProjectsOpen(true),
       notes: () => setNotesOpen(true),
@@ -1233,6 +1248,35 @@ export function App() {
       }
     : undefined;
 
+  // The cloud models that could answer a turn: a key is held and Enio can
+  // read a tool call from them. With one, the arrow under a reply asks it
+  // directly, for that turn, with the conversation (the owner's word for
+  // what the hand-off should have been). Read again when keys change.
+  const [askable, setAskable] = useState([]);
+  useEffect(() => {
+    if (!backendReady) return undefined;
+    let on = true;
+    const read = () =>
+      fetchCloud().then(
+        (cloud) => on && setAskable((cloud?.targets ?? []).filter((t) => t.kind === "api" && t.available && t.canChat)),
+        () => on && setAskable([]),
+      );
+    read();
+    window.addEventListener(CLOUD_CHANGED, read);
+    return () => {
+      on = false;
+      window.removeEventListener(CLOUD_CHANGED, read);
+    };
+  }, [backendReady]);
+  // Asked again, word for word, as a message of the person's: the cloud
+  // model is sent the conversation, this request last, and answers in it.
+  const askCloud = (provider) => {
+    const last = [...messages].reverse().find((m) => m.role === "user" && !/^\/ask-bigger-model/.test(m.content ?? ""))?.content;
+    if (!last || !provider?.id) return;
+    cloudOnNextSend(provider.id, last);
+    send(last);
+  };
+
   const tryUpgrade = upgrade
     ? () =>
         window.dispatchEvent(
@@ -1500,7 +1544,7 @@ export function App() {
           await newChat();
         }}
         onHistory={() => setHistoryOpen(true)}
-        onPipelines={() => setPipelinesOpen(true)}
+        onPipelines={() => openAutomations()}
         onTrain={() => setTrainOpen(true)}
         onMemory={() => setMemoryOpen(true)}
         onNotes={() => setNotesOpen(true)}
@@ -1531,7 +1575,7 @@ export function App() {
           if (!open) fetchCapabilities().then(setCapabilities);
         }}
         onOpenSkills={() => setSkillsOpen(true)}
-        onOpenPipelines={() => setPipelinesOpen(true)}
+        onOpenPipelines={() => openAutomations()}
       />
 
       <AppsDialog
@@ -1583,7 +1627,7 @@ export function App() {
         onAutomations={() => {
           setTrainOpen(false);
           setTrainTask("");
-          setPipelinesOpen(true);
+          openAutomations();
         }}
       />
       <MemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} />
@@ -1787,7 +1831,7 @@ export function App() {
               setInput(text);
               composerRef.current?.focus?.();
             }}
-            onOpenPipelines={() => setPipelinesOpen(true)}
+            onOpenPipelines={() => openAutomations()}
             onRecordMeeting={capabilities.voice?.transcription ? toggleMeeting : undefined}
             onOpenNotes={() => setNotesOpen(true)}
             apps={capabilities.apps ?? []}
@@ -1827,6 +1871,8 @@ export function App() {
                   onOpenArtifact={(path) => setCanvas({ path, openedBy: "user", rev: 1 })}
                   onOpenPanel={openPanel}
                   onAskBigger={askBigger}
+                  askable={askable}
+                  onAskCloud={askCloud}
                   upgrade={upgrade}
                   onTryUpgrade={tryUpgrade}
                   speakDisabled={!!voiceState}

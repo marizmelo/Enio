@@ -16,9 +16,10 @@ import { speakAll, stopSpeaking } from "@/lib/speech";
  * Under the message rather than beside it: these act on a finished reply, and
  * putting them inline would put them in the way of reading it.
  */
-export function MessageActions({ content, canSpeak = true, onAskBigger, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
+export function MessageActions({ content, canSpeak = true, onAskBigger, askable = [], onAskCloud, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
   const [copied, setCopied] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const asks = askable.length > 0 && Boolean(onAskCloud);
 
   const copy = async () => {
     try {
@@ -113,7 +114,62 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, gap = fa
           web was behind this answer — the escape hatch says so, and is the
           one button on the row that is not dimmed. Same action; the
           pre-filled handoff prompt already carries the question. */}
-      {onAskBigger && !(upgrade && onTryUpgrade) && (
+      {/* With a cloud model set up, the arrow asks it: this request again,
+          answered by that model in this conversation, for this one turn.
+          Each item names who is asked and what leaves, because the press
+          on it is the send. Writing the task up as a file is still there
+          under it, for an AI that has no key here. */}
+      {asks && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="icon"
+              variant="ghost"
+              className={`size-7 ${gap ? "text-amber-700 opacity-100 dark:text-amber-400" : ""}`}
+              title="Ask a cloud model"
+              data-testid="ask-cloud"
+            >
+              <ArrowUpRight className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-w-80">
+            {askable.map((p) => (
+              <DropdownMenuItem key={p.id} onSelect={() => onAskCloud(p)} data-testid={`ask-cloud-${p.id}`}>
+                <Globe className="size-3.5" />
+                <span className="flex flex-col">
+                  <span>
+                    Ask {p.name}
+                    {p.model ? ` (${p.model})` : ""}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Sends this conversation and what its tools read to {p.name}, for this one reply. What it does here
+                    still waits for you.
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            ))}
+            {onAskBigger && (
+              <DropdownMenuItem onSelect={onAskBigger}>
+                <Globe className="size-3.5" />
+                <span className="flex flex-col">
+                  <span>Write it up as a file instead</span>
+                  <span className="text-[11px] text-muted-foreground">nothing leaves until you send or paste it</span>
+                </span>
+              </DropdownMenuItem>
+            )}
+            {upgrade && onTryUpgrade && (
+              <DropdownMenuItem onSelect={onTryUpgrade}>
+                <Cpu className="size-3.5" />
+                <span className="flex flex-col">
+                  <span>Try {upgrade.label} locally</span>
+                  <span className="text-[11px] text-muted-foreground">stays private</span>
+                </span>
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {!asks && onAskBigger && !(upgrade && onTryUpgrade) && (
         <TipButton
           tip={gap ? "Nothing in memory covered this — ask a bigger model" : "Ask a bigger model — package this for a cloud AI"}
           className={`size-7 ${gap ? "text-amber-700 opacity-100 dark:text-amber-400" : ""}`}
@@ -122,7 +178,7 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, gap = fa
           <ArrowUpRight className="size-3.5" />
         </TipButton>
       )}
-      {onAskBigger && upgrade && onTryUpgrade && (
+      {!asks && onAskBigger && upgrade && onTryUpgrade && (
         <DropdownMenu>
           {/* A plain Button, not TipButton: the tooltip's root would swallow
               the slotted trigger props and the menu would never open. */}

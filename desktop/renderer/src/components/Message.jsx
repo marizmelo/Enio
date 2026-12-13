@@ -51,6 +51,8 @@ export function Message({
   onOpenFile,
   onOpenArtifact,
   onAskBigger,
+  askable = [],
+  onAskCloud,
   upgrade = null,
   onTryUpgrade,
   // Voice conversation is using the speaker: read-aloud would talk over
@@ -309,6 +311,8 @@ export function Message({
           content={content}
           canSpeak={!isUser && !speakDisabled}
           onAskBigger={!isUser ? onAskBigger : undefined}
+          askable={!isUser ? askable : []}
+          onAskCloud={!isUser ? onAskCloud : undefined}
           gap={basis === "model"}
           upgrade={upgrade}
           onTryUpgrade={!isUser ? onTryUpgrade : undefined}

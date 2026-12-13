@@ -170,10 +170,23 @@ export function learnOnNextSend(turn, request) {
   learnNext = { turn, request: plain(request) };
 }
 
+/**
+ * The next send of this request is answered by the cloud model a press
+ * named (the arrow under a reply), for that one turn. One use, and only
+ * for the words that were pressed on: anything else typed meanwhile is an
+ * ordinary message for Enio's own model.
+ */
+let cloudNext = null;
+export function cloudOnNextSend(by, request) {
+  cloudNext = { by, request: plain(request) };
+}
+
 export async function* streamTurn(messages, signal, conversationId = null, canvasPath = null, inApp = null) {
   const asked = [...messages].reverse().find((m) => m.role === "user");
   const learn = learnNext && learnNext.request === plain(asked?.content) ? learnNext.turn : null;
   if (learn) learnNext = null;
+  const by = cloudNext && cloudNext.request === plain(asked?.content) ? cloudNext.by : null;
+  cloudNext = null;
   const res = await fetch(`${AGENT_BASE}/v1/chat/completions`, {
     method: "POST",
     headers: await authHeaders(),
@@ -193,6 +206,7 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       // not start a second server beside one already up (tools/shell.ts).
       ...(servingNow().length > 0 ? { terminal: servingNow() } : {}),
       ...(learn ? { learn } : {}),
+      ...(by ? { by } : {}),
     }),
     signal,
   });

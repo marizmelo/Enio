@@ -293,7 +293,7 @@ An automation that was saved but never ran teaches nothing, and a failed run
 doesn't count — abandoned drafts and broken flows must not shape the next
 draft. It is the saved-script rule again: reality vouches, not saving.
 
-**Suggest from my history** (in the automations dialog) goes one step further:
+**Suggest from my history** (in the Automations window) goes one step further:
 Enio mines its own traces for tool sequences you have repeated at least three
 times and offers each as a draft graph. The mapping from tools to steps is a
 fixed lookup, never a guess, and a draft opens unsaved — you name it, save

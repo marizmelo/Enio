@@ -223,7 +223,14 @@ function layout(nodes, edges) {
 /** The steps that use a connected account, and so can be told whose. */
 const ACCOUNT_STEPS = new Set(["read-email", "send-email", "calendar"]);
 
-export function PipelinesDialog({ open, onOpenChange, abilities = [], categories = [], showRecipes = false, draft = null }) {
+/** Steps handed back to the card they came from. From the editor's own
+ *  window the card is in another window, so the main process carries it. */
+const toChat = (windowed, name, detail) => {
+  if (windowed && window.maple?.automationsToChat) window.maple.automationsToChat(name, detail);
+  else window.dispatchEvent(new CustomEvent(name, { detail }));
+};
+
+export function PipelinesDialog({ open, onOpenChange, abilities = [], categories = [], showRecipes = false, draft = null, windowed = false }) {
   const [saved, setSaved] = useState([]);
   const [view, setView] = useState("list"); // list | canvas
   const [current, setCurrent] = useState(null); // {id?, name, vouched?}
@@ -279,6 +286,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   const [paletteNote, setPaletteNote] = useState("");
   // Asked once when a changed plan is about to be closed (below, close()).
   const [leaving, setLeaving] = useState(false);
+  // Set by every way out that was already answered, so the window's own
+  // close is not asked about a second time (see `hold`, below).
+  const leavingRef = useRef(false);
   const canvasToken = useRef(0);
   // The canvas fits its view once, when it opens. A step that an approved
   // change added was laid out past the right edge, so the change the
@@ -541,23 +551,19 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   const fromChat = Boolean(draft?.id) && !current?.id;
   const useInChat = () => {
     const g = fromFlow();
-    window.dispatchEvent(
-      new CustomEvent("enio:flow-edited", {
-        detail: {
-          id: draft.id,
-          nodes: g.nodes.map((n) => ({
-            id: n.id,
-            abilityId: n.abilityId,
-            prompt: n.prompt,
-            ...(n.account ? { account: n.account } : {}),
-            ...(n.app ? { app: n.app } : {}),
-            ...(n.view ? { view: n.view } : {}),
-            title: byId.get(n.abilityId)?.title ?? n.abilityId,
-          })),
-          edges: g.edges,
-        },
-      }),
-    );
+    toChat(windowed, "enio:flow-edited", {
+      id: draft.id,
+      nodes: g.nodes.map((n) => ({
+        id: n.id,
+        abilityId: n.abilityId,
+        prompt: n.prompt,
+        ...(n.account ? { account: n.account } : {}),
+        ...(n.app ? { app: n.app } : {}),
+        ...(n.view ? { view: n.view } : {}),
+        title: byId.get(n.abilityId)?.title ?? n.abilityId,
+      })),
+      edges: g.edges,
+    });
     onOpenChange(false);
   };
 
@@ -603,10 +609,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   };
   /** Hand the changed steps back to the plan's card, where it is run. */
   const usePlanInChat = () => {
-    window.dispatchEvent(
-      new CustomEvent("enio:plan-edited", { detail: { id: planEdit.id, steps: planSteps(nodes).filter((s) => s.script.trim()) } }),
-    );
+    toChat(windowed, "enio:plan-edited", { id: planEdit.id, steps: planSteps(nodes).filter((s) => s.script.trim()) });
     setLeaving(false);
+    leavingRef.current = true;
     onOpenChange(false);
   };
   // A plan's changes live only here until "Use in chat". Back, the close
@@ -621,9 +626,26 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     if (planChanged && !leaving) setLeaving(true);
     else {
       setLeaving(false);
+      leavingRef.current = true;
       onOpenChange(false);
     }
   };
+  // In its own window the way out is the window's close button, which
+  // asks nobody. A changed plan is asked about once there too: the first
+  // close is held and the same line is shown; the second goes through.
+  const heldRef = useRef(false);
+  heldRef.current = planChanged && !leaving;
+  useEffect(() => {
+    if (!windowed) return undefined;
+    const hold = (event) => {
+      if (leavingRef.current || !heldRef.current) return;
+      event.preventDefault();
+      event.returnValue = false;
+      setLeaving(true);
+    };
+    window.addEventListener("beforeunload", hold);
+    return () => window.removeEventListener("beforeunload", hold);
+  }, [windowed]);
 
   // ---- a change asked for in words -----------------------------------------
   /** Ask for the change and hold what comes back beside the canvas. */
@@ -1091,7 +1113,14 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       </DialogContent>
     </Dialog>
     <Dialog open={open} onOpenChange={(next) => (next ? !running && onOpenChange(true) : close())}>
-      <DialogContent className="flex h-[80vh] w-[80vw] max-w-none flex-col gap-3 sm:max-w-none">
+      <DialogContent
+        // In a window of its own the editor is the window: to its edges,
+        // with the window's own close button and no Escape out of it.
+        className={windowed ? "flex h-screen w-screen max-w-none flex-col gap-3 rounded-none border-0 shadow-none sm:max-w-none" : "flex h-[80vh] w-[80vw] max-w-none flex-col gap-3 sm:max-w-none"}
+        showCloseButton={!windowed}
+        onEscapeKeyDown={windowed ? (event) => event.preventDefault() : undefined}
+        data-testid={windowed ? "automations-window" : undefined}
+      >
         <DialogHeader className="shrink-0">
           <div className="flex items-center gap-3">
             <DialogTitle>
@@ -1139,6 +1168,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
               variant="outline"
               onClick={() => {
                 setLeaving(false);
+                leavingRef.current = true;
                 onOpenChange(false);
               }}
             >

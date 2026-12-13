@@ -221,6 +221,20 @@ describe("the setting", () => {
     assert.equal(cloud.cloudChat(), null, "and the key coming back does not bring it back");
   });
 
+  test("one turn can be asked of a provider a press names: it has to hold a key and be able to answer, and the setting does not move", () => {
+    assert.equal(cloud.cloudChat(), null);
+    assert.deepEqual(cloud.turnProvider("anthropic"), { ok: true, id: "anthropic", name: "Claude API" });
+    for (const [named, why] of [["wizard", /No cloud model/], [undefined, /No cloud model/], [{ id: "anthropic" }, /No cloud model/], ["openai", /key/i]] as const) {
+      const got = cloud.turnProvider(named);
+      assert.ok(!got.ok && why.test(got.why), String(named));
+    }
+    cloud.setCloudKey("xai", "xai-CHATSECRET-0123456789abcdef");
+    const grok = cloud.turnProvider("xai");
+    assert.ok(!grok.ok && /cannot answer/.test(grok.why));
+    cloud.setCloudKey("xai", "");
+    assert.equal(cloud.cloudChat(), null, "asking once turns nothing on");
+  });
+
   test("the route answers with who answers, and never with the key", async () => {
     const { Readable } = await import("node:stream");
     const ask = async (method: string, path: string, body?: unknown) => {
@@ -804,6 +818,15 @@ describe("only a person's message reaches a cloud model this way", () => {
     // And the one module between the turn and the keys takes two things from them: neither is a key.
     assert.deepEqual(lines("cloud-chat.ts").filter((line) => /cloud\.js/.test(line)), ['import { chatProvider, openChat } from "./cloud.js";']);
     assert.deepEqual(lines("agent.ts").filter((line) => /cloud(?:-chat)?\.js/.test(line)), ['import { answeredBy, chatRound, type ChatEntry } from "./cloud-chat.js";']);
+  });
+
+  test("a provider named for one turn reaches the turn in one place, off a message somebody sent", () => {
+    // The arrow under a reply: the chat route takes the name from the body, has cloud.ts
+    // say whether it can answer, and hands it to that turn. The terminal has no such press,
+    // and nothing that runs with nobody there can name one (the walk below).
+    assert.deepEqual(naming("turnProvider"), ["cloud.ts", "server.ts"]);
+    assert.deepEqual(lines("server.ts").filter((line) => /overrides\.cloud\s*=/.test(line)), ["overrides.cloud = once.id;"]);
+    assert.deepEqual(lines("server.ts").filter((line) => /turnProvider\(/.test(line)), ["const once = turnProvider(payload.by);"]);
   });
 
   test("the setting is read where a person's message arrives, and written by one route", () => {
