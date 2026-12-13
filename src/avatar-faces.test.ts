@@ -417,41 +417,51 @@ describe("held to the rest of Enio", () => {
     assert.deepEqual([...shared].sort(), ["a", "b"]);
   });
 
-  test("how a face is shown is changed on the face itself, and nothing else of it can be", async () => {
+  test("a face of a person's own is saved again as itself, from the revision last seen", async () => {
     const { id, neutral, ah } = await newFace();
-    // Not a face yet, so there is nothing to set.
-    assert.equal((await send(`/avatar/faces/${id}/look`, "PUT", { rev: 0, look: { headSize: 0.5 } })).status, 404);
     await send(`/avatar/faces/${id}`, "PUT", { name: who(id), rev: 0, look: { ...LOOK, teethApart: 0.05 }, images: [image("neutral", neutral), image("mouth-ah", ah)] });
     const count = faces.listFaces().length;
-    const set = await send(`/avatar/faces/${id}/look`, "PUT", {
-      rev: 1,
-      // The settings are taken; a colour, a name and a picture sent with them are not.
-      look: { headSize: 0.5, idle: "bored", teethApart: 0, compactZoom: 2, background: [0, 0, 0] },
-      name: "Somebody else",
-      images: [],
-    });
-    assert.equal(set.status, 200);
-    assert.deepEqual({ ...(await json(set)), saved: 0 }, { id, name: who(id), rev: 2, roles: ["neutral", "mouth-ah"], saved: 0, shipped: false });
+    // Another portrait, another name, another size and one picture fewer: all of it, on the same face.
+    const portrait = (await json(await send(`/avatar/faces/${id}/images`, "POST", png(`a second portrait ${id}`)))).file as string;
+    const again = await send(`/avatar/faces/${id}`, "PUT", { name: `${who(id)}, older`, rev: 1, look: { ...LOOK, headSize: 0.5, idle: "bored" }, images: [image("neutral", portrait)] });
+    assert.equal(again.status, 200);
+    assert.deepEqual({ ...(await json(again)), saved: 0 }, { id, name: `${who(id)}, older`, rev: 2, roles: ["neutral"], saved: 0, shipped: false });
     const kept = faces.readFace(id);
     assert.equal(kept.look.headSize, 0.5);
     assert.equal(kept.look.idle, "bored");
-    assert.equal(kept.look.compactZoom, 2);
-    // Set back to nothing, it is left out, as a save leaves it out.
+    // Left where it does nothing, it is left out.
     assert.equal(kept.look.teethApart, undefined);
-    assert.deepEqual(kept.look.background, LOOK.background);
-    assert.deepEqual(kept.images.map((i) => i.file), [neutral, ah]);
-    // The same face, and no other made.
+    // The same face, no other made, and the pictures it no longer names are gone from its folder.
     assert.equal(faces.listFaces().length, count);
-    assert.deepEqual(readdirSync(join(faces.facesDir(), id)).sort(), [neutral, ah, "face.json"].sort());
+    assert.deepEqual(readdirSync(join(faces.facesDir(), id)).sort(), [portrait, "face.json"].sort());
+    assert.equal((await send(`/avatar/faces/${id}/images/${neutral}`, "GET")).status, 404);
     // From a window that fell behind, and with a setting nobody knows: nothing changes.
-    assert.equal((await send(`/avatar/faces/${id}/look`, "PUT", { rev: 1, look: { headSize: 0.9 } })).status, 409);
-    const bad = await send(`/avatar/faces/${id}/look`, "PUT", { rev: 2, look: { headSize: 7, idle: "furious" } });
-    assert.equal(bad.status, 400);
-    assert.equal((await send(`/avatar/faces/${id}/look`, "PUT", Buffer.from("{not json"))).status, 400);
-    assert.equal(faces.readFace(id).look.headSize, 0.5);
-    assert.equal(faces.readFace(id).rev, 2);
-    // And it is a way to set, not to read or remove.
-    for (const method of ["GET", "DELETE", "POST"]) assert.equal((await send(`/avatar/faces/${id}/look`, method)).status, 418, method);
+    const before = readFileSync(join(faces.facesDir(), id, "face.json"), "utf8");
+    assert.equal((await send(`/avatar/faces/${id}`, "PUT", { name: "Late", rev: 1, look: LOOK, images: [image("neutral", portrait)] })).status, 409);
+    assert.equal((await send(`/avatar/faces/${id}`, "PUT", { name: who(id), rev: 2, look: { ...LOOK, headSize: 7, idle: "furious" }, images: [image("neutral", portrait)] })).status, 400);
+    // A picture that went with an earlier save is not in the folder to be named again.
+    assert.equal((await send(`/avatar/faces/${id}`, "PUT", { name: who(id), rev: 2, look: LOOK, images: [image("neutral", portrait), image("mouth-ah", ah)] })).status, 400);
+    assert.equal((await send(`/avatar/faces/${id}`, "PUT", Buffer.from("{not json"))).status, 400);
+    assert.equal(readFileSync(join(faces.facesDir(), id, "face.json"), "utf8"), before);
+    // Its own name is not taken from it by saving again, and the name of the face that comes with Enio is not given to it.
+    assert.equal((await send(`/avatar/faces/${id}`, "PUT", { name: ` ${who(id).toUpperCase()}, OLDER `, rev: 2, look: LOOK, images: [image("neutral", portrait)] })).status, 200);
+    const asEnio = await send(`/avatar/faces/${id}`, "PUT", { name: "enio", rev: 3, look: LOOK, images: [image("neutral", portrait)] });
+    assert.equal(asEnio.status, 409);
+    assert.match((await json(asEnio)).error.message, /"Enio" is the name of the face that comes with Enio/);
+    assert.equal(faces.readFace(id).rev, 3);
+  });
+
+  // There was a write of settings alone, onto the face itself and onto the
+  // face that comes with Enio. A save does the first now, and the second is
+  // not allowed: the route is gone and must not come back as a way round.
+  test("there is no way to set how a face is shown but a save of that face", async () => {
+    const { id, neutral } = await newFace();
+    await send(`/avatar/faces/${id}`, "PUT", { name: who(id), rev: 0, look: LOOK, images: [image("neutral", neutral)] });
+    for (const method of ["PUT", "POST", "GET", "DELETE"]) {
+      assert.equal((await send(`/avatar/faces/${id}/look`, method, method === "GET" || method === "DELETE" ? undefined : { rev: 1, look: { headSize: 0.9 } })).status, 418, method);
+    }
+    assert.equal(faces.readFace(id).look.headSize, LOOK.headSize);
+    assert.equal(faces.readFace(id).rev, 1);
   });
 
   test("a new face is not started from a face there is not, or from a path", async () => {
@@ -655,33 +665,24 @@ describe("the face that comes with Enio", () => {
     assert.ok(existsSync(join(shipped, file)));
   });
 
-  test("how it is shown is a person's to set, kept in their data and never in the checkout", async () => {
+  test("how it is shown is not a person's to set: nothing kept for it is read, and nothing is written", async () => {
     const before = readFileSync(join(shipped, "face.json"), "utf8");
     const rev = faces.readFace("enio").rev;
-    const set = await send("/avatar/faces/enio/look", "PUT", { rev, look: { compactZoom: 2.5, headSize: 0.5, followPointer: false }, name: "Mine" });
-    assert.equal(set.status, 200);
-    const summary = await json(set);
-    // Still Enio's, still shipped, and a revision on so the window draws it again.
-    assert.deepEqual([summary.id, summary.name, summary.shipped, summary.rev], ["enio", "Enio", true, rev + 1]);
+    assert.equal((await send("/avatar/faces/enio/look", "PUT", { rev, look: { compactZoom: 2.5, headSize: 0.5 } })).status, 418);
+    const put = await send("/avatar/faces/enio", "PUT", { name: "Enio", rev, look: { ...LOOK, headSize: 0.5 }, images: [image("neutral", file)] });
+    assert.equal(put.status, 409);
+    assert.match((await json(put)).error.message, /comes with Enio and stays as it is/);
+    // Settings kept for it by an earlier Enio are passed over: it is as it shipped.
+    const kept = join(scratch, "avatar", "shipped", "enio.json");
+    assert.ok(!existsSync(kept), "a refused request kept settings for it");
+    mkdirSync(join(scratch, "avatar", "shipped"), { recursive: true });
+    writeFileSync(kept, JSON.stringify({ rev: 3, look: { headSize: 0.9, compactZoom: 2.5, followPointer: false } }));
+    const shown = await json(await send("/avatar/faces/enio", "GET"));
+    assert.deepEqual([shown.rev, shown.look.headSize, shown.look.compactZoom, shown.look.followPointer], [rev, LOOK.headSize, undefined, undefined]);
+    assert.equal(faces.listFaces().at(-1)?.rev, rev);
+    rmSync(kept);
     assert.equal(readFileSync(join(shipped, "face.json"), "utf8"), before);
     assert.deepEqual(readdirSync(shipped).sort(), [file, "face.json"].sort());
-    const kept = join(scratch, "avatar", "shipped", "enio.json");
-    assert.ok(existsSync(kept));
-    const shown = (await json(await send("/avatar/faces/enio", "GET"))).look;
-    assert.equal(shown.compactZoom, 2.5);
-    assert.equal(shown.headSize, 0.5);
-    assert.equal(shown.followPointer, false);
-    assert.deepEqual(shown.background, LOOK.background);
-    // A second setting keeps the first, and a stale one changes nothing.
-    assert.equal((await send("/avatar/faces/enio/look", "PUT", { rev, look: { headSize: 0.9 } })).status, 409);
-    assert.equal((await send("/avatar/faces/enio/look", "PUT", { rev: rev + 1, look: { headSize: 0.4 } })).status, 200);
-    assert.deepEqual([faces.readFace("enio").look.headSize, faces.readFace("enio").look.compactZoom, faces.readFace("enio").rev], [0.4, 2.5, rev + 2]);
-    // Settings that no longer make a face are passed over, and it is as it shipped.
-    writeFileSync(kept, JSON.stringify({ rev: 9, look: { headSize: 40 } }));
-    assert.equal(faces.readFace("enio").look.headSize, LOOK.headSize);
-    writeFileSync(kept, "{not json");
-    assert.equal(faces.readFace("enio").rev, rev);
-    rmSync(kept);
   });
 
   // The folder in the checkout is what every install shows, and nothing

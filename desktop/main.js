@@ -1171,7 +1171,7 @@ function faceBuilderSession() {
     done({ requestHeaders });
   });
   // Which face Enio wears was changed in there (Use in Enio, the worn face
-  // deleted, or its settings applied): the main window reads it back now and not when the
+  // deleted, or saved again): the main window reads it back now and not when the
   // builder is closed. The main process sees the request answered and passes
   // on that something changed; nothing of the page's goes with it, and the
   // page still has no way to say anything to the main window.

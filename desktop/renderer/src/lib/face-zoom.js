@@ -20,8 +20,23 @@ const PAGE = 320;
 // One event moves the head by at most this much, however far a flick says.
 const MOST = 240;
 
-/** Whether a zoom is anything but the face's own size, to the eye. */
-export const isZoomed = (zoom) => Math.abs(panelZoom(zoom) - 1) > 0.01;
+/**
+ * The zoom a face opens at in the panel, before a person has zoomed it: a
+ * little nearer than the size it is kept at, which leaves a head with more
+ * air round it than a tall side panel wants. One number for every face, so
+ * the face that comes with Enio and a person's own are the same size there;
+ * it was first done by making Enio's own head bigger, and then Enio was
+ * bigger than every face a person made. Inside every face's range: the
+ * most a face may be zoomed is never under `PANEL_HEAD[1]` times a head
+ * that fills the stage.
+ */
+export const PANEL_DEFAULT_ZOOM = 1.2;
+
+/** Whether a zoom is anything but the one a face opens at, to the eye. */
+export const isZoomed = (zoom) => Math.abs(panelZoom(zoom) - PANEL_DEFAULT_ZOOM) > 0.01;
+
+/** A zoom as a share of the one a face opens at, which is what "100%" is to the person. */
+export const zoomShare = (zoom) => panelZoom(zoom) / PANEL_DEFAULT_ZOOM;
 
 /**
  * The zoom after one wheel event, held to what this face may be zoomed to
@@ -69,15 +84,16 @@ const ownStorage = () => {
   }
 };
 
-/** The zoom a face was left at in this window; its own size when nothing reads. */
+/** The zoom a face was left at in this window; the one every face opens at when nothing reads. */
 export function readFaceZoom(id, storage = ownStorage()) {
-  if (!storage || typeof id !== "string") return 1;
+  if (!storage || typeof id !== "string") return PANEL_DEFAULT_ZOOM;
   const all = stored(storage);
   // A face's id is a person's or the table's, and the store is a plain object.
-  return Object.hasOwn(all, id) ? panelZoom(all[id]) : 1;
+  const kept = Object.hasOwn(all, id) ? all[id] : null;
+  return typeof kept === "number" && Number.isFinite(kept) ? panelZoom(kept) : PANEL_DEFAULT_ZOOM;
 }
 
-/** Remember a face's zoom; its own size is remembered by forgetting it. */
+/** Remember a face's zoom; the one it opens at is remembered by forgetting it. */
 export function keepFaceZoom(id, zoom, storage = ownStorage()) {
   if (!storage || typeof id !== "string" || !id) return;
   try {

@@ -1871,8 +1871,11 @@ was a menu) and never over "glb" in the sidecar, which is a choice even
 with no head. The face is still off until a person turns it on. In the
 panel a person can zoom a photo face by scrolling over it, and that is
 the window's and not the face's (`lib/face-zoom.js`, kept in the window's
-storage by face, sent nowhere): do not keep it with `setFaceLook`, which
-would be a write to a face that nobody pressed for. It is held to two
+storage by face, sent nowhere): do not keep it with the face, which
+would be a write to a face that nobody pressed for. Every face opens there a little nearer than it is kept at,
+by one number for all of them (`PANEL_DEFAULT_ZOOM`), which is what Reset
+zoom goes back to: do not make one face bigger by its own `headSize` to
+get that, which made Enio bigger than every face a person made. It is held to two
 caps wherever a zoom arrives (`panelZoom` in `engine/pack.js`: the
 multiple, and the size of head it makes, since a face is kept at anything
 from a tenth of the stage to all of it), a face's own size is always in
@@ -1889,25 +1892,36 @@ patterns, a picture is handed out only when its face names it, and the
 builder's files come from a closed list. A face is its folder
 (`<dataDir>/avatar/faces/<id>/`) with `face.json` written last, so
 pictures with no face are nobody's and are swept; a save names its
-revision. The builder never saves over a face: each save is a new face
-started from the one before (`createFace(from)`, which copies only the
-pictures that face names, file for file), kept until a person deletes it
-in a dialog that says which one goes. The one write in place is how a face
-is shown (`setFaceLook`, the builder's Apply): it takes the settings of
-`FACE_SETTINGS` and nothing else, so no picture, point, colour or name can
-be changed by it and no face can be lost to it; do not widen that list to
-anything a slider cannot put back. A name is one face: a save under a
-name another face has is refused before anything is written (`saveFace`,
-the same name being `sameFaceName`, capitals and spacing aside), and the
-builder says so before the press (`takenName`, from the list it was sent).
-One face is not a person's: it comes with Enio (`SHIPPED_FACES`, read from
-`examples/faces/`, the id and the name both from that closed table), is
-listed, opened and worn like any other, and is never written: everything
-that writes, saves or deletes asks `ownFolder` first, so no request can
-change the checkout, and its name is reserved whether or not the folder is
-on the machine. How it is shown is a person's and is kept in their data
-(`<dataDir>/avatar/shipped/<id>.json`), laid over the checkout's file when
-it is read and passed over when it no longer makes a face. A picture that carries what a camera wrote beside it is refused
+revision. A face of a person's own is saved again as itself: Save in
+the builder writes the open face under the id it has (`saveFace`, naming
+the revision the page last saw, so a face saved from somewhere else since
+is refused and not written over), and the pictures it no longer names
+leave its folder after its file is in place. (Until 13 December every
+save was a new face and only the settings were written in place, by an
+Apply; the owner asked to change the faces they made and save again, and
+Apply and its route are gone.) Keeping a face as it was is a press of its
+own, **Save as new face**, offered once the name is another: a face
+started from the open one (`createFace(from)`, which copies only the
+pictures that face names, file for file) and saved under that name. A
+picture a save left out is sent again if it comes back into use: the
+builder forgets the file it was, because the folder no longer holds it. A
+name is one face: a save under a name another face has is refused before
+anything is written (`saveFace`, the same name being `sameFaceName`,
+capitals and spacing aside; a face saved again keeps its own), and the
+builder says so before the press (`takenName`, from the list it was sent,
+with the open face left out of it). One face is not a person's: it comes
+with Enio (`SHIPPED_FACES`, read from `examples/faces/`, the id and the
+name both from that closed table), is listed, opened and worn like any
+other, and is never changed: everything that writes, saves or deletes
+asks `ownFolder` first, there is no write of settings alone, and nothing
+kept beside it is read (a `<dataDir>/avatar/shipped/<id>.json` left by an
+earlier Enio is passed over), so it is the same on every computer. Its
+name is reserved whether or not the folder is on the machine, for a new
+face and for a rename alike. What is changed with it open in the builder
+is kept only as a face of the person's own, under another name, and its
+portrait cannot be replaced on the page either (Replace and Prompt are off
+with it open); do not bring back a way to set how the shipped face is
+shown, however small the setting. A picture that carries what a camera wrote beside it is refused
 (`pictureKind`), and the builder draws each one afresh so none does. The
 builder (`face-builder/`, served from `/avatar/builder/`) runs a model and
 a WebAssembly runtime the main window's policy does not allow, so it is a

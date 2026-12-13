@@ -18,7 +18,6 @@ import {
   readFace,
   saveFace,
   setActiveAvatar,
-  setFaceLook,
   speechText,
 } from "../avatar-faces.js";
 import { PORTRAIT_LIMIT, generatePicture, picturePrompts, stopPicture } from "../avatar-generate.js";
@@ -217,18 +216,6 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       return true;
     }
     return false;
-  }
-
-  // How a saved face is shown, changed on that face: the one write that makes no new face.
-  const shown = /^\/avatar\/faces\/([^/]+)\/look$/.exec(path);
-  if (shown) {
-    if (req.method !== "PUT") return false;
-    try {
-      sendJson(res, 200, setFaceLook(shown[1] ?? "", await sent(req)));
-    } catch (err) {
-      fail(res, err);
-    }
-    return true;
   }
 
   const one = /^\/avatar\/faces\/([^/]+)(?:\/images(?:\/([^/]+))?)?$/.exec(path);

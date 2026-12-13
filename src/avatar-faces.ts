@@ -38,15 +38,15 @@ import { avatarDir, avatarInstalled, readAvatarMeta, writeAvatarMeta } from "./a
  * it did.
  *
  * One face is not a person's: it comes with Enio, from `examples/faces/`,
- * and is listed with the others. It is read and never written, so it cannot
- * be saved over or deleted, and its name is kept from every other face.
+ * and is listed with the others. It is read and never written: it cannot be
+ * saved over or deleted, nothing about how it is shown is kept for it, and
+ * its name is kept from every other face. It is the same on every computer.
  *
- * A save in the builder is a new face, so a face's pictures and points are
- * never written over. The one thing written in place is how a face is shown
- * (`setFaceLook`): the settings of the builder's In Enio tab, which hold no
- * picture, point or name. For the face that comes with Enio those are a
- * person's and are kept in the data folder, beside the checkout's file and
- * never in it.
+ * A face of a person's own is saved again as itself (`saveFace` on the id
+ * it has, naming the revision last seen), and a face started from another
+ * (`createFace(from)`) is how one is kept as it was: the copy is saved under
+ * a name of its own. Which of the two a press is, is the builder's to say;
+ * here a save writes the folder it names and no other.
  */
 
 export const FACE_FORMAT = 1;
@@ -75,13 +75,6 @@ export const FACE_TEETH_APART_MOST = 0.15;
 export const FACE_MOUTH_REACH = [0.3, 1.3] as const;
 /** The least and the most a head is enlarged in the compact avatar: the engine's COMPACT_ZOOM. */
 export const FACE_COMPACT_ZOOM = [1, 3] as const;
-
-/**
- * How a face is shown, and nothing of what it is: the settings a person may
- * change on a saved face without making a new one. The colours of a look are
- * left out: they are read off the pictures.
- */
-export const FACE_SETTINGS = ["headSize", "feather", "idle", "holdSeconds", "followPointer", "teethApart", "mouthReach", "compactZoom"] as const;
 
 /** MediaPipe's count: 478 points, three numbers each. */
 export const FACE_POINTS = 478 * 3;
@@ -143,7 +136,7 @@ export interface FaceSummary {
   roles: FaceRole[];
   /** When it was saved, in milliseconds; 0 for one that comes with Enio, which nobody saved. */
   saved: number;
-  /** It comes with Enio: it is not saved over or deleted, and nothing else takes its name. */
+  /** It comes with Enio: it is not changed, saved over or deleted, and nothing else takes its name. */
   shipped: boolean;
 }
 
@@ -215,7 +208,8 @@ const folder = (id: string): string => {
 /**
  * The folder of a face that may be written: a person's. Everything that
  * writes, saves or deletes asks here, so the face that comes with Enio is
- * the same on every machine and no request can change it in the checkout.
+ * the same on every machine and no request can change it: not its picture,
+ * not its points, and not how it is shown.
  */
 const ownFolder = (id: string): string => {
   if (isShipped(id)) {
@@ -264,39 +258,8 @@ function readJson(id: string): FaceFile | null {
   try {
     const face = JSON.parse(readFileSync(join(folder(id), JSON_NAME), "utf8")) as FaceFile;
     if (checkFace(face, id).length) return null;
-    if (!isShipped(id)) return face;
-    const shipped = { ...face, name: SHIPPED_FACES[id] ?? face.name };
-    // With this person's settings over the checkout's, when they still make
-    // a face; settings that no longer do are passed over, and it is as shipped.
-    const mine = shippedSettings(id);
-    if (!mine) return shipped;
-    const set = { ...shipped, rev: shipped.rev + mine.rev, look: { ...shipped.look, ...mine.look } };
-    return checkFace(set, id).length ? shipped : set;
-  } catch {
-    return null;
-  }
-}
-
-/** The settings in something sent or stored: the known ones that are said, and nothing else. */
-function settingsOf(look: unknown): Partial<FaceLook> {
-  const out: Record<string, unknown> = {};
-  if (!look || typeof look !== "object") return out;
-  for (const key of FACE_SETTINGS) {
-    const value = (look as Record<string, unknown>)[key];
-    if (value !== undefined) out[key] = value;
-  }
-  return out as Partial<FaceLook>;
-}
-
-/** Where this person's settings for a face that comes with Enio are kept. `id` is from the closed table. */
-const shippedSettingsPath = (id: string): string => join(avatarDir(), "shipped", `${id}.json`);
-
-/** Those settings, and how many times they were set, which moves the face's revision so the window draws it again. */
-function shippedSettings(id: string): { rev: number; look: Partial<FaceLook> } | null {
-  try {
-    const kept = JSON.parse(readFileSync(shippedSettingsPath(id), "utf8")) as { rev?: unknown; look?: unknown };
-    if (!Number.isInteger(kept.rev) || (kept.rev as number) < 1) return null;
-    return { rev: kept.rev as number, look: settingsOf(kept.look) };
+    // The name is the table's and not the file's.
+    return isShipped(id) ? { ...face, name: SHIPPED_FACES[id] ?? face.name } : face;
   } catch {
     return null;
   }
@@ -490,10 +453,10 @@ export function putFaceImage(id: string, bytes: Buffer): { file: string } {
 }
 
 /**
- * Save a face. The revision named is the one the sender last saw: a save
- * from a window that has fallen behind is answered with the newest and
- * changes nothing. Pictures the face no longer names are removed after the
- * file is in place, never before.
+ * Save a face: a new one, or a person's own saved again as itself. The
+ * revision named is the one the sender last saw: a save from a window that
+ * has fallen behind is refused and changes nothing. Pictures the face no
+ * longer names are removed after the file is in place, never before.
  */
 export function saveFace(id: string, sent: unknown): FaceSummary {
   const dir = ownFolder(id);
@@ -506,8 +469,8 @@ export function saveFace(id: string, sent: unknown): FaceSummary {
   const next = { ...body, format: FACE_FORMAT, rev: (stored?.rev ?? 0) + 1 } as FaceFile;
   const issues = checkFace(next, id);
   if (issues.length) throw new FaceRefused(issues[0] ?? "This face cannot be saved.", 400, issues);
-  // Every save is a face of its own, so a name used twice is two rows of a
-  // list that nothing but the hour tells apart: a name is one face. Asked
+  // A name used twice is two rows of a list that nothing but the hour tells
+  // apart: a name is one face, and a face saved again keeps its own. Asked
   // before anything is written, and of the reserved names first, so the name
   // of the face that comes with Enio is kept even where that face is missing.
   const reserved = RESERVED_FACE_NAMES.find((name) => sameFaceName(name, next.name));
@@ -539,38 +502,6 @@ export function saveFace(id: string, sent: unknown): FaceSummary {
     }
   }
   return summaryOf(id, face);
-}
-
-/**
- * Change how a saved face is shown, on that face. The one write that is not
- * a new face: it takes the settings of `FACE_SETTINGS` and nothing else, so
- * no picture, point, colour or name can be changed by it, and a face cannot
- * be lost to it. It names the revision the sender last saw, as a save does.
- *
- * For a person's face the settings go into its file. For the face that comes
- * with Enio they are this person's and go into the data folder: the checkout
- * is not written, and another computer shows that face as it shipped.
- */
-export function setFaceLook(id: string, sent: unknown): FaceSummary {
-  const stored = readJson(id);
-  if (!stored) throw new FaceRefused("No such face.", 404);
-  const body = (sent && typeof sent === "object" ? sent : {}) as { rev?: unknown; look?: unknown };
-  if (body.rev !== stored.rev) throw new FaceRefused("This face was saved from somewhere else since it was opened.", 409);
-  const look = { ...stored.look, ...settingsOf(body.look) } as FaceLook;
-  const next: FaceFile = { ...stored, rev: stored.rev + 1, look };
-  const issues = checkFace(next, id);
-  if (issues.length) throw new FaceRefused(issues[0] ?? "These settings cannot be kept.", 400, issues);
-  if (isShipped(id)) {
-    const path = shippedSettingsPath(id);
-    mkdirSync(dirname(path), { recursive: true });
-    // Every setting as it now is, a zero included: left out, the checkout's would show through.
-    writeWhole(path, { rev: (shippedSettings(id)?.rev ?? 0) + 1, look: settingsOf(look) });
-  } else {
-    writeWhole(join(folder(id), JSON_NAME), { ...next, look: keptLook(look) });
-  }
-  const now = readJson(id);
-  if (!now) throw new FaceRefused("These settings cannot be kept.");
-  return summaryOf(id, now);
 }
 
 /** The path of one of a face's pictures, only if the face names it. */

@@ -7,7 +7,7 @@ import { createAvatarSink } from "@/lib/avatar-sink";
 import { createTalkingHead, disposeTalkingHead } from "@/lib/avatar-head";
 import { loadAvatarModel } from "@/lib/avatar-assets";
 import { createPhotoHead, loadPhotoFace } from "@/lib/avatar-photo";
-import { atCap, isZoomed, keepFaceZoom, readFaceZoom, zoomAfterWheel } from "@/lib/face-zoom";
+import { PANEL_DEFAULT_ZOOM, atCap, isZoomed, keepFaceZoom, readFaceZoom, zoomAfterWheel, zoomShare } from "@/lib/face-zoom";
 import { AvatarTalk } from "@/components/AvatarTalk";
 import { AvatarFaces } from "@/components/AvatarFaces";
 
@@ -37,6 +37,7 @@ import { AvatarFaces } from "@/components/AvatarFaces";
  * A photo face in the panel can be zoomed: a wheel, or two fingers on a
  * trackpad, over the pane (lib/face-zoom). It is this window's and is kept
  * by face; the thumbnail is never zoomed by it, and the 3D head not at all.
+ * Every face opens a little nearer than it is kept at, by the same amount.
  */
 const VIEW = { pip: "head", panel: "upper" };
 
@@ -70,9 +71,9 @@ export const AvatarPane = forwardRef(function AvatarPane(
   const [phase, setPhase] = useState(usable ? "loading" : "setup");
   const [setup, setSetup] = useState(null); // null | "installing" | "failed"
   // The panel's zoom of a photo face, as the head holds it. Kept here only
-  // so the way back to the face's own size shows when there is one to take.
+  // so the way back to the size it opens at shows when there is one to take.
   const zoomable = Boolean(photoId) && mode === "panel";
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(PANEL_DEFAULT_ZOOM);
   const keepRef = useRef(0);
   const resetZoom = () => {
     const head = headRef.current;
@@ -80,8 +81,8 @@ export const AvatarPane = forwardRef(function AvatarPane(
     // A write still waiting from the scroll before must not land after this one.
     clearTimeout(keepRef.current);
     keepRef.current = 0;
-    setZoom(head.setZoom(1));
-    keepFaceZoom(photoId, 1);
+    setZoom(head.setZoom(PANEL_DEFAULT_ZOOM));
+    keepFaceZoom(photoId, PANEL_DEFAULT_ZOOM);
   };
 
   const apply = (cmd) => {
@@ -114,7 +115,7 @@ export const AvatarPane = forwardRef(function AvatarPane(
     }
     let cancelled = false;
     setPhase("loading");
-    setZoom(1);
+    setZoom(PANEL_DEFAULT_ZOOM);
     let head;
     try {
       head = photoId ? createPhotoHead(nodeRef.current, { compact: mode === "pip", zoom: zoomable ? readFaceZoom(photoId) : 1 }) : createTalkingHead(nodeRef.current, { view: VIEW[mode] ?? "head", rotate: mode === "panel" });
@@ -298,7 +299,7 @@ export const AvatarPane = forwardRef(function AvatarPane(
       <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
         {faces}
         {zoomable && phase === "ready" && isZoomed(zoom) && (
-          <TipButton tip={`Reset zoom (${Math.round(zoom * 100)}%${atCap(zoom, headRef.current?.look) ? ", as far as it goes" : ""})`} className="size-6" onClick={resetZoom}>
+          <TipButton tip={`Reset zoom (${Math.round(zoomShare(zoom) * 100)}%${atCap(zoom, headRef.current?.look) ? ", as far as it goes" : ""})`} className="size-6" onClick={resetZoom}>
             <RotateCcw className="size-3" />
           </TipButton>
         )}

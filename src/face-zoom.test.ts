@@ -1,5 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * A person's zoom of the face in the panel: its caps, and what the window
@@ -15,7 +17,7 @@ import assert from "node:assert/strict";
  */
 const LIB = "../desktop/renderer/src/lib";
 const { PANEL_HEAD, PANEL_ZOOM, COMPACT_ZOOM, DEFAULT_LOOK, headSizeFor, panelZoom, zoomRange } = await import(`${LIB}/face/engine/pack.js`);
-const { atCap, isZoomed, keepFaceZoom, readFaceZoom, zoomAfterWheel } = await import(`${LIB}/face-zoom.js`);
+const { PANEL_DEFAULT_ZOOM, atCap, isZoomed, keepFaceZoom, readFaceZoom, zoomAfterWheel, zoomShare } = await import(`${LIB}/face-zoom.js`);
 
 const look = (headSize: number) => ({ ...DEFAULT_LOOK, headSize });
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
@@ -114,29 +116,52 @@ describe("a wheel over the face", () => {
 });
 
 describe("what the window remembers of a zoom", () => {
-  test("by face, and the face's own size is remembered by forgetting it", () => {
+  test("by face, and the zoom a face opens at is remembered by forgetting it", () => {
     const storage = memory();
-    assert.equal(readFaceZoom("enio", storage), 1);
+    assert.equal(readFaceZoom("enio", storage), PANEL_DEFAULT_ZOOM);
     keepFaceZoom("enio", 1.6, storage);
     keepFaceZoom("f771a3415192", 0.7, storage);
     assert.equal(readFaceZoom("enio", storage), 1.6);
     assert.equal(readFaceZoom("f771a3415192", storage), 0.7);
     assert.ok(isZoomed(readFaceZoom("enio", storage)));
+    // The size a face is kept at is a zoom a person chose, and is kept like any other.
     keepFaceZoom("enio", 1, storage);
     assert.equal(readFaceZoom("enio", storage), 1);
-    keepFaceZoom("f771a3415192", 1.004, storage);
-    assert.equal(storage.data.size, 0, "nothing is kept once every face is its own size");
+    assert.ok(isZoomed(1));
+    keepFaceZoom("enio", PANEL_DEFAULT_ZOOM, storage);
+    assert.equal(readFaceZoom("enio", storage), PANEL_DEFAULT_ZOOM);
+    keepFaceZoom("f771a3415192", PANEL_DEFAULT_ZOOM + 0.004, storage);
+    assert.equal(storage.data.size, 0, "nothing is kept once every face is as it opens");
+  });
+
+  // One number for every face: the face that comes with Enio and a person's
+  // own open the same size, whatever size each is kept at.
+  test("every face opens a little nearer, by the same amount, and that is inside its range", () => {
+    assert.ok(PANEL_DEFAULT_ZOOM > 1 && PANEL_DEFAULT_ZOOM <= 1.3);
+    for (const size of SIZES) {
+      const l = look(size);
+      assert.ok(near(panelZoom(PANEL_DEFAULT_ZOOM, l), PANEL_DEFAULT_ZOOM), `the opening zoom is cut at ${size}`);
+      assert.ok(near(headSizeFor(l, false, readFaceZoom("anyone", memory())), size * PANEL_DEFAULT_ZOOM));
+      // The thumbnail is not moved by it.
+      assert.ok(near(headSizeFor(l, true, PANEL_DEFAULT_ZOOM), size * l.compactZoom));
+    }
+    assert.ok(!isZoomed(PANEL_DEFAULT_ZOOM));
+    assert.ok(near(zoomShare(PANEL_DEFAULT_ZOOM), 1) && near(zoomShare(PANEL_DEFAULT_ZOOM * 1.5), 1.5));
+    // The face that ships is kept at the size a new face starts at: neither is the bigger.
+    const shipped = JSON.parse(readFileSync(join(import.meta.dirname, "..", "examples", "faces", "enio", "face.json"), "utf8")) as { look: { headSize: number; compactZoom?: number } };
+    assert.equal(shipped.look.headSize, DEFAULT_LOOK.headSize);
+    assert.equal(shipped.look.compactZoom ?? DEFAULT_LOOK.compactZoom, DEFAULT_LOOK.compactZoom);
   });
 
   test("what was stored is held to the caps when it is read, whoever wrote it", () => {
     const storage = memory();
-    for (const [written, read] of [[999, PANEL_ZOOM[1]], [0.0001, PANEL_ZOOM[0]], [-3, PANEL_ZOOM[0]], ["2", 1], [null, 1], [{}, 1]] as const) {
+    for (const [written, read] of [[999, PANEL_ZOOM[1]], [0.0001, PANEL_ZOOM[0]], [-3, PANEL_ZOOM[0]], ["2", PANEL_DEFAULT_ZOOM], [null, PANEL_DEFAULT_ZOOM], [{}, PANEL_DEFAULT_ZOOM]] as const) {
       storage.setItem("enio.face-zoom", JSON.stringify({ enio: written }));
       assert.equal(readFaceZoom("enio", storage), read, JSON.stringify(written));
     }
     for (const junk of ["", "not json", "[1,2]", "7", "null"]) {
       storage.setItem("enio.face-zoom", junk);
-      assert.equal(readFaceZoom("enio", storage), 1, junk);
+      assert.equal(readFaceZoom("enio", storage), PANEL_DEFAULT_ZOOM, junk);
       // And a store that held junk is still one a zoom can be kept in.
       keepFaceZoom("enio", 2, storage);
       assert.equal(readFaceZoom("enio", storage), 2, junk);
@@ -148,14 +173,14 @@ describe("what the window remembers of a zoom", () => {
 
   test("a face called by a name every object answers to has no zoom of its own", () => {
     const storage = memory();
-    for (const id of ["constructor", "toString", "__proto__", "hasOwnProperty"]) assert.equal(readFaceZoom(id, storage), 1, id);
+    for (const id of ["constructor", "toString", "__proto__", "hasOwnProperty"]) assert.equal(readFaceZoom(id, storage), PANEL_DEFAULT_ZOOM, id);
   });
 
   test("a window that cannot remember still answers", () => {
     const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("full"); }, removeItem: () => {} } as unknown as Storage;
-    assert.equal(readFaceZoom("enio", broken), 1);
+    assert.equal(readFaceZoom("enio", broken), PANEL_DEFAULT_ZOOM);
     keepFaceZoom("enio", 2, broken);
-    assert.equal(readFaceZoom("enio", null as unknown as Storage), 1);
+    assert.equal(readFaceZoom("enio", null as unknown as Storage), PANEL_DEFAULT_ZOOM);
   });
 
   test("faces deleted long ago do not pile up", () => {

@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { IDLE_MANNERS } from "@face/engine/attention.js";
 import { buildFace } from "@face/engine/face.js";
 import { KEY_ROLES, LOOSE_FIT, attachKeys, buildKey, roleOfName } from "@face/engine/keys.js";
-import { COMPACT_ZOOM, DEFAULT_LOOK, PACK_FORMAT, TEETH_APART_MOST, packPoints, sharedNames, takenName, unpackPoints } from "@face/engine/pack.js";
+import { COMPACT_ZOOM, DEFAULT_LOOK, PACK_FORMAT, TEETH_APART_MOST, packPoints, sameFaceName, sharedNames, takenName, unpackPoints } from "@face/engine/pack.js";
 import { MOUTH_REACH, mouthAt, speechLife } from "@face/engine/visemes.js";
 import { createLiveFace } from "@face/player/live-face.js";
 import { drawDots } from "@face/player/dots-renderer.js";
@@ -522,18 +522,24 @@ export default function App() {
     if (wornId && !saved && !pictures.neutral && !new URLSearchParams(location.search).get("sample")) openSaved(wornId);
   });
 
-  const save = async (wear) => {
+  /**
+   * Save what is on the page. A face of the person's own is saved again as
+   * itself, under the id it has. `asNew` keeps that one as it was and saves a
+   * face of its own beside it; a face never saved, and one made from the face
+   * that comes with Enio, are always new: that one is not written.
+   */
+  const save = async (wear, asNew = false) => {
     if (!pictures.neutral || !name.trim() || saving) return;
-    setSaving(wear ? "wear" : "save");
+    const again = Boolean(saved) && !shipped && !asNew;
+    setSaving(asNew ? "new" : wear ? "wear" : "save");
     setTold("");
     let made = null;
     try {
-      // Every save is a face of its own, and the one it was made from stays in
-      // the list until a person deletes it. The new folder starts with the
-      // pictures of the one before, as they are kept.
+      // A new folder starts with the pictures of the face it was made from,
+      // as they are kept.
       const from = saved?.id ?? null;
-      const id = (await enio.createFace(from)).id;
-      made = id;
+      const id = again ? saved.id : (await enio.createFace(from)).id;
+      if (!again) made = id;
       const images = [];
       const kept = [];
       const gains = Object.fromEntries(now.current.keys.map((key) => [key.role, key.gain]));
@@ -541,8 +547,8 @@ export default function App() {
         const picture = pictures[role];
         // A key image that is not in use is not part of the face.
         if (!picture || (role !== "neutral" && !gains[role])) continue;
-        // A picture the face before already holds came across with the folder,
-        // as the file it is: sent again it would be worn a little each save.
+        // A picture the folder already holds stays the file it is: sent
+        // again it would be worn a little each save.
         const file = from && picture.home === from && picture.file ? picture.file : (await enio.putImage(id, await bytesOf(picture.image))).file;
         kept.push([picture, file]);
         images.push({
@@ -558,57 +564,49 @@ export default function App() {
       const result = await enio.saveFace(id, {
         format: PACK_FORMAT,
         name: name.trim(),
-        rev: 0,
+        // The revision this page last saw: a face saved from somewhere else since is not written over.
+        rev: again ? saved.rev : 0,
         images,
         look: { ...look, background: Array.from(t.background), teeth: Array.from(t.teeth), flesh: Array.from(t.flesh) },
       });
       // Remembered on the picture itself, not through state: a new state
       // would build the face again and start its idle life over. Only now,
       // so a save that failed part way leaves nothing pointing at its folder.
-      for (const [picture, file] of kept) {
-        picture.file = file;
-        picture.home = id;
+      // A picture the save left out is no longer in that folder, and must be
+      // sent again if it comes back into use.
+      const held = new Map(kept);
+      for (const picture of Object.values(pictures)) {
+        if (held.has(picture)) {
+          picture.file = held.get(picture);
+          picture.home = id;
+        } else {
+          delete picture.file;
+          delete picture.home;
+        }
       }
       made = null;
       setSaved({ id, rev: result.rev });
       // The name as it was kept, so the field shows what the list will.
       setName(name.trim());
       setClean({ pictures, look: JSON.stringify(look), name: name.trim() });
-      // A face Enio is wearing stays the one it wears: the save is what it wears now.
       if (wear) await enio.useFace(id);
-      setTold(`${wear ? "Saved. This is now Enio's face." : "Saved."}${saved ? " The one before is still in the list." : ""}`);
+      const said = [!again && saved ? "Saved as a new face." : "Saved."];
+      if (again && worn) said.push("Enio shows it now.");
+      else if (wear) said.push("This is now Enio's face.");
+      // A copy: the face it was made from was not written.
+      if (!again && saved && clean) said.push(`“${clean.name}” is as it was.`);
+      setTold(said.join(" "));
       await refresh();
     } catch (err) {
       setTold(err.issues?.length ? err.issues.join(" ") : err.message);
-      // A save Enio refused (a name already taken, a picture it
-      // will not take) leaves a folder that is no face: it is taken away now,
-      // so a few refusals do not count toward the faces there is room for.
+      // A new face Enio refused (a name already taken, a picture it will not
+      // take) leaves a folder that is no face: it is taken away now, so a few
+      // refusals do not count toward the faces there is room for. A face
+      // saved again was not written, and is left as it is.
       if (made) enio.deleteFace(made).catch(() => {});
       // The list as it is now: a refusal for a name already taken is then
       // said under the name field too, and Save waits for another name.
       refresh();
-    } finally {
-      setSaving("");
-    }
-  };
-
-  /**
-   * The In Enio settings put on the open face itself. A save is a new face
-   * so that no picture or point is ever lost; a setting is neither, and a
-   * new face for every nudge of a slider would need a new name each time.
-   */
-  const apply = async () => {
-    if (!saved || saving) return;
-    setSaving("apply");
-    setTold("");
-    try {
-      const result = await enio.setLook(saved.id, saved.rev, look);
-      setSaved({ id: saved.id, rev: result.rev });
-      setClean((c) => (c ? { ...c, look: JSON.stringify(look) } : c));
-      setTold(faces.active?.kind === "photo" && faces.active.face?.id === saved.id ? "Applied. Enio shows it now." : "Applied.");
-      await refresh();
-    } catch (err) {
-      setTold(err.issues?.length ? err.issues.join(" ") : err.message);
     } finally {
       setSaving("");
     }
@@ -671,19 +669,21 @@ export default function App() {
   const openFace = faces.faces.find((f) => f.id === saved?.id);
   const savedWhen = openFace?.saved;
   // The face that comes with Enio is opened like any other and never written:
-  // a save from it is a face of the person's own.
+  // what is changed on this page is kept only as a face of the person's own.
   const shipped = Boolean(openFace?.shipped);
+  // A face of the person's own, which a save writes again as itself.
+  const own = Boolean(saved) && !shipped;
   const twins = sharedNames(faces.faces);
   // What a face cannot be saved without, said in words while it is missing:
   // a button that is only switched off does not say why.
   const needs = [loaded ? "" : "choose a portrait", name.trim() ? "" : "give the face a name"].filter(Boolean);
-  // A save is a new face, so a name already in the list would be two rows of
-  // it told apart by the hour alone. Enio refuses it at the save by the same
-  // rule; said here so the reason is on the page before the press.
-  const twin = changed && loaded ? takenName(faces.faces, faces.reserved, name) : null;
-  // Only how the open face is shown was changed: that goes on the face itself.
-  const settingsOnly = Boolean(saved && clean && pictures === clean.pictures && name === clean.name && JSON.stringify(look) !== clean.look);
+  // A name is one face. A face saved again keeps its own, so it is asked of
+  // the others; Enio refuses at the save by the same rule, and it is said
+  // here so the reason is on the page before the press.
+  const twin = changed && loaded ? takenName(own ? faces.faces.filter((f) => f.id !== saved.id) : faces.faces, faces.reserved, name) : null;
   const canSave = !needs.length && !twin;
+  // Under another name the open face can also be left as it was, and this kept beside it.
+  const canCopy = own && Boolean(clean) && canSave && !sameFaceName(name, clean.name);
   const editable = editing && pictures[editing] ? editing : null;
   const extras = Object.keys(KEY_ROLES).filter((role) => pictures[role]).length;
   // A face that has some is shown with them: a picture in use and out of sight
@@ -780,19 +780,27 @@ export default function App() {
                       Portrait
                       {loaded ? null : <span className="ml-1.5 text-xs font-normal text-muted-foreground">needed to save</span>}
                     </div>
-                    <Hint className="truncate">{pictures.neutral ? pictures.neutral.name : "Straight on, mouth closed, eyes open."}</Hint>
+                    <Hint className={shipped ? undefined : "truncate"}>{shipped ? "Enio's own, not replaced." : pictures.neutral ? pictures.neutral.name : "Straight on, mouth closed, eyes open."}</Hint>
                   </div>
                   {loaded ? (
                     <IconButton label="Adjust the portrait's points" onClick={() => setEditing("neutral")}>
                       <Crosshair />
                     </IconButton>
                   ) : null}
-                  <FileButton onFiles={(files) => takeFiles([files[0]], "neutral")}>{loaded ? "Replace…" : "Choose…"}</FileButton>
+                  {/* The face that comes with Enio keeps its picture, on the page as well as on disk:
+                      another portrait is another face, and New face is where one starts. */}
+                  <FileButton disabled={shipped} onFiles={(files) => takeFiles([files[0]], "neutral")}>
+                    {loaded ? "Replace…" : "Choose…"}
+                  </FileButton>
                 </div>
                 {enio.IN_ENIO ? (
                   <div className="flex items-center gap-2">
-                    <Hint className="min-w-0 flex-1">No photograph? Describe the face and get a prompt for its portrait, to copy or to have made here.</Hint>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setDescribing(true)}>
+                    <Hint className="min-w-0 flex-1">
+                      {shipped
+                        ? "For a face from a picture of your own, or from a prompt, pick New face in the list above."
+                        : "No photograph? Describe the face and get a prompt for its portrait, to copy or to have made here."}
+                    </Hint>
+                    <Button type="button" variant="outline" size="sm" disabled={shipped} onClick={() => setDescribing(true)}>
                       <WandSparkles />
                       Prompt…
                     </Button>
@@ -814,7 +822,8 @@ export default function App() {
                 </Hint>
                 <div className="flex items-center gap-2">
                   <Hint className="min-w-0 flex-1">Several at once: each file's name says what it is (mouth-ah, eyes-closed, …). Or add one beside its kind.</Hint>
-                  <FileButton multiple disabled={!loaded} onFiles={(files) => takeFiles(files)}>
+                  {/* A file named for the portrait is the other way a portrait comes in, and is passed over for Enio's face. */}
+                  <FileButton multiple disabled={!loaded} onFiles={(files) => takeFiles(shipped ? files.filter((file) => roleOfName(file.name) !== "neutral") : files)}>
                     Add several…
                   </FileButton>
                 </div>
@@ -954,25 +963,32 @@ export default function App() {
                   <Input id="name" className="h-8" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Needed to save" required aria-invalid={loaded && (!name.trim() || Boolean(twin))} aria-describedby={canSave ? undefined : "needs"} />
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {settingsOnly ? (
-                    <Button type="button" size="sm" onClick={apply} disabled={Boolean(saving)}>
-                      {saving === "apply" ? "Applying…" : "Apply"}
+                  {shipped ? (
+                    <Button type="button" size="sm" variant="outline" onClick={() => save(false, true)} disabled={!canSave || Boolean(saving) || !changed}>
+                      {saving === "new" ? "Saving…" : "Save as new face"}
+                    </Button>
+                  ) : (
+                    <Button type="button" size="sm" variant={worn ? "default" : "outline"} onClick={() => save(false)} disabled={!canSave || Boolean(saving) || !changed}>
+                      {saving === "save" ? "Saving…" : "Save"}
+                    </Button>
+                  )}
+                  {canCopy ? (
+                    <Button type="button" size="sm" variant="outline" onClick={() => save(false, true)} disabled={Boolean(saving)}>
+                      {saving === "new" ? "Saving…" : "Save as new face"}
                     </Button>
                   ) : null}
-                  <Button type="button" size="sm" variant={worn && !settingsOnly ? "default" : "outline"} onClick={() => save(worn)} disabled={!canSave || Boolean(saving) || !changed}>
-                    {saving === "save" || (worn && saving === "wear") ? "Saving…" : "Save"}
-                  </Button>
-                  {worn || settingsOnly ? null : changed ? (
+                  {worn && !shipped ? null : changed ? (
+                    // From the face that comes with Enio this too is a new face: that one is not written.
                     <Button type="button" size="sm" onClick={() => save(true)} disabled={!canSave || Boolean(saving)}>
                       {saving === "wear" ? "Saving…" : "Save and use in Enio"}
                     </Button>
-                  ) : (
-                    // A saved face with nothing changed is put on as it is: saving it would only make a copy.
+                  ) : worn ? null : (
+                    // A saved face with nothing changed is put on as it is.
                     <Button type="button" size="sm" onClick={wearSaved} disabled={Boolean(saving)}>
                       Use in Enio
                     </Button>
                   )}
-                  {saved && !shipped ? (
+                  {own ? (
                     <Button type="button" size="sm" variant="ghost" className="ml-auto text-destructive hover:text-destructive" onClick={() => setAsking(true)}>
                       Delete…
                     </Button>
@@ -982,21 +998,23 @@ export default function App() {
                   <Hint id="needs" className="text-foreground">
                     {needs.length
                       ? `To save, ${needs.join(" and ")}.`
-                      : settingsOnly
-                        ? `Apply puts these settings on “${twin.name}” itself. To keep them as a new face instead, give it another name.`
+                      : shipped
+                        ? `“${twin.name}” comes with Enio and is not changed. To keep what you changed, give it another name: it is saved as a face of your own.`
                         : twin.reserved
-                        ? `“${twin.name}” is the name of the face that comes with Enio. To save, give this one another name.`
-                        : `“${twin.name}” is already saved. To save, give this one another name.`}
+                          ? `“${twin.name}” is the name of the face that comes with Enio. To save, give this one another name.`
+                          : `Another face is already called “${twin.name}”. To save, give this one another name.`}
                   </Hint>
                 )}
                 <Hint>
-                  {worn ? "This is Enio's face. A save shows in Enio at once. " : ""}
+                  {worn ? (shipped ? "This is Enio's face. " : "This is Enio's face. A save shows in Enio at once. ") : ""}
                   {shipped
-                    ? "This face comes with Enio and its picture stays as it is. Apply changes how it is shown on this computer; a save makes a face of your own, under another name."
-                    : "Each save is kept as a face of its own until you delete it. A change under In Enio alone can be applied to the face itself."}
+                    ? "This face comes with Enio and stays as it is on every computer. What you change here is kept only as a face of your own, under another name."
+                    : own
+                      ? "Save writes this face. Under another name, Save as new face keeps this one as it was and saves the changes beside it."
+                      : "A name is one face. Once saved, it can be opened here, changed and saved again."}
                 </Hint>
                 {/* Not beside the line about the name: after a refusal the two say one thing. */}
-                {told && (!twin || settingsOnly) ? <Hint role="status">{told}</Hint> : null}
+                {told && !twin ? <Hint role="status">{told}</Hint> : null}
               </>
             ) : (
               <Hint>Opened on its own, this page is a preview. Open it from Enio's avatar to save a face.</Hint>
@@ -1007,7 +1025,7 @@ export default function App() {
 
         {enio.IN_ENIO ? (
           <PictureMaker
-            open={describing}
+            open={describing && !shipped}
             onOpenChange={setDescribing}
             traits={traits}
             onTraits={setTraits}
@@ -1023,7 +1041,7 @@ export default function App() {
             <DialogHeader>
               <DialogTitle>Delete {name.trim() || "this face"}?</DialogTitle>
               <DialogDescription>
-                {savedWhen ? `This is the one saved ${when(savedWhen)}. ` : ""}It and its pictures are deleted from this computer{worn ? (faces.faces.some((f) => f.shipped) ? ", and Enio wears the face it came with" : ", and Enio goes back to its 3D head") : ""}. Other saves stay. This
+                {savedWhen ? `This is the one saved ${when(savedWhen)}. ` : ""}It and its pictures are deleted from this computer{worn ? (faces.faces.some((f) => f.shipped) ? ", and Enio wears the face it came with" : ", and Enio goes back to its 3D head") : ""}. Other faces stay. This
                 cannot be undone.
               </DialogDescription>
             </DialogHeader>

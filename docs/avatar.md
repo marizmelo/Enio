@@ -163,7 +163,10 @@ fingers on a trackpad. It stops at a head about a seventh of the panel's
 shorter side one way and a little bigger than that side the other, and
 never at less than half or more than three times the size
 the face was saved at, so no face can be scrolled down to a speck or up to
-a cheek. Once it is anything but the face's own size, a **Reset zoom**
+a cheek. Every face opens a little nearer than the size it was saved at,
+by the same amount for all of them: the face called Enio and a face you
+made at the builder's own **Head size** are the same size in the panel.
+Once a face is anything but that, a **Reset zoom**
 button appears with the others when you hover the face; its tip says how
 far in you are. The zoom is this window's, remembered for each face, and
 it is not part of the face: the builder's **Head size** is. The thumbnail
@@ -172,11 +175,13 @@ zoom**, below), and the 3D head has no zoom.
 
 **The face called Enio.** One photo face is not yours: it comes with Enio
 and is the same on every computer. It is picked and opened in the builder
-like any other, and it is never deleted and its picture never changed. How
-it is shown is yours to set: **Apply** on the **In Enio** tab keeps your
-settings for it on this computer. Opened and saved, it
-becomes a face of your own, which needs another name: no face of yours can
-be called Enio.
+like any other, and nothing about it is ever changed: not its picture, not
+how it is shown, and it is never deleted. What you change with it open is
+kept only as a face of your own: give it another name and press **Save as
+new face**. Its portrait cannot be replaced, and **Prompt…** is off while
+it is open: for a face from another picture, pick **New face** in the
+builder's list. No face of yours can be called Enio, new or renamed. (You can
+still zoom it in the panel, above: that is this window's, not the face's.)
 
 **Making one.** **Faces → Face builder…** opens the builder in a window of
 its own. Choose a portrait, give the face a name, and press **Save and use
@@ -186,30 +191,28 @@ and its **Speak** box says a line in Enio's own voice, with the lips timed
 as they are in Enio. Without the voice add-on it offers the computer's
 voices instead, which try the mouth and are not what Enio sounds like.
 
-**Every save is kept.** A save never writes over the face it was made
-from: it becomes a face of its own, and the one before stays in the list.
-The builder's list and the **Faces** menu show the newest first. A name is
-one face: a save under a name another face already has is refused,
-capitals and spacing aside, and the builder says so under the name before
-you press. So a save made from an open face needs a name of its own. Faces
-saved under one name before this are kept, and the lists say when each of
-those was saved. To go back, pick an earlier
-one in the builder (it opens as it was saved) and press **Use in Enio**,
-or pick it in the **Faces** menu. Either shows in Enio at once, with the
-builder still open. A save of the face Enio is wearing
-becomes the face it wears. Nothing is removed until you open a face in the
-builder and press **Delete…**, which asks first and says which one goes.
-After a delete the builder shows the face called Enio, and if the face
-deleted was the one Enio wore, Enio wears that one.
+**Saving again.** Open a face you made in the builder, change anything
+about it (the portrait, a point, a setting under **In Enio**, its name) and
+press **Save**: the face itself is saved, and if it is the one Enio wears,
+Enio shows it at once with the builder still open. A face that was saved
+from somewhere else since you opened it is not written over; the builder
+says so. To keep a face as it was and save your changes beside it, give
+them another name and press **Save as new face**. A name is one face: a
+save under a name another face already has is refused, capitals and
+spacing aside, and the builder says so under the name before you press.
+Faces saved under one name before this are kept, and the lists say when
+each of those was saved. The builder's list and the **Faces** menu show
+the newest first; pick any face in either to put it on, or open it in the
+builder and press **Use in Enio**. Nothing is removed until you open a
+face in the builder and press **Delete…**, which asks first and says
+which one goes. After a delete the builder shows the face called Enio, and
+if the face deleted was the one Enio wore, Enio wears that one.
 
 **Changing how a face is shown.** The **In Enio** tab holds how a face is
 shown and not what it is: the head's size, the zoom of the small avatar,
 the edge fade, what it does left alone, how long its eyes stay on you,
 whether they follow the pointer, the teeth and how far the lips move.
-Change any of those on a saved face and press **Apply**: the settings go
-on that face itself, with no new face and no new name, and Enio shows them
-at once if it is the face it wears. A changed portrait, a moved point or a
-new name is still a **Save**, which is a new face.
+Change any of those on a face of your own and press **Save**.
 There is room for 100; past that, delete one to save another. The builder
 opens on the face Enio is wearing.
 

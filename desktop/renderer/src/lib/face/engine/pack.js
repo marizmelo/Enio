@@ -116,10 +116,11 @@ export const sameFaceName = (a, b) => plainName(a) === plainName(b);
 const plainName = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
- * Whose name a new save would take: every save is a new face, and a name is
- * one face. `reserved` is the names Enio keeps for the faces that come with
- * it, sent with the list, so they are refused here even where such a face
- * is missing from this machine.
+ * Whose name a save would take: a name is one face. `faces` is the faces
+ * the name is asked of, which for a face saved again leaves that face out:
+ * it keeps its own. `reserved` is the names Enio keeps for the faces that
+ * come with it, sent with the list, so they are refused here even where such
+ * a face is missing from this machine.
  * @returns the name as it is already written and whether it is Enio's own, or null
  */
 export function takenName(faces, reserved, name) {

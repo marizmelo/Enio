@@ -11319,6 +11319,91 @@ zoom for the 3D
 head, moving the head about in the pane (it stays centred), a key for
 zoom, and the zoom on a second computer.
 
+**A face is saved again as itself, and Enio's is not changed at all (13
+December).** The owner, after a day with the builder: no changes to the
+face called Enio, no new face named Enio, and "allow me to change faces of
+others I created and save again". The third takes back "Every save is a
+face". With a name being one face, every save needed a name nobody had, so
+changing a face was a list of "Kyle", "Kyle 2", "Kyle 3", and the one
+thing that could be changed in place was a slider (**Apply**). Save now
+writes the open face under the id it has, naming the revision the page
+last saw; the store already took such a save and only the builder never
+sent one. What "every save is kept" protected, a face's pictures and
+points, is a press of its own: under another name, **Save as new face**
+starts a face from the open one and leaves that one as it was. Apply and
+its route (`PUT /avatar/faces/<id>/look`, `setFaceLook`) are gone: with a
+save that writes the face they were a second button for the same thing,
+and a route nothing calls is still a way to write a face. Declined: asking
+before a save writes over a face (it is what Save means everywhere else,
+and the copy is the button beside it); keeping the face as it was inside
+its own folder (versions inside one face, declined on the 12th); and Save
+as new face under the same name with a number added, which is the list of
+"Kyle 3" again.
+
+The first was true of the picture and not of the settings: Apply on the
+shipped face kept a person's settings for it in their data, laid over the
+checkout's file. That is taken out, and a file it left is no longer read,
+so an install that had applied settings to Enio shows it as it ships
+again; the file is left on disk, inert. Declined: switching the builder's
+controls off while Enio is open. That page is still where the face is
+tried on a voice and where a face of one's own is started from it;
+nothing done there reaches Enio's face, the buttons say "Save as new
+face", and the line under the name says why "Enio" will not save. The
+second was already so for a new face; a rename is now a save too, and is
+refused by the same line.
+
+The same message brought a new picture for Enio: the same head on another
+background. It was swapped by hand, which "Enio's face is another
+portrait" says not to do, because here the head is where it was. Compared
+with the picture before, pixel for pixel, the face differs by two levels
+in 255 on average and eighteen at most (two compressions of one head), so
+the points stand. The file is the owner's as given, named by its bytes; it
+holds a JFIF header and a colour profile (sRGB) and nothing of a
+camera's. The background colour is the median along the picture's edge,
+taken by the builder's own rule outside the builder; on the old picture
+that gives the stored value to the last digit. Teeth and flesh colours are
+as they were.
+
+"Increase a bit the default zoom for face when in fullscreen" was done
+wrong first: the shipped face's head size went from 0.36 to 0.44, on the
+reasoning that Enio's is the face whose settings a person can no longer
+change. The owner's answer within the hour: "Enio face now seems bigger
+than faces I create myself, they should be the same size." So Enio's face
+is kept at 0.36 again, the size a new face starts at, which a test now
+holds; and the nearer view is the panel's, one number for every face
+(`PANEL_DEFAULT_ZOOM`, 1.2, in `lib/face-zoom.js`): the zoom a face opens
+at when the window remembers none for it, what Reset zoom goes back to,
+and what the button's percentage is counted from. It is the window's, as
+a person's own zoom is, so no face was written and the thumbnail is as it
+was. A zoom a window already remembered for a face is kept as it is,
+which includes nobody's: a face nobody zoomed is the one that moves.
+Declined: the factor inside the engine's `headSizeFor`, which would have
+drawn the builder's stage nearer too and made Head size 0.36 mean 0.43;
+and raising the size new faces start at, which leaves every face already
+made smaller than the next one. What this costs: the panel draws a face
+1.2 times the size the builder shows it at, where until now the two were
+the same unless a person had scrolled.
+
+After the first look the owner also asked that Enio's picture not be
+replaceable on the page at all: with that face open the portrait's
+Replace and the Prompt dialog are off, a file named for the portrait
+among several added at once is passed over, and the lines beside them say
+New face is where another picture starts. The other pictures (Advanced),
+the points and the sliders are still live there, and still reach nothing
+of Enio's.
+
+Driven in the bundle in a plain browser, against the avatar routes alone
+on a scratch data folder: Enio opened with the new picture; a slider moved
+and both save buttons stayed off with the reason under the name; under
+another name it saved as a new face and Enio's folder was untouched; that
+face saved again under the same id (revision 1 to 2, one face in the
+list); under a third name Save as new face appeared; named " ENIO" it
+would not save; Replace and Prompt were off with Enio open. Not seen: any
+of it in the builder's own window, a worn face saved again and the main
+window drawing it, a save refused for a revision that moved, a key picture
+dropped from a face and brought back, and the panel's opening zoom, which
+no browser drive here looked at.
+
 **Not built**, in the order they were planned: the node canvas (React
 Flow), which this entry does not yet answer "A trace inspector, not a node
 canvas" for, with the kill condition that if every face keeps the default
