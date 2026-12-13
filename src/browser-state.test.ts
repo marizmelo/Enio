@@ -18,8 +18,15 @@ process.env.ENIO_BUILTIN_SKILLS = join(scratch, "builtin-skills");
 process.env.ENIO_WORKSPACE = join(scratch, "workspace");
 mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 
-const { browserStatePath, storageStateArg, persistBrowserState, getSession, closeBrowser, playwrightAvailable } =
-  await import("./tools/browser.js");
+const {
+  browserStatePath,
+  storageStateArg,
+  persistBrowserState,
+  getSession,
+  closeBrowser,
+  playwrightAvailable,
+  userAgentFor,
+} = await import("./tools/browser.js");
 
 after(async () => {
   await closeBrowser();
@@ -70,4 +77,65 @@ describe("browser state on disk", () => {
       assert.equal(storageStateArg(), browserStatePath());
     },
   );
+});
+
+/**
+ * A browser that has gone is forgotten. The launch is cached for the life of
+ * the process, and with the app that is days: before this, one crash was every
+ * later browse failing on "has been closed" until Enio was restarted.
+ */
+describe("a browser or a tab that is gone", () => {
+  const skip = !playwrightAvailable();
+
+  test("after the browser goes, the same conversation gets a working tab", { skip }, async () => {
+    const first = await getSession("recover");
+    const gone = first.context().browser();
+    await gone.close();
+
+    const second = await getSession("recover");
+    assert.notEqual(second, first);
+    assert.notEqual(second.context().browser(), gone);
+    assert.equal(await second.evaluate("1 + 1"), 2);
+  });
+
+  test("a tab that was closed is not handed back", { skip }, async () => {
+    const first = await getSession("closed-tab");
+    await first.close();
+    const second = await getSession("closed-tab");
+    assert.notEqual(second, first);
+    assert.equal(second.isClosed(), false);
+    assert.equal(await second.evaluate("1 + 1"), 2);
+  });
+});
+
+describe("the user agent", () => {
+  test("names the Chromium that is running, in Chrome's own reduced form", () => {
+    assert.equal(
+      userAgentFor("151.0.7922.34", "darwin"),
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
+    );
+  });
+
+  test("names the system it runs on", () => {
+    assert.match(userAgentFor("151.0.7922.34", "linux"), /\(X11; Linux x86_64\)/);
+    assert.match(userAgentFor("151.0.7922.34", "win32"), /\(Windows NT 10\.0; Win64; x64\)/);
+    // A system with no token of its own is said to be Linux, never a Mac.
+    assert.match(userAgentFor("151.0.7922.34", "freebsd"), /Linux/);
+  });
+
+  test("a version that cannot be read is still a browser, and never the headless one", () => {
+    for (const version of ["", "unknown", "HeadlessChrome/151.0.7922.34"]) {
+      const ua = userAgentFor(version, "linux");
+      assert.match(ua, /Chrome\/\d+\.0\.0\.0 Safari/);
+      assert.doesNotMatch(ua, /Headless/);
+    }
+  });
+
+  test("is what a page of the agent's is told", { skip: !playwrightAvailable() }, async () => {
+    const page = await getSession("ua");
+    const told = await page.evaluate("navigator.userAgent");
+    assert.equal(told, userAgentFor(page.context().browser().version()));
+    assert.doesNotMatch(String(told), /Headless|Chrome\/124\./);
+  });
 });

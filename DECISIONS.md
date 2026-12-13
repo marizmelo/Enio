@@ -12209,3 +12209,46 @@ presses with the file shown first (the menu line says what leaves, and
 the file is one click away on the card; the reviewed-file way is still in
 the menu as "Write it up as a file instead").
 
+
+### Playwright was already the browser; three faults in Enio's layer over it (December 2026)
+
+The owner asked whether Playwright should replace Enio's browser control.
+It could not: `browse`, `web_fetch_rendered` and `enio login` have run on
+the Playwright library since they were written. So the question became
+Enio's own layer over the library (one tool, a numbered closed list, the
+flag, the address guard, the state file) against the layers Playwright has
+since built for agents. Declined, without a measurement, because none is
+needed to see it: Playwright MCP (a server of about twenty tools where the
+researcher has six, tools with no row in the traits table so the test that
+no agent both reads the web and acts cannot see them, a whole-page
+snapshot in the prompt after every action, and origin lists its own pages
+call "not a security boundary"; `enio mcp-init` already writes it cut to
+four tools and switched off), and the Playwright CLI (it wants a shell,
+and an agent that reads the web and runs commands is the one combination a
+custom agent may not be saved with). Not declined and not taken: the
+library's own `page.ariaSnapshot({ mode: "ai" })`, which would find a
+page's controls by role and name, custom widgets and frames included,
+under the same `browse` tool. It changes what the model reads on every
+page, and nothing here has ever measured how the 4B browses or acts on
+one, so a bench of made-up pages comes before it.
+
+Mapping the layer found three faults that waited on nothing. A password
+box was listed as a numbered textbox and would be filled, under a rule
+that a password never passes through Enio: it is left off the list, said
+once under it, and asked about again on the element before anything is
+typed, with one function sent to the page for both. A Chromium that
+crashed, or a launch that failed once, was cached as the browser for the
+life of the process: it is forgotten with its context and its tabs, and
+the next call opens another. And both contexts said Chrome 124 on a Mac,
+on every system, under a Chromium 27 versions newer and beside a login
+window that sends the true string: the string is built from the browser
+that is running. Left out: card numbers and one-time codes (the rule that
+exists is about passwords), the same stale string on the plain request to
+DuckDuckGo (there is no browser there to be truthful about, and its
+parser is held to a saved page), and a test for a launch that fails and
+then works (nothing can make a launch fail without a seam added for the
+test). Seen on the way and not fixed: on the owner's machine the
+Chromium on disk was a newer revision than the installed package looks
+for, so `playwrightAvailable` was false and `browse` was withheld, with
+nothing anywhere saying so. The tests here ran against that Chromium
+through a scratch folder of links.

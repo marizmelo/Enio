@@ -550,6 +550,16 @@ password never passes through enio or the model. Never add a path that reads
 the user's everyday browser profile or cookie store, and keep `renderPage`
 (the stateless fetch) off the state file: a one-shot render carrying logins
 would quietly turn every `web_fetch_rendered` into an authenticated request.
+`browse` holds its half of that: a password field is never among a page's
+numbered controls (`isPasswordField` in `tools/browse.ts`, by type and by
+what the field says it is for), the reading says the page has one, and the
+same check is made again on the element just before anything is typed,
+because a page can change a box after it was listed. It was a sentence with
+nothing behind it until December 2026: a password box was a numbered
+`textbox`. One function is sent to the page for both; do not write the check
+a second time. A browser or a tab that has gone is forgotten
+(`forgetBrowser`), so the next call opens another, and the user agent is
+read off the Chromium that is running (`userAgentFor`), never typed in.
 
 **Clicking is by name, never by coordinate.** `window_controls` and
 `menu_items` read the macOS accessibility tree, so a plan step says

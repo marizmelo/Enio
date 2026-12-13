@@ -60,6 +60,11 @@ closed-list trick as links and menu items: choosing `control: 7` is selection,
 composing a CSS selector is generation. A control that has left the page fails
 by name — never by hitting whatever moved into its place.
 
+A password field is never one of the controls. It is left off the list, the
+page is said to have one, and nothing is typed into a box that has become a
+password field since the page was read. Signing in is yours to do, in the
+window described under [Staying logged in](#staying-logged-in).
+
 **Why it is off by default.** A reader that cannot act is immune to a page's
 instructions in a way no prompt wording achieves — that is the boundary
 described in [Agents and routing](agents.md), and turning this on softens it: a
@@ -84,9 +89,10 @@ That opens a **visible** window. You log in there yourself — the password goes
 from your keyboard to the site, never through enio or the model — then close
 the window. The cookies the site set are saved to `browser-state.json` in the
 data directory, readable only by you, and every later `browse` starts from
-them. Sessions the agent picks up while browsing (cookie-consent choices, and
-logins that happen to occur) are saved the same way, so they survive a
-restart.
+them. What the agent's browser picks up while browsing (cookie-consent
+choices, a site's own session cookies) is saved the same way, so it survives a
+restart. The agent does not sign in anywhere itself: it is never offered a
+password field to type into.
 
 `ENIO_BROWSER_PERSIST=0` turns the saved state off entirely, for setups where
 cookies on disk are unwelcome; the browser then starts fresh every run and

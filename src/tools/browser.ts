@@ -81,18 +81,68 @@ export function playwrightAvailable(): boolean {
   return available;
 }
 
+/**
+ * Forget a browser that is gone, with its context and its tabs, so the next
+ * call launches another.
+ *
+ * Without this a Chromium that crashed, or a launch that failed once, was
+ * what every later call was handed: the promise is cached, and in serve and
+ * desktop mode the process that caches it lives for days. Only the browser
+ * the caller means is forgotten: a late event from an old one must not take
+ * down the one that replaced it. Nothing is saved here, because there is no
+ * context left to ask; the next context starts from the last save on disk.
+ */
+function forgetBrowser(gone: Promise<any>): void {
+  if (browserPromise !== gone) return;
+  browserPromise = null;
+  contextPromise = null;
+  tabs.clear();
+}
+
 async function getBrowser(): Promise<any> {
   if (!browserPromise) {
-    browserPromise = (async () => {
+    const launching: Promise<any> = (async () => {
       // Non-literal specifier on purpose: playwright is an optional dependency,
       // and a literal import() would make tsc demand its types at build time
       // even though the code path never runs without it installed.
       const specifier = "playwright";
       const { chromium } = (await import(specifier)) as any;
-      return chromium.launch({ headless: true });
+      const browser = await chromium.launch({ headless: true });
+      browser.on("disconnected", () => forgetBrowser(launching));
+      return browser;
     })();
+    browserPromise = launching;
+    launching.catch(() => forgetBrowser(launching));
   }
   return browserPromise;
+}
+
+/** Used only when the running browser's version cannot be read. */
+const FALLBACK_CHROME_MAJOR = "151";
+
+/**
+ * The user agent for the agent's pages: the Chromium that is running, on the
+ * system it runs on, in the reduced form Chrome itself sends.
+ *
+ * It was one fixed string, a Mac on Chrome 124, on every system and under a
+ * Chromium twenty-seven versions newer; and the window `enio login` opens
+ * sends the real one, so a session was signed in under one identity and used
+ * under another. It is still set rather than left alone, because the headless
+ * build's own string says HeadlessChrome. This makes the string true. It is
+ * not a claim about what a site's bot detection makes of the rest.
+ */
+export function userAgentFor(version: string, platform: string = process.platform): string {
+  const major = /(\d+)\.\d+/.exec(String(version ?? ""))?.[1] ?? FALLBACK_CHROME_MAJOR;
+  const system =
+    platform === "darwin"
+      ? "Macintosh; Intel Mac OS X 10_15_7"
+      : platform === "win32"
+        ? "Windows NT 10.0; Win64; x64"
+        : "X11; Linux x86_64";
+  return (
+    `Mozilla/5.0 (${system}) AppleWebKit/537.36 ` +
+    `(KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+  );
 }
 
 export interface RenderOptions {
@@ -122,9 +172,7 @@ export async function renderPage(
 ): Promise<RenderedPage> {
   const browser = await getBrowser();
   const context = await browser.newContext({
-    userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
-      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    userAgent: userAgentFor(browser.version()),
     viewport: { width: 1280, height: 900 },
     javaScriptEnabled: true,
   });
@@ -256,17 +304,21 @@ export async function persistBrowserState(): Promise<void> {
 
 async function getContext(): Promise<any> {
   if (!contextPromise) {
-    contextPromise = (async () => {
+    const creating: Promise<any> = (async () => {
       const browser = await getBrowser();
       return browser.newContext({
-        userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
-          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        userAgent: userAgentFor(browser.version()),
         viewport: { width: 1280, height: 900 },
         // Yesterday's logins, if any were saved. undefined means fresh.
         storageState: storageStateArg(),
       });
     })();
+    contextPromise = creating;
+    // A context that could not be made is not kept as the context: the next
+    // call makes another.
+    creating.catch(() => {
+      if (contextPromise === creating) contextPromise = null;
+    });
   }
   return contextPromise;
 }
@@ -321,16 +373,31 @@ export async function getSession(key = "default"): Promise<any> {
     // Re-inserted so Map iteration order stays least-recently-used first.
     tabs.delete(key);
     tabs.set(key, existing);
-    return existing;
+    // A tab that never opened, or has closed since, is not handed back: it is
+    // dropped and the conversation gets a new one.
+    const page = await existing.catch(() => null);
+    if (page && !page.isClosed()) return page;
+    if (tabs.get(key) === existing) tabs.delete(key);
+    return getSession(key);
   }
 
-  const created = (async () => {
+  const forget = () => {
+    if (tabs.get(key) === created) tabs.delete(key);
+  };
+  const created: Promise<any> = (async () => {
     const context = await getContext();
     const page = await context.newPage();
     await page.route("**/*", routeGuard);
+    page.on("close", forget);
+    // A crashed renderer leaves a page that answers nothing and is not closed.
+    page.on("crash", () => {
+      forget();
+      page.close().catch(() => {});
+    });
     return page;
   })();
   tabs.set(key, created);
+  created.catch(forget);
 
   while (tabs.size > MAX_TABS) {
     const [oldestKey, oldest] = tabs.entries().next().value as [string, Promise<any>];

@@ -75,6 +75,24 @@ export interface PageReading {
   text: string;
   links: Array<{ text: string; href: string }>;
   controls: PageControl[];
+  /** A password field is showing. It is never among the controls. */
+  passwordField?: boolean;
+}
+
+/**
+ * Whether an element is where a password goes. Runs inside the page.
+ *
+ * One function for the reading and for the act, sent to the page as its own
+ * text both times, so the list the model chooses from and the check made just
+ * before typing cannot come to disagree. By type, and by what the field says
+ * it is for: a "show password" toggle turns the type to text and leaves the
+ * autocomplete hint. It must stay self-contained, since only its text travels.
+ */
+function isPasswordField(el: any): boolean {
+  const type = String(el.type ?? el.getAttribute?.("type") ?? "").toLowerCase();
+  if (type === "password") return true;
+  const purpose = String(el.getAttribute?.("autocomplete") ?? "").toLowerCase().split(/\s+/);
+  return purpose.includes("current-password") || purpose.includes("new-password");
 }
 
 /**
@@ -87,99 +105,125 @@ export interface PageReading {
  * never leave two elements answering to one number.
  */
 async function readPage(page: any): Promise<PageReading> {
-  // The callback body runs inside the page, where document and location
-  // exist -- but tsc typechecks it against Node's globals, where they do not.
-  // Reached through globalThis rather than by adding "dom" to the project's
-  // lib, which would make browser globals appear valid in every server file
-  // and hide real mistakes there.
+  // Sent as text, the reader applied to its limits and to the password check:
+  // a function cannot be handed to the page as an argument, and the check has
+  // to be the one the act uses. A function given to evaluate travels as its
+  // text too, so this reaches the page the way the reader always did; a test
+  // reads a page whose policy allows no script at all.
+  const limits = { maxLinks: MAX_LINKS, maxText: MAX_TEXT, maxControls: MAX_CONTROLS };
   return (await page.evaluate(
-    ({ maxLinks, maxText, maxControls }: { maxLinks: number; maxText: number; maxControls: number }) => {
-      const doc: any = (globalThis as any).document;
-      const loc: any = (globalThis as any).location;
-
-      const visible = (el: any) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      };
-
-      // Article and main first: a news page's <body> text is mostly navigation
-      // and cookie notices, and the model has no way to tell which part was
-      // the answer.
-      const main = doc.querySelector("article") ?? doc.querySelector("main") ?? doc.body;
-      const text = String(main?.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim();
-
-      const seen = new Set<string>();
-      const links: Array<{ text: string; href: string }> = [];
-      for (const a of Array.from(doc.querySelectorAll("a[href]")) as any[]) {
-        if (links.length >= maxLinks) break;
-        const href: string = a.href;
-        const label = String(a.innerText ?? "").trim().replace(/\s+/g, " ");
-        if (!href.startsWith("http")) continue;
-        if (!label || label.length > 100) continue;
-        if (seen.has(href) || !visible(a)) continue;
-        seen.add(href);
-        links.push({ text: label, href });
-      }
-
-      for (const el of Array.from(doc.querySelectorAll("[data-enio-ref]")) as any[]) {
-        el.removeAttribute("data-enio-ref");
-      }
-
-      const controls: Array<{ kind: string; name: string; options?: string[] }> = [];
-      const candidates = doc.querySelectorAll(
-        "input, textarea, select, button, [role=button], [role=textbox], [role=searchbox], [role=combobox]",
-      );
-      for (const el of Array.from(candidates) as any[]) {
-        if (controls.length >= maxControls) break;
-        if (!visible(el)) continue;
-        const tag = el.tagName.toLowerCase();
-        const type = String(el.getAttribute("type") ?? "").toLowerCase();
-        if (type === "hidden") continue;
-        const kind =
-          tag === "select"
-            ? "select"
-            : type === "checkbox"
-              ? "checkbox"
-              : type === "radio"
-                ? "radio"
-                : tag === "button" ||
-                    el.getAttribute("role") === "button" ||
-                    type === "submit" ||
-                    type === "button"
-                  ? "button"
-                  : "textbox";
-        const label =
-          el.getAttribute("aria-label") ||
-          el.getAttribute("placeholder") ||
-          (el.labels && el.labels[0] ? String(el.labels[0].innerText) : "") ||
-          el.getAttribute("name") ||
-          String(el.innerText ?? el.value ?? "");
-        const name = String(label).trim().replace(/\s+/g, " ").slice(0, 60);
-        // Nameless controls are skipped rather than numbered: a list entry the
-        // model cannot describe is one it can only pick by accident.
-        if (!name) continue;
-        // Tagged with its list index, before push so the two stay aligned.
-        el.setAttribute("data-enio-ref", String(controls.length));
-        const control: { kind: string; name: string; options?: string[] } = { kind, name };
-        if (kind === "select") {
-          control.options = (Array.from(el.options ?? []) as any[])
-            .slice(0, 12)
-            .map((o: any) => String(o.label || o.value).trim().slice(0, 40));
-        }
-        controls.push(control);
-      }
-
-      return {
-        title: doc.title,
-        url: loc.href,
-        text: text.slice(0, maxText),
-        links,
-        controls,
-      };
-    },
-    { maxLinks: MAX_LINKS, maxText: MAX_TEXT, maxControls: MAX_CONTROLS },
+    `(${readInPage})(${JSON.stringify(limits)}, ${isPasswordField})`,
   )) as PageReading;
 }
+
+// The body runs inside the page, where document and location exist -- but tsc
+// typechecks it against Node's globals, where they do not. Reached through
+// globalThis rather than by adding "dom" to the project's lib, which would
+// make browser globals appear valid in every server file and hide real
+// mistakes there. Like isPasswordField it travels as its own text, so it
+// reaches for nothing outside itself but its two arguments.
+const readInPage = (
+  { maxLinks, maxText, maxControls }: { maxLinks: number; maxText: number; maxControls: number },
+  isSecret: (el: any) => boolean,
+): PageReading => {
+  const doc: any = (globalThis as any).document;
+  const loc: any = (globalThis as any).location;
+
+  const visible = (el: any) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  // Article and main first: a news page's <body> text is mostly navigation
+  // and cookie notices, and the model has no way to tell which part was
+  // the answer.
+  const main = doc.querySelector("article") ?? doc.querySelector("main") ?? doc.body;
+  const text = String(main?.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim();
+
+  const seen = new Set<string>();
+  const links: Array<{ text: string; href: string }> = [];
+  for (const a of Array.from(doc.querySelectorAll("a[href]")) as any[]) {
+    if (links.length >= maxLinks) break;
+    const href: string = a.href;
+    const label = String(a.innerText ?? "").trim().replace(/\s+/g, " ");
+    if (!href.startsWith("http")) continue;
+    if (!label || label.length > 100) continue;
+    if (seen.has(href) || !visible(a)) continue;
+    seen.add(href);
+    links.push({ text: label, href });
+  }
+
+  for (const el of Array.from(doc.querySelectorAll("[data-enio-ref]")) as any[]) {
+    el.removeAttribute("data-enio-ref");
+  }
+
+  const controls: Array<{ kind: string; name: string; options?: string[] }> = [];
+  let passwordField = false;
+  const candidates = doc.querySelectorAll(
+    "input, textarea, select, button, [role=button], [role=textbox], [role=searchbox], [role=combobox]",
+  );
+  for (const el of Array.from(candidates) as any[]) {
+    if (controls.length >= maxControls) break;
+    if (!visible(el)) continue;
+    const tag = el.tagName.toLowerCase();
+    const type = String(el.getAttribute("type") ?? "").toLowerCase();
+    if (type === "hidden") continue;
+    // Never listed, so never numbered, so no call can name it. Said once
+    // under the list instead (renderReading), because a sign-in form with
+    // a hole in it reads as a page that only wants a name.
+    if (isSecret(el)) {
+      passwordField = true;
+      continue;
+    }
+    const kind =
+      tag === "select"
+        ? "select"
+        : type === "checkbox"
+          ? "checkbox"
+          : type === "radio"
+            ? "radio"
+            : tag === "button" ||
+                el.getAttribute("role") === "button" ||
+                type === "submit" ||
+                type === "button"
+              ? "button"
+              : "textbox";
+    const label =
+      el.getAttribute("aria-label") ||
+      el.getAttribute("placeholder") ||
+      (el.labels && el.labels[0] ? String(el.labels[0].innerText) : "") ||
+      el.getAttribute("name") ||
+      String(el.innerText ?? el.value ?? "");
+    const name = String(label).trim().replace(/\s+/g, " ").slice(0, 60);
+    // Nameless controls are skipped rather than numbered: a list entry the
+    // model cannot describe is one it can only pick by accident.
+    if (!name) continue;
+    // Tagged with its list index, before push so the two stay aligned.
+    el.setAttribute("data-enio-ref", String(controls.length));
+    const control: { kind: string; name: string; options?: string[] } = { kind, name };
+    if (kind === "select") {
+      control.options = (Array.from(el.options ?? []) as any[])
+        .slice(0, 12)
+        .map((o: any) => String(o.label || o.value).trim().slice(0, 40));
+    }
+    controls.push(control);
+  }
+
+  return {
+    title: doc.title,
+    url: loc.href,
+    text: text.slice(0, maxText),
+    links,
+    controls: controls as PageControl[],
+    passwordField,
+  };
+};
+
+/** What a reading says of a password field it left out, acting or not: the
+ *  model's honest answer about such a page is who signs in, and how. */
+const PASSWORD_LINE =
+  "This page has a password field. Passwords are never typed here: the person signs in " +
+  "themselves with enio login <site>.";
 
 export function renderReading(
   reading: PageReading,
@@ -220,6 +264,7 @@ export function renderReading(
       );
     }
   }
+  if (reading.passwordField) parts.push(`\n${PASSWORD_LINE}`);
   if (reading.links.length > 0) {
     parts.push(
       "\nLinks — follow one with link: <number>\n" +
@@ -286,6 +331,16 @@ async function actOnControl(session: string, n: number, args: Record<string, unk
     } else if (text) {
       if (chosen.kind !== "textbox") {
         return `"${chosen.name}" is a ${chosen.kind} — it takes a click, not text. Use control: ${n} without text.`;
+      }
+      // Asked of the element as it is now, not as it was read: a page can
+      // turn a text box into a password box after the list was made, and the
+      // gate has to hold against what is there. A check that cannot be made
+      // throws, and nothing is typed.
+      if (await locator.evaluate(isPasswordField)) {
+        return (
+          `"${chosen.name}" is a password field now, so nothing was typed. ` +
+          `The person signs in themselves with enio login <site>.`
+        );
       }
       await locator.fill(text);
       if (enter) await locator.press("Enter");
@@ -455,6 +510,12 @@ const browseTool: BuiltinTool = {
       // both are worth naming, because the model's next move differs.
       if (/ERR_NAME_NOT_RESOLVED|ENOTFOUND/.test(message)) {
         return `No such site: ${target}`;
+      }
+      // The browser or its tab went away under the call. It has been forgotten
+      // by now (forgetBrowser), so the same call again opens a new one, which
+      // is what the model should do and not what a timeout calls for.
+      if (/has been closed|crashed/i.test(message)) {
+        return `The browser stopped while opening ${target}. Try it again.`;
       }
       if (/Timeout|timeout/.test(message)) {
         return `${target} did not load within the timeout.`;

@@ -363,6 +363,16 @@ describe("browsing as a session", () => {
     assert.match(acting, /1\. textbox: Search/);
     assert.match(acting, /2\. select: Country \(US \| UK\)/);
     assert.match(acting, /control: <number>/);
+
+    // A password field is said, never listed, acting or not; and a page
+    // without one reads exactly as it did before that line existed.
+    for (const act of [false, true]) {
+      const plain = renderReading(reading, false, act);
+      assert.doesNotMatch(plain, /password/);
+      const withSecret = renderReading({ ...reading, passwordField: true }, false, act);
+      assert.match(withSecret, /This page has a password field\. Passwords are never typed here/);
+      assert.equal(withSecret.replace(/\n\nThis page has a password field[^\n]*/, ""), plain);
+    }
   });
 });
 
