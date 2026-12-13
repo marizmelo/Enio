@@ -308,6 +308,12 @@ act on your machine. The one you pick becomes the default until you pick
 another. When a run finishes, **Remember** beside its answer distils it into
 facts you approve (see [Memory](memory.md)).
 
+The arrow under any reply does this in one press, without the skill: **Ask
+Claude, installed here** has Enio write the conversation up as a file
+(the request, what Enio replied, the messages before it; no model composes
+it) and runs it through the CLI. The answer is shown under the
+conversation and kept as a file beside the hand-off.
+
 The button's menu offers only what can answer from this machine: each CLI
 that is installed and each provider you saved a key for. **Add or
 review…** opens Connections, Cloud models, where every way is listed with

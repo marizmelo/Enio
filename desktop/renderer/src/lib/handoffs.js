@@ -20,6 +20,10 @@ async function call(path, init = {}) {
 export const fetchHandoffs = () => call("/handoffs");
 export const runHandoff = (path, provider) =>
   call("/handoffs/run", { method: "POST", body: JSON.stringify({ path, provider }) });
+/** The arrow under a reply, for an installed CLI: the agent writes the
+ *  conversation up as a file and starts the run, in one request. */
+export const askFromConversation = (sessionId, request, provider) =>
+  call("/handoffs/from-conversation", { method: "POST", body: JSON.stringify({ sessionId, request, provider }) });
 export const cancelHandoff = (id) => call(`/handoffs/${id}`, { method: "DELETE" });
 export const fetchHandoffAnswer = (id) => call(`/handoffs/${id}/answer`);
 export const openSignin = (provider) =>

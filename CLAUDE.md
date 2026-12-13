@@ -1370,6 +1370,30 @@ the real window as far as the menu and the panel it opens; the press on a
 provider was not made, and no turn has been answered this way outside the
 tests of the cloud turn itself.
 
+The same menu offers an AI the person has installed (Claude Code), and
+that one is not a cloud turn. A CLI agent holds no key here and cannot be
+handed Enio's tools, so it is sent a file and answers with one: the
+hand-off, with the file written by the harness (`src/handoff-chat.ts`:
+fixed instructions, the kind of computer, the request, what Enio replied,
+the conversation before it, as stored) and not composed by Enio's own
+model, which is what the owner's first press of the old arrow got. One
+route writes it and starts the run (`POST /handoffs/from-conversation`),
+for an installed CLI only: a provider with a key answers in the
+conversation instead. Four things not to undo. It is one press, where a
+hand-off is a file read and then sent: the menu line says what leaves and
+to whom, as the line for a cloud model does. The file module sends nothing
+and asks no model, and a test reads its imports. The answer is drawn under
+the thread from the answer file and is not put into the conversation
+(`AskedLocal.jsx`): the thread is what Enio's own model reads next, and
+another AI's text there would be read as Enio's own reply. So the card is
+the window's and is gone when the conversation is opened again; the file
+and its answer are in Assets. And the old hand-off's own request and the
+prompt written for it are left out of the file and are never the request
+(`PACKAGING`). Driven in the bundle in a plain browser against a scratch
+agent with a stand-in model and a stand-in `claude` on its PATH: the menu,
+the press, the file, the run, the answer drawn. Not run against the real
+Claude Code, and what it answers to this file has not been seen.
+
 Every gate is the one Enio's own model is held to, because every call goes
 through `runToolCalls` and so through `executeCall`: a message is written
 to the outbox and the turn ends there, a row is a form a person saves, a
@@ -2048,6 +2072,7 @@ src/
   earlier-writes.ts  the coder's earlier writes, shown to it as the calls they were
   made-project.ts  a code folder Enio made, opened as a project by a press; its file list and what is read first
   teach.ts        a reply put to a bigger model: the file from the trace, the verdict read off the answer
+  handoff-chat.ts a conversation written up by the harness for an AI installed here (the arrow under a reply); sends nothing
   lessons.ts      what a lesson is: the format, where each value came from, how one is shown as calls
   lesson-check.ts stand-in tools for a replay, and the judge that reads an attempt against a lesson
   lesson-store.ts a lesson read off a cloud turn's trace; what is kept, the verdict per model, which one a request is shown, the export

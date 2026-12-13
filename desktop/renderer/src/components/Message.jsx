@@ -54,6 +54,8 @@ export function Message({
   askable = [],
   onAskCloud,
   onCloudSetup,
+  installed = [],
+  onAskLocal,
   upgrade = null,
   onTryUpgrade,
   // Voice conversation is using the speaker: read-aloud would talk over
@@ -315,6 +317,8 @@ export function Message({
           askable={!isUser ? askable : []}
           onAskCloud={!isUser ? onAskCloud : undefined}
           onCloudSetup={!isUser ? onCloudSetup : undefined}
+          installed={!isUser ? installed : []}
+          onAskLocal={!isUser ? onAskLocal : undefined}
           gap={basis === "model"}
           upgrade={upgrade}
           onTryUpgrade={!isUser ? onTryUpgrade : undefined}

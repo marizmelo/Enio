@@ -12107,3 +12107,23 @@ button itself is that line. The copy-and-open path was the first hand-off
 there was, from before a CLI or a key could run one. Pasting a file
 somewhere by hand is still one press: Copy on the file's own panel.
 
+### Claude Code in the arrow's menu, with the file written by the harness (December 2026)
+
+The arrow under a reply offered the cloud models that hold a key. The
+owner has Claude Code installed and no Anthropic key, and asked for what
+is already set up to be offered there. A CLI agent cannot be a cloud turn:
+it has no API here to hand Enio's tools to, and it runs read-only, so it
+answers and cannot act. What it can take is a hand-off file. The old way
+to get one was a skill that had Enio's own model compose it, and on the
+owner's press that model wrote a prompt about "packaging a prompt" for a
+request it had just failed. So the harness writes the file from the stored
+conversation, as it does for Teach from the trace, and the press that
+wrote it runs it. Declined: putting the answer into the conversation as a
+reply (the next turn's model would read another AI's text as its own, and
+a harness reply in a thread is answered in its words: the keeper's
+lesson), offering a CLI for a turn that acts (it would need the CLI given
+tools, which is an MCP server for Enio and a design of its own), and two
+presses with the file shown first (the menu line says what leaves, and
+the file is one click away on the card; the reviewed-file way is still in
+the menu as "Write it up as a file instead").
+

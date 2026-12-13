@@ -17,13 +17,14 @@ import { speakAll, stopSpeaking } from "@/lib/speech";
  * Under the message rather than beside it: these act on a finished reply, and
  * putting them inline would put them in the way of reading it.
  */
-export function MessageActions({ content, canSpeak = true, onAskBigger, askable = [], onAskCloud, onCloudSetup, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
+export function MessageActions({ content, canSpeak = true, onAskBigger, askable = [], onAskCloud, onCloudSetup, installed = [], onAskLocal, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
   const [copied, setCopied] = useState(false);
   const [playing, setPlaying] = useState(false);
   // The menu is drawn whenever a cloud model could be asked or set up: it
   // lists the ones that hold a key, and its last cloud line opens the place
   // a key is saved, so with one set up (or none) the way to another is here.
-  const asks = Boolean(onAskCloud) && (askable.length > 0 || Boolean(onCloudSetup));
+  const local = onAskLocal ? installed : [];
+  const asks = Boolean(onAskCloud) && (askable.length > 0 || local.length > 0 || Boolean(onCloudSetup));
 
   const copy = async () => {
     try {
@@ -152,7 +153,23 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, askable 
                 </span>
               </DropdownMenuItem>
             ))}
-            {askable.length === 0 && (
+            {/* An AI the person has installed and is signed in to (Claude
+                Code). It has no key here and cannot be handed Enio's tools,
+                so it is sent the conversation as a file and its answer
+                comes back as one. */}
+            {local.map((a) => (
+              <DropdownMenuItem key={a.id} onSelect={() => onAskLocal(a)} data-testid={`ask-local-${a.id}`}>
+                <Cpu className="size-3.5" />
+                <span className="flex flex-col">
+                  <span>Ask {a.name}, installed here</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Sends this conversation, written up as a file, to {a.name} through its app on this computer. It
+                    answers; it cannot do anything here.
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            ))}
+            {askable.length === 0 && local.length === 0 && (
               <div className="px-2 py-1.5 text-[11px] text-muted-foreground" data-testid="ask-cloud-none">
                 No cloud model is set up yet.
               </div>
@@ -161,7 +178,7 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, askable 
               <DropdownMenuItem onSelect={onCloudSetup} data-testid="ask-cloud-setup">
                 <Plus className="size-3.5" />
                 <span className="flex flex-col">
-                  <span>{askable.length === 0 ? "Set up a cloud model…" : "Add another cloud model…"}</span>
+                  <span>{askable.length === 0 && local.length === 0 ? "Set up a cloud model…" : "Add another cloud model…"}</span>
                   <span className="text-[11px] text-muted-foreground">opens Connections, Cloud models</span>
                 </span>
               </DropdownMenuItem>

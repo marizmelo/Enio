@@ -52,7 +52,7 @@ const mmss = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function SendToAi({ path, onOpenArtifact, onDone = undefined }) {
+export function SendToAi({ path, onOpenArtifact, onDone = undefined, initialRun = null }) {
   // "Remember what it found": the bigger model's answer, distilled into
   // facts the user ticks, each stamped with the provider as its origin —
   // the expert becomes a source the ledger can count.
@@ -61,7 +61,9 @@ export function SendToAi({ path, onOpenArtifact, onDone = undefined }) {
   const [defaultId, setDefaultId] = useState(
     () => localStorage.getItem(DEFAULT_KEY) ?? "claude",
   );
-  const [run, setRun] = useState(null);
+  // A run somebody else started for this file (the arrow under a reply)
+  // is taken up where it stands.
+  const [run, setRun] = useState(initialRun);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   const [now, setNow] = useState(Date.now());

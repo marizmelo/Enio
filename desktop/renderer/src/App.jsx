@@ -8,6 +8,8 @@ import { Composer } from "@/components/Composer";
 import { EmptyState } from "@/components/EmptyState";
 import { cloudOnNextSend, streamTurn } from "@/lib/agent";
 import { CLOUD_CHANGED, fetchCloud } from "@/lib/cloud";
+import { askFromConversation, fetchHandoffs } from "@/lib/handoffs";
+import { AskedLocal } from "@/components/AskedLocal";
 import { appendMention, attachedFiles, enableDesktopControl, fetchCapabilities } from "@/lib/capabilities";
 import { FilesDialog } from "@/components/FilesDialog";
 import { CommandsDialog } from "@/components/CommandsDialog";
@@ -1268,13 +1270,48 @@ export function App() {
       window.removeEventListener(CLOUD_CHANGED, read);
     };
   }, [backendReady]);
+  // The request a reply was to: the person's message before it, passing
+  // over a request for the old hand-off, which is not what was being asked.
+  const requestBefore = (index) =>
+    [...messages.slice(0, index)]
+      .reverse()
+      .find((m) => m.role === "user" && !/^(?:\/ask-bigger-model|(?:@\w+\s+)?The answer was not enough\. Package this task)/.test(m.content ?? ""))
+      ?.content ?? null;
   // Asked again, word for word, as a message of the person's: the cloud
   // model is sent the conversation, this request last, and answers in it.
-  const askCloud = (provider) => {
-    const last = [...messages].reverse().find((m) => m.role === "user" && !/^\/ask-bigger-model/.test(m.content ?? ""))?.content;
-    if (!last || !provider?.id) return;
-    cloudOnNextSend(provider.id, last);
-    send(last);
+  const askCloud = (provider, index) => {
+    const asked = requestBefore(index);
+    if (!asked || !provider?.id) return;
+    cloudOnNextSend(provider.id, asked);
+    send(asked);
+  };
+  // The AIs installed on this computer that a hand-off can be run through
+  // (Claude Code). They have no key here and cannot hold Enio's tools, so
+  // the arrow sends them the conversation as a file the agent writes, and
+  // the answer comes back as a file, shown at the foot of the thread.
+  const [installedAis, setInstalledAis] = useState([]);
+  const [askedLocal, setAskedLocal] = useState([]);
+  useEffect(() => {
+    if (!backendReady) return undefined;
+    let on = true;
+    fetchHandoffs().then(
+      (d) => on && setInstalledAis((d?.agents ?? []).filter((a) => a.kind === "cli" && a.available)),
+      () => on && setInstalledAis([]),
+    );
+    return () => {
+      on = false;
+    };
+  }, [backendReady]);
+  const askLocal = async (agent, index) => {
+    const asked = requestBefore(index);
+    if (!asked || !agent?.id || !conversationId) return;
+    const sessionId = conversationId;
+    try {
+      const { path, run } = await askFromConversation(sessionId, asked, agent.id);
+      setAskedLocal((list) => [...list, { sessionId, path, run, agent }]);
+    } catch (err) {
+      setAskedLocal((list) => [...list, { sessionId, failed: String(err?.message ?? err), agent, path: "", run: null }]);
+    }
   };
 
   const tryUpgrade = upgrade
@@ -1872,7 +1909,9 @@ export function App() {
                   onOpenPanel={openPanel}
                   onAskBigger={askBigger}
                   askable={askable}
-                  onAskCloud={askCloud}
+                  onAskCloud={(provider) => askCloud(provider, i)}
+                  installed={installedAis}
+                  onAskLocal={(agent) => askLocal(agent, i)}
                   onCloudSetup={() => openPanel("connections", "cloud")}
                   upgrade={upgrade}
                   onTryUpgrade={tryUpgrade}
@@ -1893,6 +1932,17 @@ export function App() {
             {/* Learn how: under a request Enio's own model did nothing
                 for, a cloud model can be asked how it is done. The agent
                 says whether there is anything to offer. */}
+            {askedLocal
+              .filter((a) => a.sessionId === conversationId)
+              .map((a, n) =>
+                a.failed ? (
+                  <p key={`asked-${n}`} className="text-xs text-destructive" data-testid="asked-local-failed">
+                    {a.agent.name} was not asked: {a.failed}
+                  </p>
+                ) : (
+                  <AskedLocal key={a.run.id} asked={a} onOpenArtifact={(path) => setCanvas({ path, openedBy: "user", rev: 1 })} />
+                ),
+              )}
             {conversationId && backendReady && <LearnCard sessionId={conversationId} tick={messages.length} streaming={streaming} />}
           </div>
         )}
