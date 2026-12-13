@@ -5694,6 +5694,7 @@ async function runTurnInner(
     toolNames: steps.filter((st) => st.kind === "tool").map((st) => st.name ?? ""),
     skillsInvoked: Boolean(overrides.skills && overrides.skills.length > 0),
     at: turnStartedAt,
+    sessionId,
   });
   // Curiosity is a switch on the harness, not a line in the prompt: with
   // it on, a turn that landed in the gap ledger says so in the app.

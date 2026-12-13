@@ -25,6 +25,7 @@ export const PANEL_VIEWS = {
   history: [],
   files: [],
   avatar: [],
+  train: [],
   apps: [],
 };
 

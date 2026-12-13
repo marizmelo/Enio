@@ -17,6 +17,7 @@ import { handle as assets } from "./assets-routes.js";
 import { handle as outbox } from "./outbox-routes.js";
 import { handle as plans } from "./plans-routes.js";
 import { handle as teach } from "./teach-routes.js";
+import { handle as lessons } from "./lessons-routes.js";
 import type { Registry } from "../tools/index.js";
 
 /**
@@ -33,8 +34,11 @@ export interface RouteContext {
   /** The registry as it is now, for a route that has to say which agent
    *  holds which tool. */
   registry?: () => Registry;
+  /** Whether a reply is being written now, for a route that would ask the
+   *  same model server (a lesson's check). */
+  turnRunning?: () => boolean;
 }
 
 type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
 
-export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, outbox, plans, teach];
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, outbox, plans, teach, lessons];

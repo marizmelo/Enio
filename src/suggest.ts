@@ -37,8 +37,11 @@ export function loadTurnFacts(limit = 2000): TurnFact[] {
   const db = getDb();
   const turns = db
     .prepare(
+      // An exercise in Train my model is not something the person does
+      // again and again: it is left out of what is worth automating.
       `SELECT id, question, specialist, started_at AS startedAt
-       FROM turns ORDER BY id DESC LIMIT ?`,
+       FROM turns WHERE session_id NOT IN (SELECT session_id FROM practice_sessions)
+       ORDER BY id DESC LIMIT ?`,
     )
     .all(limit) as Omit<TurnFact, "tools">[];
 

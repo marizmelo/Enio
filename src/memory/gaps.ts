@@ -38,6 +38,9 @@ export interface TurnOutcome {
   toolNames: string[];
   skillsInvoked: boolean;
   at: number;
+  /** The conversation, when known. A practice conversation (Train my
+   *  model) is an exercise, and what it lacked is not a gap. */
+  sessionId?: string;
 }
 
 /**
@@ -71,6 +74,7 @@ export function gapKey(question: string): string | null {
 export function noteTurn(t: TurnOutcome): boolean {
   try {
     if (!isGap(t)) return false;
+    if (t.sessionId && getDb().prepare(`SELECT 1 FROM practice_sessions WHERE session_id = ?`).get(t.sessionId)) return false;
     const key = gapKey(t.question)!;
     // Asked again after it was resolved: the fact no longer covers it (or
     // was forgotten), so it reopens rather than counting against a closed row.
@@ -152,8 +156,8 @@ export function rebuildGaps(): number {
   const db = getDb();
   db.exec(`DELETE FROM gaps`);
   const turns = db
-    .prepare(`SELECT id, question, specialist, started_at AS at FROM turns ORDER BY id`)
-    .all() as Array<{ id: number; question: string; specialist: string; at: number }>;
+    .prepare(`SELECT id, question, specialist, started_at AS at, session_id AS sessionId FROM turns ORDER BY id`)
+    .all() as Array<{ id: number; question: string; specialist: string; at: number; sessionId: string }>;
   const stepsFor = db.prepare(`SELECT kind, name, args FROM turn_steps WHERE turn_id = ? ORDER BY seq`);
   let recorded = 0;
   for (const t of turns) {
@@ -174,6 +178,7 @@ export function rebuildGaps(): number {
         toolNames: steps.filter((s) => s.kind === "tool").map((s) => s.name ?? ""),
         skillsInvoked: steps.some((s) => s.kind === "harness" && s.name === "skill_invoked"),
         at: t.at,
+        sessionId: t.sessionId,
       })
     ) {
       recorded++;

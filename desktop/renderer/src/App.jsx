@@ -26,6 +26,7 @@ import {
 import { HistoryDialog } from "@/components/HistoryDialog";
 import { ProjectsDialog } from "@/components/ProjectsDialog";
 import { PipelinesDialog } from "@/components/PipelinesDialog";
+import { TrainDialog } from "@/components/TrainDialog";
 import { ConnectionsDialog } from "@/components/ConnectionsDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { listAccounts as listGoogleAccounts } from "@/lib/accounts";
@@ -280,6 +281,10 @@ export function App() {
   const [attachError, setAttachError] = useState("");
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [pipelinesOpen, setPipelinesOpen] = useState(false);
+  // Train my model, and the task it opens with when a reply's Teach panel
+  // sent the request there.
+  const [trainOpen, setTrainOpen] = useState(false);
+  const [trainTask, setTrainTask] = useState("");
   // A draft plan a reply offered, on its way to the Automations canvas. The
   // nonce makes the same card openable twice: without it the second click
   // hands over an identical object and nothing reloads.
@@ -485,6 +490,7 @@ export function App() {
       agents: () => setAgentsOpen(true),
       skills: () => setSkillsOpen(true),
       automations: () => setPipelinesOpen(true),
+      train: () => setTrainOpen(true),
       projects: () => setProjectsOpen(true),
       notes: () => setNotesOpen(true),
       history: () => setHistoryOpen(true),
@@ -512,6 +518,15 @@ export function App() {
   }, [backendReady, refreshAccounts]);
   // The hand-off button under a reply asks for the place a cloud model's
   // key is saved: it sits deep in a message and has no way to open a panel.
+  // "Show how in Train my model", under a reply the Teach panel read.
+  useEffect(() => {
+    const onTrain = (e) => {
+      setTrainTask(String(e.detail?.task ?? "").replace(/\s+/g, " ").trim().slice(0, 300));
+      setTrainOpen(true);
+    };
+    window.addEventListener("enio:train", onTrain);
+    return () => window.removeEventListener("enio:train", onTrain);
+  }, []);
   useEffect(() => {
     const onCloud = () => openPanel("connections", "cloud");
     window.addEventListener("enio:open-cloud-models", onCloud);
@@ -905,6 +920,31 @@ export function App() {
     // abandoned empty session never shows in the list — it has no messages.
     setConversationId(await createConversation().catch(() => null));
   }, []);
+
+  // A practice conversation from Train my model. One with a reply in it is
+  // opened like any other; one nothing has been sent in yet is a fresh
+  // thread under the id the agent recorded as an exercise, with the task in
+  // the message box for the person to send. Nothing is sent from here.
+  const openPractice = useCallback(async (id, task) => {
+    setTrainOpen(false);
+    const conv = (await listConversations().catch(() => [])).find((c) => c.id === id);
+    if (conv) {
+      await openConversation(conv);
+      return;
+    }
+    threadEpoch.current += 1;
+    setChatShut(false);
+    stopSpeaking();
+    direct({ type: "reset" });
+    teardownVoiceRef.current();
+    followRef.current = true;
+    setShowJump(false);
+    setCanvas(null);
+    setMessages([]);
+    setContext(null);
+    setConversationId(id);
+    setInput(task);
+  }, [openConversation]);
 
   // Messages sent while a reply is being written (lib/message-queue.js).
   const [queue, toQueue] = useReducer(queueReducer, EMPTY_QUEUE);
@@ -1460,6 +1500,7 @@ export function App() {
         }}
         onHistory={() => setHistoryOpen(true)}
         onPipelines={() => setPipelinesOpen(true)}
+        onTrain={() => setTrainOpen(true)}
         onMemory={() => setMemoryOpen(true)}
         onNotes={() => setNotesOpen(true)}
         onApps={() => setAppsOpen(true)}
@@ -1528,6 +1569,16 @@ export function App() {
         abilities={capabilities.abilities ?? []}
         categories={capabilities.abilityCategories ?? []}
         showRecipes={isMac}
+      />
+      <TrainDialog
+        open={trainOpen}
+        onOpenChange={(next) => {
+          setTrainOpen(next);
+          if (!next) setTrainTask("");
+        }}
+        task={trainTask}
+        onPractice={openPractice}
+        onOpenConversation={openPractice}
       />
       <MemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} />
       <NotesDialog

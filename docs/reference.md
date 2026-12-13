@@ -245,6 +245,7 @@ The parts of the window a reply may link to. A link is pressable only when its p
 | `notes` | Notes | Notes |  |
 | `history` | History | History |  |
 | `files` | Files | Files |  |
+| `train` | Train my model | Train my model, in the top bar |  |
 | `avatar` | Avatar | the face button in the status bar |  |
 | `settings` | Settings | the gear in the status bar | `add` |
 
@@ -270,6 +271,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/files` | Stored files: a list and a delete. | `src/server.ts` |
 | `/handoffs` | Hand-offs to a bigger model. | `src/routes/handoffs-routes.ts` |
 | `/health` | Up, and how many tools are registered. | `src/server.ts` |
+| `/lessons` | Train my model: the lessons and what is known of each on the model that is running, a practice conversation, a lesson made from a reply, and the check that asks Enio's own model. | `src/routes/lessons-routes.ts` |
 | `/library` | The library of the person's own documents. | `src/routes/library-routes.ts` |
 | `/machine` | What is on this computer, job by job. | `src/server.ts` |
 | `/mcp` | MCP servers. Every write rebuilds the tool registry. | `src/server.ts` |

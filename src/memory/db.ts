@@ -397,6 +397,21 @@ function migrate(d: Database.Database): void {
     );
   `);
 
+  // Conversations started from Train my model to have a cloud model show
+  // how a task is done. They are an exercise and not what the person asked
+  // of Enio, so what mines conversations (suggestions, the gap ledger,
+  // memory's indexing) passes them over by this table. The variations are
+  // typed with the task, before there is a lesson to hold them.
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS practice_sessions (
+      session_id  TEXT PRIMARY KEY,
+      area        TEXT NOT NULL,
+      task        TEXT NOT NULL,
+      variations  TEXT NOT NULL DEFAULT '[]',
+      created_at  INTEGER NOT NULL
+    );
+  `);
+
   // The document library. Unlike facts, these tables are wholly derived: the
   // files on disk are the source of truth, so a wipe-and-rescan is always
   // correct and reindex owns them. Paths are workspace-relative so what

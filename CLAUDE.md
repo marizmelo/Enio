@@ -369,8 +369,7 @@ call). Not measured: a lesson shown for a request it does not fit, any
 thread, more than one call, any agent but the operator, any other model.
 The judge compares an attempt to the lesson and cannot tell a command
 that works from one with the right words, so every check prints its
-calls: read them, not the count. Not built yet: the window, rows for
-training.
+calls: read them, not the count. Not built yet: rows for training.
 
 **A kept lesson is shown for its own sentence and nothing nearer.** The
 first message of a conversation looks one up (`lessonFor`, read by the
@@ -414,6 +413,48 @@ is for. Do not fix that by moving the router's examples for one
 sentence. Not seen: a kept lesson in the real window, a card approved
 and run from one, a person's own lesson shown (every one here shipped),
 any turn after the first.
+
+**Train my model is a window over the same presses, and "Show how" sends
+nothing.** The dialog (`TrainDialog.jsx`, the graduation cap in the top
+bar, `train` in `PANELS`) is `enio lessons` drawn: its routes
+(`routes/lessons-routes.ts`) call the store and one job file and nothing
+else. Seven things not to undo. Show how names no provider and has no
+sender: `POST /lessons/practice` makes a conversation and records it as an
+exercise, the window puts the task in the message box, and the person
+sends it. It is answered by a cloud model only because they turned one on
+for chat, so the chat route, its one line that reads the setting and
+`cloud-chat.test.ts` are as they were; the button is off, with the reason,
+while chat is on Enio's own model. A task is typed with another request of
+its kind before anything is asked (`startPractice`), and a lesson made
+from that conversation is checked on it (`keepCandidate`): the window
+never offers a check on the lesson's own request. A practice conversation
+is an exercise and not what the person asked of Enio, so the suggestions
+for what to automate, the gap ledger and memory's indexing pass it over by
+the `practice_sessions` table; it stays in History, marked, because its
+cards live there. A check from the window is one job for the whole agent
+(`lesson-jobs.ts`): a press starts it and is answered at once, the window
+reads how far it has got, a second press is a 409, and it is refused while
+a reply is being written (`turnRunning`, counted in `server.ts`), because
+the two share one model server. What a job found is kept by the rules the
+terminal's commands use, written a second time there and in
+`lessons-cli.ts`: change one, change the other. Every sentence about a
+lesson (why it is not shown, what was refused) is the agent's and the
+window draws it as it came; the window words only what was found and
+where a shown lesson appears (`lib/lessons.js`), from fields. And the
+window never says the model was trained or changed: a lesson is an example
+shown before a request, and the dialog's first paragraph says so. The
+walk in `lesson-store.test.ts` now lists who may reach each file: the
+store by the turn loop (for `lessonFor` only), the terminal, the job file
+and the route; a check by the terminal and the job file; the job file by
+the route; and none of them imports a sender or hands a turn a provider.
+Driven in the bundle in a plain browser against a second agent on a
+scratch folder with a stand-in model, at 1280, 1000, 700 and 375 wide: a
+lesson made from a practice reply, checked ("helps", with both attempts'
+calls shown), kept, and Show how with a made-up key turned on for chat
+(the conversation opened with the task in the box; nothing was sent). Not
+seen: any of it in the Electron window or against a real cloud model, a
+check from the window on the real 4B, Score my model run to its end, Stop,
+and a check that outlives the dialog being closed.
 
 **An app is opened when the person asked for it; otherwise it is
 proposed.** The harness marks every `open_app` call in a conversation with
@@ -1795,7 +1836,8 @@ src/
   lesson-check.ts stand-in tools for a replay, and the judge that reads an attempt against a lesson
   lesson-store.ts a lesson read off a cloud turn's trace; what is kept, the verdict per model, which one a request is shown, the export
   lesson-run.ts   starts a check in its own process on a scratch folder (lesson-check-worker.ts is that process)
-  lessons-cli.ts  enio lessons: the person's commands; nothing else reaches a check, a keep or an export
+  lessons-cli.ts  enio lessons: the person's commands
+  lesson-jobs.ts  the one check or exam the window has running; reached by its route and nothing else
   tasks.ts        scheduler
   suggest.ts      mines traces for what's worth automating
   vision.ts       images → text

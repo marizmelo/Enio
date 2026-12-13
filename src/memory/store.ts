@@ -720,8 +720,11 @@ export async function indexPending(
   const db = getDb();
   const pending = db
     .prepare(
+      // A practice conversation (Train my model) is an exercise: a made-up
+      // task is not something to remember about the person.
       `SELECT id FROM sessions
        WHERE indexed = 0 AND id IN (SELECT DISTINCT session_id FROM messages)
+         AND id NOT IN (SELECT session_id FROM practice_sessions)
        ORDER BY started_at`,
     )
     .all() as { id: string }[];
@@ -846,6 +849,9 @@ export interface ConversationSummary {
   /** The project this conversation was started under, if any. A tag that
    *  outlives the project — see the migration note in db.ts. */
   projectId: string | null;
+  /** Started from Train my model, to have a cloud model show how a task is
+   *  done. Kept in the list, because its cards live there, and marked. */
+  practice: boolean;
 }
 
 /**
@@ -870,7 +876,8 @@ export function listConversations(limit = 50, projectId?: string): ConversationS
                 WHERE session_id = s.id AND role = 'user'
                 ORDER BY ts ASC LIMIT 1) AS firstUser,
               (SELECT COUNT(*) FROM facts
-                WHERE session_id = s.id AND pinned = 0) AS knowledge
+                WHERE session_id = s.id AND pinned = 0) AS knowledge,
+              EXISTS (SELECT 1 FROM practice_sessions p WHERE p.session_id = s.id) AS practice
          FROM sessions s
          JOIN messages m ON m.session_id = s.id
         WHERE (? IS NULL OR s.project_id = ?)
@@ -887,6 +894,7 @@ export function listConversations(limit = 50, projectId?: string): ConversationS
     messages: number;
     firstUser: string | null;
     knowledge: number;
+    practice: number;
   }>;
 
   return rows.map((r) => ({
@@ -897,6 +905,7 @@ export function listConversations(limit = 50, projectId?: string): ConversationS
     messages: r.messages,
     knowledge: r.knowledge,
     projectId: r.projectId,
+    practice: r.practice === 1,
   }));
 }
 

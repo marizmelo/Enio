@@ -243,6 +243,13 @@ export function HistoryDialog({
                     conversation opens *in* its project — picking the row is
                     what re-scopes — so the badge's job is to make that click
                     informed rather than to be a second, smaller click. */}
+                {/* Started from Train my model: an exercise, kept here
+                    because its cards are here. */}
+                {c.practice && (
+                  <span className="ml-2 shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground" title="An exercise from Train my model">
+                    Practice
+                  </span>
+                )}
                 {c.projectId && projectNames[c.projectId] && (
                   <span
                     className="ml-2 flex max-w-32 shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground"

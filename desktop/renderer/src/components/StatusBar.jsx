@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Bot, Brain, Briefcase, CircleHelp, Disc, FolderOpen, History, LayoutGrid, MessageSquarePlus, NotebookPen, Plug, ScanFace, Settings, SquareTerminal, TerminalSquare, Workflow, X } from "lucide-react";
+import { BookOpen, Bot, Brain, Briefcase, CircleHelp, Disc, FolderOpen, GraduationCap, History, LayoutGrid, MessageSquarePlus, NotebookPen, Plug, ScanFace, Settings, SquareTerminal, TerminalSquare, Workflow, X } from "lucide-react";
 import { ModelPicker } from "@/components/ModelPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TipButton } from "@/components/TipButton";
@@ -41,6 +41,7 @@ export function StatusBar({
   onFiles,
   onProjects,
   onPipelines,
+  onTrain,
   onMemory,
   onNotes,
   onApps,
@@ -134,6 +135,11 @@ export function StatusBar({
         {/* The other half of "things that repeat": automations RUN, skills
             INFORM. Two buttons, because those are the two concepts -- saved
             scripts moved inside Automations, where the things that act live. */}
+        {onTrain && (
+          <TipButton tip="Train my model" className="size-7" onClick={onTrain}>
+            <GraduationCap className="size-4" />
+          </TipButton>
+        )}
         <TipButton tip="Skills" className="size-7" onClick={onSkills}>
           <BookOpen className="size-4" />
         </TipButton>

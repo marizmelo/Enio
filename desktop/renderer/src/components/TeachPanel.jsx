@@ -163,6 +163,16 @@ export function TeachPanel({ question, answer, sessionId, onOpenArtifact, onClos
                   {text.trim().length} of {EXAMPLE_CAP} characters
                 </span>
               </div>
+              {/* The model's miss is the one a lesson can address: the
+                  request goes to Train my model as an exercise, where a
+                  cloud model does it and what it did is checked. */}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("enio:train", { detail: { task: reading.question ?? question } }))}
+                className="w-fit text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                Show how in Train my model
+              </button>
             </>
           )}
           <button

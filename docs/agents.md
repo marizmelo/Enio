@@ -235,6 +235,9 @@ the request and the tool calls that did it, shown to an agent just before
 a request of the same kind. A lesson is read off a reply a cloud model
 gave with Enio's tools; nothing in it is written by a model.
 
+In the window this is [Train my model](train-my-model.md). The same from
+a terminal:
+
 ```sh
 enio lessons                  # every lesson, and what is known of each on the model that is running
 enio lessons from             # the replies a cloud model gave, and which hold a lesson
@@ -264,7 +267,6 @@ enio lessons score            # what your model does unaided on the tasks that c
   start unmeasured on your model, and can be turned `off` and `on`.
 - **Not for the web agent yet.** Enio searches before that agent's model
   is asked, and a lesson measured as changing nothing there.
-
 - **A lesson is shown for its own sentence.** Once a lesson helps the
   model that is running and you have kept it, Enio shows it to the agent
   when the first message of a conversation is one of the requests it was

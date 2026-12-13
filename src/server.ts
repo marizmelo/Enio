@@ -312,6 +312,9 @@ function projectDetail(project: Project) {
   };
 }
 
+/** Chat turns being answered now (routes/index.ts, `turnRunning`). */
+let turnsInFlight = 0;
+
 async function handle(
   req: IncomingMessage,
   res: ServerResponse,
@@ -621,7 +624,7 @@ async function handle(
    */
   // Feature routes, one module each — see src/routes/index.ts.
   for (const handleFeature of FEATURE_ROUTES) {
-    if (await handleFeature(req, res, url, { rebuildRegistry, registry: () => registry })) return;
+    if (await handleFeature(req, res, url, { rebuildRegistry, registry: () => registry, turnRunning: () => turnsInFlight > 0 })) return;
   }
   if (req.method === "POST" && url.pathname === "/v1/audio/warm") {
     void warmVoice();
@@ -1616,6 +1619,12 @@ async function handle(
     return;
   }
 
+  // Counted so that a lesson's check, which asks the same model server, can
+  // be refused while a reply is being written (routes/lessons-routes.ts).
+  turnsInFlight += 1;
+  res.once("close", () => {
+    turnsInFlight -= 1;
+  });
   const body = await readBody(req);
   let payload: any;
   try {

@@ -277,6 +277,18 @@ export function keepCandidate(lesson: Lesson, turnId: number): Lesson {
   const db = getDb();
   const held = db.prepare(`SELECT * FROM lessons WHERE id = ? OR turn_id = ?`).get(lesson.id, turnId) as StoredRow | undefined;
   if (held) return fromRow(held).lesson;
+  // Made from a practice conversation, it is checked on the requests typed
+  // with the task there. The message sent may not be the task as typed, so
+  // one that is now the lesson's own request is left out.
+  if (lesson.variations.length === 0) {
+    const typed = db.prepare(`SELECT p.variations FROM practice_sessions p JOIN turns t ON t.session_id = p.session_id WHERE t.id = ?`).get(turnId) as { variations: string } | undefined;
+    try {
+      const theirs = (JSON.parse(typed?.variations ?? "[]") as string[]).filter((v) => typeof v === "string" && !same(v, lesson.task));
+      if (theirs.length > 0) lesson = { ...lesson, variations: theirs };
+    } catch {
+      /* requests that cannot be read are no requests */
+    }
+  }
   const now = Date.now();
   db.prepare(`INSERT INTO lessons (id, turn_id, area, owner, task, calls, closing, variations, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'candidate', ?, ?)`).run(
     lesson.id,
@@ -295,6 +307,20 @@ export function keepCandidate(lesson: Lesson, turnId: number): Lesson {
 
 const same = (a: string, b: string): boolean => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
 
+const oneRequest = (text: unknown): string => defanged(String(text ?? "").replace(/\s+/g, " ").trim());
+
+/** Requests to check a task on, made whole or refused. */
+function checkedOn(task: string, variations: unknown[]): string[] {
+  const cleaned = variations.map(oneRequest).filter(Boolean);
+  if (cleaned.length > LESSON_LIMITS.variations) throw new LessonRefused(`A lesson is checked on at most ${LESSON_LIMITS.variations} requests.`);
+  const all = [task, ...cleaned];
+  all.forEach((a, i) => {
+    if (a.length > LESSON_LIMITS.task) throw new LessonRefused(`A request to check on is at most ${LESSON_LIMITS.task} characters.`);
+    if (all.findIndex((b) => same(a, b)) !== i) throw new LessonRefused("Each request to check on has to differ from the lesson's own and from the others: the same request again measures copying.");
+  });
+  return cleaned;
+}
+
 /**
  * The requests a person's lesson is checked on. A check on the lesson's own
  * request measures copying, so each has to be another request; and what was
@@ -304,13 +330,7 @@ export function setVariations(id: string, variations: string[]): Lesson {
   const db = getDb();
   const row = db.prepare(`SELECT * FROM lessons WHERE id = ?`).get(id) as StoredRow | undefined;
   if (!row) throw new LessonRefused(`None of your lessons is called ${id}.`);
-  const cleaned = variations.map((v) => defanged(v.replace(/\s+/g, " ").trim())).filter(Boolean);
-  if (cleaned.length > LESSON_LIMITS.variations) throw new LessonRefused(`A lesson is checked on at most ${LESSON_LIMITS.variations} requests.`);
-  const all = [row.task, ...cleaned];
-  all.forEach((a, i) => {
-    if (a.length > LESSON_LIMITS.task) throw new LessonRefused(`A request to check on is at most ${LESSON_LIMITS.task} characters.`);
-    if (all.findIndex((b) => same(a, b)) !== i) throw new LessonRefused("Each request to check on has to differ from the lesson's own and from the others: the same request again measures copying.");
-  });
+  const cleaned = checkedOn(row.task, variations);
   db.prepare(`UPDATE lessons SET variations = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(cleaned), Date.now(), id);
   db.prepare(`DELETE FROM lesson_verdicts WHERE lesson_id = ?`).run(id);
   return fromRow({ ...row, variations: JSON.stringify(cleaned) }).lesson;
@@ -416,6 +436,70 @@ export function lessonRows(model: string): LessonRow[] {
 }
 
 export const lessonRow = (id: string, model: string): LessonRow | null => lessonRows(model).find((r) => r.lesson.id === id) ?? null;
+
+/* --------------------------------------------------------------- practice */
+
+/**
+ * A conversation started from Train my model, where a cloud model is asked
+ * to do a task so that a lesson can be read off its reply. This records
+ * that the conversation is an exercise and what its lesson will be checked
+ * on. It sends nothing and asks nobody: the task is put in the message box
+ * and the person sends it, as any message.
+ */
+export function startPractice(sessionId: string, area: string, task: unknown, variations: unknown[]): { sessionId: string; task: string; variations: string[] } {
+  if (!Object.hasOwn(LESSON_AREAS, area)) throw new LessonRefused(`Pick what the task is about: ${Object.keys(LESSON_AREAS).join(", ")}.`);
+  const owner = LESSON_AREAS[area as LessonArea];
+  if (HARNESS_CALLS_FIRST.has(owner)) {
+    throw new LessonRefused(`That is the ${owner}'s work, where Enio itself looks before its model is asked. A lesson was measured to change nothing there, so none is made.`);
+  }
+  const said = oneRequest(task);
+  if (!said) throw new LessonRefused("Say what the task is, in one line.");
+  if (said.length > LESSON_LIMITS.task) throw new LessonRefused(`A task is one line of at most ${LESSON_LIMITS.task} characters.`);
+  const cleaned = checkedOn(said, variations);
+  getDb()
+    .prepare(`INSERT INTO practice_sessions (session_id, area, task, variations, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .run(sessionId, area, said, JSON.stringify(cleaned), Date.now());
+  return { sessionId, task: said, variations: cleaned };
+}
+
+export interface PracticeRow {
+  sessionId: string;
+  area: string;
+  task: string;
+  variations: string[];
+  at: number;
+  /** The reply to read a lesson off, once the task has been sent. */
+  turnId: number | null;
+  /** The lesson that reply holds, or why it holds none. */
+  lesson: Lesson | null;
+  why: string | null;
+  /** The lesson of the person's already made from it. */
+  held: string | null;
+}
+
+/** The practice conversations, newest first, each with what has come of it. */
+export function practiceRows(registry: Registry, limit = 20): PracticeRow[] {
+  const db = getDb();
+  const rows = db.prepare(`SELECT session_id, area, task, variations, created_at FROM practice_sessions ORDER BY created_at DESC, rowid DESC LIMIT ?`).all(limit) as Array<{ session_id: string; area: string; task: string; variations: string; created_at: number }>;
+  return rows.map((row): PracticeRow => {
+    let variations: string[] = [];
+    try {
+      variations = (JSON.parse(row.variations) as unknown[]).filter((v): v is string => typeof v === "string");
+    } catch {
+      /* none */
+    }
+    const base = { sessionId: row.session_id, area: row.area, task: row.task, variations, at: row.created_at };
+    const first = db.prepare(`SELECT MIN(id) AS id FROM turns WHERE session_id = ?`).get(row.session_id) as { id: number | null };
+    if (first.id === null) return { ...base, turnId: null, lesson: null, why: "Nothing has been sent in it yet. Open the conversation and send the task.", held: null };
+    const held = (db.prepare(`SELECT id FROM lessons WHERE turn_id = ?`).get(first.id) as { id: string } | undefined)?.id ?? null;
+    try {
+      return { ...base, turnId: first.id, lesson: lessonFromTurn(first.id, registry), why: null, held };
+    } catch (err) {
+      if (!(err instanceof LessonRefused)) throw err;
+      return { ...base, turnId: first.id, lesson: null, why: err.message, held };
+    }
+  });
+}
 
 /* ------------------------------------------------------------------- pick */
 

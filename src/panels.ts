@@ -23,6 +23,7 @@ export const PANELS = {
   notes: { label: "Notes", path: "Notes" },
   history: { label: "History", path: "History" },
   files: { label: "Files", path: "Files" },
+  train: { label: "Train my model", path: "Train my model, in the top bar" },
   avatar: { label: "Avatar", path: "the face button in the status bar" },
   settings: { label: "Settings", path: "the gear in the status bar" },
 } as const;
@@ -63,6 +64,10 @@ const ALIASES: Record<string, Panel> = {
   file: "files",
   avatar: "avatar",
   face: "avatar",
+  train: "train",
+  training: "train",
+  lessons: "train",
+  lesson: "train",
 };
 
 /**

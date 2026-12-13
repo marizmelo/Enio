@@ -11731,3 +11731,68 @@ a lesson in the prompt against without, in a real turn. A turn mined
 later for training that was helped by a lesson: the trace says so
 (`lesson_shown`) and nothing reads that yet.
 
+
+### Train my model in the window: a practice conversation, not a new send (December 2026)
+
+The window for lessons (`TrainDialog.jsx`) is the terminal's commands
+drawn, with one thing the terminal has no word for: an exercise. The
+person picks what a task is about, types it and one more request of its
+kind, and presses Show how.
+
+**Show how sends nothing.** The first design gave the press a provider
+(`by`), which is a new caller naming one, a new line in the invariant for
+cloud chat and a new sentence in the remote access page, for a press that
+does what sending a message already does. So the press only makes a
+conversation, records it as an exercise (`practice_sessions`) and puts the
+task in the message box. The person sends it, and it is answered by a
+cloud model because they turned one on for chat. With chat on Enio's own
+model the button is off and says where the switch is. A press that names
+its provider, so that cloud chat need not be on for everything else, is
+still the plan's last and optional step, and it is the owner's to ask for
+after using this.
+
+**The other request is asked for with the task.** In the terminal a
+lesson can be made, and only then given a request to be checked on
+(`vary`), and a lesson with none cannot be checked. In the window the two
+are typed together, before a cloud model is asked anything, so a lesson
+made from an exercise can always be checked, and never on its own request.
+The message sent may not be the task as typed, so a request that has
+become the lesson's own is dropped when the lesson is made.
+
+**A practice conversation is kept out of what mines conversations.** It
+is a made-up task. Left in, "Set the volume to 30 percent" asked five
+times is a suggestion to automate it, a question nothing covered is a gap,
+and its summary is something memory holds about the person. The three
+miners pass it over by the table. It is not hidden from History: a plan it
+proposed is approved there.
+
+**A check is a job, one at a time.** A check is minutes long. A request
+held open that long is what the window's other long presses were changed
+from, so a press starts it and is answered at once, and the window asks
+how far it has got. One for the whole agent, and none while a reply is
+being written: both ask one model server, and a check that ran beside a
+turn would be about a busy model and would slow the turn with nothing on
+the screen saying why. What it found is recorded by the terminal's rules,
+which are now written in two files; folding them into one was left,
+because the terminal's version prints as it goes.
+
+**Not built.** A strip in the practice conversation itself that offers
+Make a lesson under the reply: the dialog lists the conversations and what
+has come of each, and the person goes back to it. A per-area Score. Tasks
+drafted by a model. Deleting a practice conversation's record.
+
+**Checked.** `lesson-store.test.ts` drives the routes against a stand-in
+model: a practice refused for the web, for an area nobody has and for a
+second request that is the first; the three miners; a check refused with
+nothing to check on, refused while a reply is written, refused while
+another runs, then run to "helps" and kept; a status nobody has; the
+switch. In a plain browser against a second agent with a stand-in model,
+at 1280, 1000, 700 and 375 wide: the dialog, Make a lesson, Check with
+its two attempts and their calls, Keep, and Show how.
+
+**Not seen.** The Electron window. A real cloud model answering a
+practice conversation, so no lesson has yet been made from a real reply
+by either the terminal or the window. A check from the window on the 4B.
+Score my model to its end, and Stop. What the dialog does when it is
+closed and opened again while a check runs (the job is the agent's, so it
+should be found again; it was not tried).

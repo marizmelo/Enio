@@ -519,7 +519,7 @@ describe("what these files may reach", () => {
   });
 
   test("starting a check names no provider and no sender", () => {
-    for (const file of ["lesson-run.ts", "lesson-check-worker.ts", "lessons-cli.ts"]) {
+    for (const file of ["lesson-run.ts", "lesson-check-worker.ts", "lessons-cli.ts", "lesson-jobs.ts", "routes/lessons-routes.ts"]) {
       const source = read(file);
       for (const from of [...imports(source), ...[...source.matchAll(/import\("([^"]+)"\)/g)].map((m) => m[1]!)]) {
         assert.ok(!/(?:^|\/)(?:cloud|cloud-chat|handoffs|teach)\.js$/.test(from), `${file} imports ${from}`);
@@ -532,10 +532,14 @@ describe("what these files may reach", () => {
     assert.ok(sources.length > 100, `${sources.length} sources walked`);
     const who = (name: string) => sources.filter((f) => new RegExp(`["/]${name}\\.js"`).test(read(f))).sort();
     assert.deepEqual(who("lessons-cli"), ["index.ts"]);
-    assert.deepEqual(who("lesson-run"), ["lessons-cli.ts"]);
+    // The window's presses arrive at one route file, and a check it starts
+    // is one job (lesson-jobs.ts). Neither is reachable from a tool or a turn.
+    assert.deepEqual(who("lesson-run"), ["lesson-jobs.ts", "lessons-cli.ts"]);
+    assert.deepEqual(who("lesson-jobs"), ["routes/lessons-routes.ts"]);
+    assert.deepEqual(who("lessons-routes"), ["routes/index.ts"]);
     assert.deepEqual(who("lesson-check-worker"), ["lesson-run.ts"]);
     // The turn loop reads the store, for one thing: which lesson to show.
-    assert.deepEqual(who("lesson-store"), ["agent.ts", "lessons-cli.ts"]);
+    assert.deepEqual(who("lesson-store"), ["agent.ts", "lesson-jobs.ts", "lessons-cli.ts", "routes/lessons-routes.ts"]);
     const taken = [...read("agent.ts").matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\/lesson-store\.js"/g)].flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean));
     assert.deepEqual(taken, ["lessonFor"], "and nothing that makes, checks, keeps or exports one");
   });
@@ -550,5 +554,151 @@ describe("what these files may reach", () => {
     const before = count();
     store.lessonFor("Set the volume to 45 percent", "operator", "stand-in", () => true);
     assert.equal(count(), before);
+  });
+});
+
+describe("Train my model, over HTTP", () => {
+  let base = "";
+  let writing = false;
+  let server: ReturnType<typeof createServer>;
+  const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; data: any }> => {
+    if (!base) {
+      const { handle } = await import("./routes/lessons-routes.js");
+      server = createServer(async (req, res) => {
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (!(await handle(req, res, url, { registry: () => registry, turnRunning: () => writing }))) {
+          res.writeHead(418);
+          res.end("{}");
+        }
+      });
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    }
+    const res = await fetch(`${base}${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  after(() => server?.close());
+
+  test("the list says which areas can have a lesson, and every lesson with what is known of it", async () => {
+    const { status, data } = await call("GET", "/lessons");
+    assert.equal(status, 200);
+    assert.equal(data.model, "stand-in");
+    assert.equal(data.areas.find((a: any) => a.id === "web").lessons, false, "the researcher's has none");
+    assert.equal(data.areas.find((a: any) => a.id === "computer").lessons, true);
+    const volume = data.lessons.find((l: any) => l.id === "volume-set");
+    assert.equal(volume.pool, "shipped");
+    assert.ok(volume.calls.length > 0 && typeof volume.why === "string" && Array.isArray(volume.forms));
+    assert.equal((await call("GET", "/lessons/nothing-here")).status, 404);
+    assert.equal((await call("GET", "/lesson")).status, 418, "and another path is not its own");
+  });
+
+  test("a practice conversation is recorded as an exercise, and refused when it could not be checked", async () => {
+    assert.equal((await call("POST", "/lessons/practice", { area: "web", task: "What is the weather in Lisbon?", variations: ["What is the weather in Porto?"] })).status, 400);
+    assert.equal((await call("POST", "/lessons/practice", { area: "cooking", task: "Bake", variations: [] })).status, 400);
+    const same = await call("POST", "/lessons/practice", { area: "computer", task: "Set the volume to 20 percent", variations: ["set the  volume to 20 PERCENT"] });
+    assert.equal(same.status, 400);
+    assert.match(same.data.error.message, /measures copying/);
+
+    const made = await call("POST", "/lessons/practice", { area: "computer", task: "  Set the volume to 20 percent ", variations: ["Set the volume to 55 percent"] });
+    assert.equal(made.status, 200);
+    assert.equal(made.data.task, "Set the volume to 20 percent");
+    const id: string = made.data.sessionId;
+    let row = (await call("GET", "/lessons/practice")).data.practice.find((p: any) => p.sessionId === id);
+    assert.equal(row.turnId, null);
+    assert.match(row.why, /Nothing has been sent/);
+
+    // The person sends it, a cloud model proposes the plan, and it is approved.
+    const turn = traced(id, "Set the volume to 20 percent", [volume(20)]);
+    row = (await call("GET", "/lessons/practice")).data.practice.find((p: any) => p.sessionId === id);
+    assert.match(row.why, /has not been approved/);
+    outcome(id, "plan_run", "approved");
+    row = (await call("GET", "/lessons/practice")).data.practice.find((p: any) => p.sessionId === id);
+    assert.equal(row.lesson.owner, "operator");
+    assert.equal(row.held, null);
+
+    const lesson = (await call("POST", "/lessons/from", { turnId: turn })).data.lesson;
+    assert.equal(lesson.id, `mine-${turn}`);
+    assert.deepEqual(lesson.variations, ["Set the volume to 55 percent"], "checked on what was typed with the task");
+    assert.equal(lesson.status, "candidate");
+    assert.equal((await call("GET", "/lessons/practice")).data.practice.find((p: any) => p.sessionId === id).held, lesson.id);
+    assert.equal((await call("GET", "/lessons/replies")).data.replies.find((r: any) => r.turnId === turn).held, lesson.id);
+    assert.equal((await call("POST", "/lessons/from", { turnId: "x" })).status, 400);
+  });
+
+  test("what mines conversations passes a practice conversation over, and the list marks it", async () => {
+    const { loadTurnFacts } = await import("./suggest.js");
+    const { noteTurn } = await import("./memory/gaps.js");
+    const { listConversations, logMessage } = await import("./memory/store.js");
+    const practice = (await call("POST", "/lessons/practice", { area: "computer", task: "Quit Preview", variations: ["Quit Notes"] })).data.sessionId as string;
+    const ordinary = startSession();
+    const inPractice = traced(practice, "Quit Preview", [{ name: "propose_plan", args: { summary: "Quit Preview", steps: [] }, output: PLAN }]);
+    const inOrdinary = traced(ordinary, "Quit Preview", [{ name: "propose_plan", args: { summary: "Quit Preview", steps: [] }, output: PLAN }]);
+    const mined = loadTurnFacts().map((t) => t.id);
+    assert.ok(mined.includes(inOrdinary) && !mined.includes(inPractice));
+
+    const gap = { question: "What is the capital of Atlantis?", specialist: "generalist", basis: "model", toolNames: [], skillsInvoked: false, at: Date.now() };
+    assert.equal(noteTurn({ ...gap, sessionId: practice }), false);
+    assert.equal(noteTurn({ ...gap, sessionId: ordinary }), true);
+
+    for (const id of [practice, ordinary]) logMessage(id, "user", "Quit Preview");
+    const listed = listConversations(50);
+    assert.equal(listed.find((c) => c.id === practice)?.practice, true);
+    assert.equal(listed.find((c) => c.id === ordinary)?.practice, false);
+    const unindexed = getDb().prepare(`SELECT id FROM sessions WHERE indexed = 0 AND id IN (SELECT DISTINCT session_id FROM messages) AND id NOT IN (SELECT session_id FROM practice_sessions)`).all() as Array<{ id: string }>;
+    assert.ok(unindexed.some((r) => r.id === ordinary) && !unindexed.some((r) => r.id === practice));
+    assert.match(readFileSync(join(projectRoot, "src", "memory", "store.ts"), "utf8"), /AND id NOT IN \(SELECT session_id FROM practice_sessions\)/, "the query indexing runs is that one");
+  });
+
+  test("a check is one job: refused while a reply is being written, one at a time, and what it found is kept", async () => {
+    const session = startSession();
+    const turn = traced(session, "Set the volume to 10 percent", [volume(10)]);
+    outcome(session, "plan_run", "approved");
+    const id = (await call("POST", "/lessons/from", { turnId: turn })).data.lesson.id as string;
+    const none = await call("POST", `/lessons/${id}/check`, {});
+    assert.equal(none.status, 400);
+    assert.match(none.data.error.message, /nothing to check it on/);
+    assert.equal((await call("PUT", `/lessons/${id}/variations`, { variations: ["Set the volume to 70 percent"] })).data.lesson.variations.length, 1);
+
+    writing = true;
+    const held = await call("POST", `/lessons/${id}/check`, {});
+    assert.equal(held.status, 409);
+    assert.match(held.data.error.message, /writing a reply/);
+    assert.equal((await call("POST", "/lessons/score", {})).status, 409);
+    writing = false;
+
+    const started = await call("POST", `/lessons/${id}/check`, {});
+    assert.equal(started.status, 202);
+    assert.equal(started.data.job.running, true);
+    assert.equal(started.data.job.asked, 2);
+    assert.equal((await call("POST", `/lessons/${id}/check`, {})).status, 409, "a second while it runs");
+    assert.equal((await call("POST", "/lessons/score", {})).status, 409);
+
+    let job = started.data.job;
+    for (let i = 0; i < 300 && job.running; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      job = (await call("GET", "/lessons/job")).data.job;
+    }
+    assert.equal(job.running, false);
+    assert.equal(job.error, null);
+    assert.equal(job.verdict, "helps");
+    assert.deepEqual(job.tally, { without: [0, 1], with: [1, 1] });
+    assert.equal(job.runs.length, 2);
+    assert.equal(job.runs.find((r: any) => r.arm === "with").calls[0].name, "propose_plan");
+
+    let row = (await call("GET", "/lessons")).data.lessons.find((l: any) => l.id === id);
+    assert.equal(row.verdict, "helps");
+    assert.equal(row.shown, false);
+    assert.match(row.why, /have not kept it/);
+    row = (await call("POST", `/lessons/${id}/status`, { status: "kept" })).data.lesson;
+    assert.equal(row.shown, true);
+    assert.equal((await call("POST", `/lessons/${id}/status`, { status: "shown" })).status, 400);
+    assert.equal((await call("POST", "/lessons/mine-999999/status", { status: "kept" })).status, 400);
+    assert.equal((await call("DELETE", "/lessons/job")).data.stopped, false, "nothing is running to stop");
+  });
+
+  test("a lesson that came with Enio is switched off and on, and one of the person's is not", async () => {
+    assert.equal((await call("POST", "/lessons/volume-set/switch", { off: true })).data.lesson.status, "off");
+    assert.equal((await call("POST", "/lessons/volume-set/switch", { off: false })).data.lesson.status, "on");
+    assert.equal((await call("POST", "/lessons/mine-1/switch", { off: true })).status, 400);
   });
 });
