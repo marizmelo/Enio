@@ -11237,6 +11237,29 @@ checkout's file. Declined: writing a person's settings into
 Not built: putting the shipped face's settings back as they shipped by a
 press; it is done by hand, or by deleting the one file.
 
+**Enio's face is another portrait (13 December).** "Might change later"
+came the next day: the owner supplied a new portrait for the face that
+ships. A face is its picture and the landmarks found in it, so the file
+was not swapped by hand. The picture went through the builder itself,
+against a second agent on a scratch data folder with a copy of the
+landmark model, and `examples/faces/enio/` is again what the builder
+saved, copied file for file, with the name set to the table's. So the
+points are the model's, the picture is the one the builder drew afresh
+(nothing of a camera's in it), and nothing in the owner's data was written
+to make it. Two settings of the old face were not carried over, because
+they were the owner's fit to the old head: the teeth moved apart (0.0375)
+and the edge fade (0.258). Looked at on this head in the builder, the
+upper teeth show under the lip where they are drawn and went behind it
+when moved up, and an edge fade has nothing to fade on a flat background
+that is the colour read off the picture's own edge. Both ship as the
+builder's defaults. The face has its portrait and no key pictures, as the
+one before had, so nothing was lost there: teeth and closed lids are
+drawn, not photographed. Not handled: a person who had applied settings of
+their own to the shipped face keeps them over the new head (they hold no
+picture or point, so they still make a face), and a teeth nudge made for
+the old mouth is then theirs to put back with **Apply**. The old picture
+is in the history and nowhere else in the checkout.
+
 **Not built**, in the order they were planned: the node canvas (React
 Flow), which this entry does not yet answer "A trace inspector, not a node
 canvas" for, with the kill condition that if every face keeps the default
