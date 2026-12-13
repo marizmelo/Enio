@@ -7,6 +7,7 @@
  * Usage:
  *   node scripts/train-adapter.mjs coder [--iters 400] [--batch-size 2]
  *        [--num-layers 8] [--seeds 7,11] [--stop-weight N] [--from-traces]
+ *        [--from-lessons]
  *        [--eval-only] [--no-install]
  *   node scripts/train-adapter.mjs coder --behavior-gate [--only voice=terse,register=expert]
  *
@@ -133,6 +134,13 @@ function buildRows() {
   if (flag("--from-traces")) {
     conversations.push(...minedConversations().map((messages) => ({ messages, mined: true })));
   }
+  // Lessons (Train my model): the calls another model made, kept by a
+  // person or shipped. Off unless asked for. They are marked like mined
+  // turns so that validation stays the curriculum alone: the one run that
+  // mixed another model's calls into what was validated on diverged.
+  if (flag("--from-lessons")) {
+    conversations.push(...lessonConversations().map((messages) => ({ messages, mined: true })));
+  }
 
   // The honest stop — a reply, not a call, right after a tool came back
   // empty — is the one form four gated adapters kept losing: tool choice
@@ -219,6 +227,24 @@ function minedConversations() {
     return [];
   }
 }
+/** The lessons for this agent as conversations: the person's kept ones and
+ *  the ones that came with Enio, with a call no tool of this agent answers
+ *  left out. Read when asked for; nothing is written by keeping a lesson. */
+function lessonConversations() {
+  try {
+    const { own, shipped } = lessonStore.trainingLessons(name);
+    const holds = (l) => l.calls.every((c) => specialist.tools.includes(c.name));
+    const mine = own.filter(holds);
+    const theirs = shipped.filter(holds);
+    console.log(`lessons for the ${name}: ${mine.length} of yours, ${theirs.length} that came with Enio`);
+    return [...mine, ...theirs].map((l) => lessonsModule.lessonConversation(l));
+  } catch (err) {
+    console.warn(`lessons skipped: ${err?.message ?? err}`);
+    return [];
+  }
+}
+const lessonStore = flag("--from-lessons") ? await distImport("lesson-store.js") : {};
+const lessonsModule = flag("--from-lessons") ? await distImport("lessons.js") : {};
 // Loaded lazily so a missing/locked trace db degrades to synthetic-only.
 const requireDb = flag("--from-traces") ? await distImport("memory/db.js") : {};
 
@@ -274,7 +300,7 @@ function writeDataset() {
   writeFileSync(join(dataDir, "train.jsonl"), trainRows.map((r) => JSON.stringify(r) + "\n").join(""));
   writeFileSync(join(dataDir, "valid.jsonl"), valid.map((r) => JSON.stringify(r) + "\n").join(""));
   console.log(
-    `dataset: ${trainRows.length} train (${mined} from traces) / ${valid.length} valid (curriculum only)` +
+    `dataset: ${trainRows.length} train (${mined} from ${flag("--from-lessons") ? "traces and lessons" : "traces"}) / ${valid.length} valid (curriculum only)` +
       (dropped ? ` · ${dropped} over-length rows dropped` : "") +
       ` → ${dataDir}`,
   );

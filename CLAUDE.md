@@ -369,7 +369,14 @@ call). Not measured: a lesson shown for a request it does not fit, any
 thread, more than one call, any agent but the operator, any other model.
 The judge compares an attempt to the lesson and cannot tell a command
 that works from one with the right words, so every check prints its
-calls: read them, not the count. Not built yet: rows for training.
+calls: read them, not the count. A lesson is also a row for training
+(`lessonConversation`, `trainingLessons`, `--from-lessons` on
+`scripts/train-adapter.mjs`): derived when asked for, off unless the flag
+is passed, the person's kept ones and the shipped ones counted apart in
+`enio train material`, and marked like a mined turn so a run is never
+validated on another model's calls. A lesson that ends on a card has no
+closing row, because the harness speaks after a card and the model is
+never asked. No run has used them, and only the coder has a curriculum.
 
 **A kept lesson is shown for its own sentence and nothing nearer.** The
 first message of a conversation looks one up (`lessonFor`, read by the

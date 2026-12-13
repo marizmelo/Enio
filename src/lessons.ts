@@ -487,7 +487,7 @@ export function fitsLesson(request: string, lesson: Lesson): "whole" | "form" | 
 
 /* ----------------------------------------------------------------- shown */
 
-interface Msg {
+export interface Msg {
   role: string;
   content: string | null;
   tool_calls?: unknown[];
@@ -524,4 +524,32 @@ export function lessonAsCalls<M extends Msg>(messages: M[], before: number, less
     { role: "assistant", content: `${lesson.closing}\n${LESSON_CLOSES}` },
   ] as unknown as M[];
   return [...messages.slice(0, before), ...shown, ...messages.slice(before)];
+}
+
+/* ------------------------------------------------------------------- rows */
+
+/**
+ * A lesson as a conversation a trainer can learn from: the request, each
+ * call as a step of its own with what came back, and the reply. No system
+ * message and no example markers: this is the turn itself, not something
+ * shown beside one, and the trainer puts the agent's real prompt in front.
+ *
+ * A lesson whose last call ends the turn on a card (a plan, a message, a
+ * form) has no reply here. In a real turn the harness writes what is said
+ * after such a call and the model is not asked again, so a row for a
+ * closing sentence would train the model to say something it never gets
+ * the round to say. The results are the one short line a lesson holds,
+ * which is less than a tool hands back in a real turn.
+ */
+export function lessonConversation(lesson: Lesson): Msg[] {
+  const out: Msg[] = [{ role: "user", content: lesson.task }];
+  lesson.calls.forEach((c, k) => {
+    const id = `lesson_${lesson.id}_${k}`;
+    out.push(
+      { role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } }] },
+      { role: "tool", tool_call_id: id, name: c.name, content: c.result } as Msg,
+    );
+  });
+  if (!lesson.calls.at(-1)?.ends) out.push({ role: "assistant", content: lesson.closing });
+  return out;
 }

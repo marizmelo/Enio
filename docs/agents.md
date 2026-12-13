@@ -280,6 +280,13 @@ enio lessons score            # what your model does unaided on the tasks that c
   lesson's own folder name or number in place of yours, that call is
   refused before it does anything.
 
+- **Lessons can also be training rows.** `--from-lessons` on the training
+  script adds the lessons you kept, and the ones that came with Enio, to
+  what an adapter learns from. It is off unless you pass it, they are never
+  part of what a run is validated on, and `enio train material <agent>`
+  counts them, yours and the shipped ones apart. Only the coder has a
+  curriculum to train from today, so for any other agent they wait.
+
 Nothing of yours leaves the machine. `enio lessons export` writes one
 lesson into a checkout of the repository as a draft, for you to redo on a
 made-up task before proposing it.

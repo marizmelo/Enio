@@ -504,6 +504,49 @@ describe("a check", () => {
   });
 });
 
+describe("lessons as rows for training", () => {
+  test("the person's kept ones and the shipped ones that are on, apart, and none where the harness calls first", async () => {
+    const session = startSession();
+    const turn = traced(session, "Set the volume to 15 percent", [volume(15)]);
+    outcome(session, "plan_run", "approved");
+    const lesson = store.keepCandidate(store.lessonFromTurn(turn, registry), turn);
+    const ids = (owner: string) => {
+      const { own, shipped } = store.trainingLessons(owner);
+      return { own: own.map((l) => l.id), shipped: shipped.map((l) => l.id) };
+    };
+    assert.ok(!ids("operator").own.includes(lesson.id), "a candidate is not a row");
+    store.setStatus(lesson.id, "kept");
+    assert.ok(ids("operator").own.includes(lesson.id));
+    store.setStatus(lesson.id, "struck");
+    assert.ok(!ids("operator").own.includes(lesson.id));
+
+    assert.ok(ids("operator").shipped.includes("volume-set"));
+    store.setOff("volume-set", true);
+    assert.ok(!ids("operator").shipped.includes("volume-set"));
+    store.setOff("volume-set", false);
+    assert.ok(lessons.shippedLessons().lessons.some((l) => l.owner === "researcher"), "the researcher has lessons on file");
+    assert.deepEqual(ids("researcher"), { own: [], shipped: [] });
+    assert.deepEqual(ids("coder").shipped, []);
+  });
+
+  test("a lesson is the turn it was: no markers, a step per call, and no reply after a call that ends on a card", () => {
+    const made: Lesson = { ...lessons.shippedLessons().lessons.find((l) => l.id === "volume-set")! };
+    const ending = lessons.lessonConversation({ ...made, calls: made.calls.map((c) => ({ ...c, ends: true })) });
+    assert.equal(ending[0]!.content, made.task);
+    assert.equal(ending.at(-1)!.role, "tool", "the harness speaks after a card, so there is no reply to learn");
+    assert.ok(!JSON.stringify(ending).includes("An example"));
+    const plain = lessons.lessonConversation({ ...made, calls: made.calls.map(({ ends: _ends, ...c }) => c) });
+    assert.deepEqual(plain.at(-1), { role: "assistant", content: made.closing });
+    assert.equal(plain.filter((m) => m.role === "assistant" && m.tool_calls).length, made.calls.length);
+  });
+
+  test("the trainer takes them only when asked, and never into what it validates on", () => {
+    const source = readFileSync(join(projectRoot, "scripts", "train-adapter.mjs"), "utf8");
+    assert.match(source, /if \(flag\("--from-lessons"\)\) \{\s*conversations\.push\(\.\.\.lessonConversations\(\)\.map\(\(messages\) => \(\{ messages, mined: true \}\)\)\);/);
+    assert.match(source, /flag\("--from-lessons"\) \? await distImport\("lesson-store\.js"\) : \{\}/, "and the store is not opened without the flag");
+  });
+});
+
 describe("what these files may reach", () => {
   const read = (file: string) => readFileSync(join(projectRoot, "src", file), "utf8");
   const imports = (source: string) => [...source.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]!);

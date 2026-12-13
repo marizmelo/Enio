@@ -501,6 +501,29 @@ export function practiceRows(registry: Registry, limit = 20): PracticeRow[] {
   });
 }
 
+/* ------------------------------------------------------------------- rows */
+
+/**
+ * The lessons that could be rows for training an agent, the person's and
+ * the ones that came with Enio apart. Derived when asked for: nothing is
+ * written when a lesson is kept, and nothing here starts a run.
+ *
+ * The person's are the ones they kept; one that shipped counts unless they
+ * switched it off. Not by verdict: a verdict says whether SHOWING a lesson
+ * helps one model, which is another question from whether it is a right
+ * way to do the task. And none for an agent whose first call the harness
+ * makes, for the reason no lesson is shown there: the real turn opens with
+ * a search the lesson does not hold.
+ */
+export function trainingLessons(owner: string): { own: Lesson[]; shipped: Lesson[] } {
+  if (HARNESS_CALLS_FIRST.has(owner)) return { own: [], shipped: [] };
+  const rows = lessonRows("").filter((r) => r.lesson.owner === owner);
+  return {
+    own: rows.filter((r) => r.pool === "own" && r.status === "kept").map((r) => r.lesson),
+    shipped: rows.filter((r) => r.pool === "shipped" && r.status === "on").map((r) => r.lesson),
+  };
+}
+
 /* ------------------------------------------------------------------- pick */
 
 export interface Picked {

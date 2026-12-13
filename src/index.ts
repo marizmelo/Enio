@@ -1213,8 +1213,13 @@ async function main(): Promise<void> {
         // run: a test conversation looks exactly like a real one to the
         // traces, and only the person who had it knows which it was.
         const turns = mineableTurns(name);
+        // Lessons are counted apart: they are another model's calls, not
+        // this one's, and the person's never leave this machine.
+        const { lessonsForTraining } = await import("./lessons-cli.js");
+        const lessonsLine = lessonsForTraining(name);
         if (turns.length === 0) {
           console.log(`No clean ${name} turns produced by ${currentModelId()} in the traces yet.`);
+          console.log(lessonsLine);
           break;
         }
         console.log(`Clean ${name} turns produced by ${currentModelId()} — what --from-traces would learn from:\n`);
@@ -1224,6 +1229,7 @@ async function main(): Promise<void> {
           console.log(`      ${t.firstTool ?? "-"} → ${t.reply.replace(/\s+/g, " ").slice(0, 90)}`);
         }
         console.log(`\nStrike one that was a test, not real work:  enio train exclude ${name} <turn-id>`);
+        console.log(lessonsLine);
         break;
       }
       if (sub === "exclude" && name) {

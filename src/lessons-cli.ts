@@ -7,7 +7,7 @@
  */
 
 import { cannotShow, fitsLesson, formsOf, LessonRefused, type Lesson } from "./lessons.js";
-import { cloudTurns, exportLesson, keepCandidate, lessonFromTurn, lessonRow, lessonRows, recordVerdict, setOff, setStatus, setVariations, type LessonRow } from "./lesson-store.js";
+import { cloudTurns, exportLesson, keepCandidate, lessonFromTurn, lessonRow, lessonRows, recordVerdict, setOff, setStatus, setVariations, trainingLessons, type LessonRow } from "./lesson-store.js";
 import { checkLesson, tally, type CheckResult, type CheckRun } from "./lesson-run.js";
 import { serverIsUp } from "./model.js";
 import { currentModelId } from "./model-settings.js";
@@ -107,6 +107,13 @@ async function runCheck(lesson: Lesson, reps: number, arms: Array<"without" | "w
     console.log(`  not run: ${err.message}`);
     return null;
   }
+}
+
+/** What `--from-lessons` would add for an agent, for `enio train material`:
+ *  the person's and the shipped counted apart. Reading only. */
+export function lessonsForTraining(agent: string): string {
+  const { own, shipped } = trainingLessons(agent);
+  return `Lessons --from-lessons would add: ${own.length} of yours (kept), ${shipped.length} that came with Enio.`;
 }
 
 export async function lessonsCommand(rest: string[]): Promise<number> {

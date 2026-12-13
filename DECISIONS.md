@@ -11796,3 +11796,44 @@ by either the terminal or the window. A check from the window on the 4B.
 Score my model to its end, and Stop. What the dialog does when it is
 closed and opened again while a check runs (the job is the agent's, so it
 should be found again; it was not tried).
+
+### Lessons as training rows: derived, off by default, never validated on (December 2026)
+
+A kept lesson is the request and the calls that did it, which is also
+what a row of an adapter's training set is. `--from-lessons` on
+`scripts/train-adapter.mjs` adds them: the person's kept lessons and the
+ones that came with Enio, for the agent being trained, with a lesson that
+calls a tool the agent does not hold left out.
+
+**Derived when asked for.** Nothing is written when a lesson is kept. A
+file of rows beside the lessons would be a second copy that a strike, a
+switch or a changed lesson has to reach, and the trainer already rebuilds
+its set on every run.
+
+**Not gated by the verdict.** A verdict says whether showing a lesson
+helps one model. Whether it is a right way to do the task is another
+question, and the one that matters for a row: a lesson the model already
+does unaided is a redundant row and a harmless one, and one that did not
+help when shown may still teach when trained on. So it is the person's
+Keep, and for a shipped one the switch.
+
+**Marked like a mined turn.** Validation stays the curriculum alone. These
+are another model's calls, and the one earlier run that mixed another
+model's turns into its set diverged (the coder adapter entries above).
+That is also why the flag is off unless passed.
+
+**No closing row after a card.** A lesson that ends on a plan, a message
+or a form has no reply in its conversation: in a real turn the harness
+writes what is said there, and a row for it trains a sentence the model
+never gets the round to say.
+
+**None for the researcher**, for the reason none is shown there.
+
+**Not done, not known.** No run has used the flag: starting one is the
+owner's. Only `scripts/adapter-data/coder.mjs` exists, and every lesson
+that ships is the operator's or the researcher's, so today the flag adds
+nothing to the one agent that can be trained unless a person keeps a
+coder lesson. The tool results in a lesson are one clipped line, shorter
+than what a tool hands back in a real turn; whether that mismatch matters
+in training is unmeasured. Nothing ships an adapter, and a person's rows
+leave their machine by no path.
