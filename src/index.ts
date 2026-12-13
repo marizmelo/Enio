@@ -1363,7 +1363,15 @@ async function main(): Promise<void> {
       // asks nothing it does not need to. The work happens in
       // scripts/addons.sh; this command is the catalogue and the runner.
       const { avatarInstalled } = await import("./avatar.js");
-      const addons: Array<{ name: string; what: string; installed: () => boolean | null }> = [
+      const { browserInstall, browserInstallNote } = await import("./tools/browser.js");
+      // `note` is a line under the row for an add-on that is neither simply
+      // there nor simply absent.
+      const addons: Array<{
+        name: string;
+        what: string;
+        installed: () => boolean | null;
+        note?: () => string | null;
+      }> = [
         {
           name: "search",
           what: "SearXNG web search, no API key (needs Docker)",
@@ -1373,14 +1381,14 @@ async function main(): Promise<void> {
         },
         {
           name: "browser",
-          what: "Playwright, for JavaScript-heavy pages (~150MB)",
-          installed: () => {
-            try {
-              return existsSync(join(projectRoot, "node_modules", "playwright"));
-            } catch {
-              return null;
-            }
-          },
+          what: "a browser of Enio's own, for JavaScript-heavy pages (Chromium, ~270MB)",
+          // The Chromium the package drives, not the package's folder: the
+          // folder is there after any install, and was ticked with no
+          // browser on the machine at all.
+          installed: () => browserInstall() === "ready",
+          // Only where a browser was chosen and is no longer the right one.
+          // Never having added it is the empty box and needs no sentence.
+          note: () => (browserInstall() === "browser-stale" ? browserInstallNote() : null),
         },
         {
           name: "vision",
@@ -1425,6 +1433,8 @@ async function main(): Promise<void> {
         const state = a.installed();
         const mark = state === true ? "✓" : state === false ? " " : "·";
         console.log(`${mark} ${a.name.padEnd(10)} ${a.what}`);
+        const note = a.note?.();
+        if (note) console.log(`  ${"".padEnd(10)} ${note}`);
       }
       console.log(`\nInstall one with:  enio addons add <name>`);
       break;
@@ -1748,13 +1758,13 @@ async function main(): Promise<void> {
         console.error("Usage: enio login <url>    e.g. enio login github.com");
         process.exit(1);
       }
-      const { playwrightAvailable, loginBrowser, browserStatePath } = await import(
+      const { playwrightAvailable, loginBrowser, browserStatePath, browserInstallNote } = await import(
         "./tools/browser.js"
       );
       if (!playwrightAvailable()) {
-        console.error(
-          "Needs Playwright:\n\n    npm install playwright && npx playwright install chromium",
-        );
+        // Says which of the three it is: the fix is one command either way,
+        // but "was updated" is not "was never added".
+        console.error(browserInstallNote() ?? "The browser is switched off (ENIO_DISABLE_BROWSER=1).");
         process.exit(1);
       }
       if (!config.browserPersist) {

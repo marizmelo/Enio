@@ -1,15 +1,20 @@
 import { createRequire } from "node:module";
-import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { config } from "../config.js";
 
 /**
  * Headless Chromium via Playwright, used only for pages that need JavaScript.
  *
- * Playwright is an OPTIONAL dependency. It pulls ~150MB of browser binary, and
- * most fetches never need it, so installing it is opt-in:
+ * Playwright is an OPTIONAL dependency, and it is two things. The package
+ * arrives with any `npm install`. The Chromium it drives is a separate
+ * download of about 270MB that most fetches never need, so that half is
+ * opt-in:
  *
- *     npm install playwright && npx playwright install chromium
+ *     enio addons add browser
+ *
+ * A package drives one revision of Chromium and looks for no other, so the
+ * download has to follow the package: see browserInstall.
  *
  * Everything here degrades to "tool not offered" when it's absent, rather than
  * failing at call time — exposing a tool that always errors just burns the
@@ -56,6 +61,66 @@ function routeGuard(route: any): unknown {
 let browserPromise: Promise<any> | null = null;
 let available: boolean | null = null;
 
+/**
+ * Where the browser add-on stands on this machine, read off the disk.
+ *
+ * Four answers, because "the package is there" was taken for "installed" and
+ * the two came apart on the owner's own machine: the package had moved to
+ * another version, the Chromium on disk was the one the old version drove,
+ * `browse` was withheld, and `enio addons` showed a tick.
+ *
+ *   ready            the package, and the Chromium that package drives
+ *   browser-stale    the package and a Chromium, of another revision: the
+ *                    add-on was chosen once and the package has moved since
+ *   browser-missing  the package and no Chromium: the add-on was never added
+ *   package-missing  no package
+ *
+ * Stale is told from missing so an update can fetch the right revision for
+ * somebody who asked for a browser, and download nothing for somebody who
+ * never did. Nothing is launched and nothing is asked of the network.
+ */
+export type BrowserInstall = "ready" | "browser-stale" | "browser-missing" | "package-missing";
+
+export function browserInstall(): BrowserInstall {
+  let executable: string;
+  try {
+    const require = createRequire(import.meta.url);
+    // Throws if the package isn't installed; does not launch anything.
+    require.resolve("playwright");
+    const { chromium } = require("playwright");
+    executable = String(chromium.executablePath());
+  } catch {
+    return "package-missing";
+  }
+  if (existsSync(executable)) return "ready";
+  // The folder Playwright keeps its browsers in, one folder per revision:
+  // everything before the revision's own folder in the path it looks at.
+  const at = executable.indexOf(`${sep}chromium-`);
+  if (at < 0) return "browser-missing";
+  try {
+    const other = readdirSync(executable.slice(0, at)).some((name) => /^chromium-\d+$/.test(name));
+    return other ? "browser-stale" : "browser-missing";
+  } catch {
+    return "browser-missing";
+  }
+}
+
+/** What `enio addons` and `enio login` say when the browser is not ready, or
+ *  null when it is. One sentence each, with the command in it. */
+export function browserInstallNote(state: BrowserInstall = browserInstall()): string | null {
+  if (state === "ready") return null;
+  if (state === "browser-stale") {
+    return (
+      "Enio was updated and the Chromium on this machine is the one the old version " +
+      "drove, so browsing is off. Fetch the right one with: enio addons add browser"
+    );
+  }
+  if (state === "browser-missing") {
+    return "Chromium has not been downloaded, so browsing is off. Add it with: enio addons add browser";
+  }
+  return "Playwright is not installed, so browsing is off. Add it with: enio addons add browser";
+}
+
 /** Synchronous check used at registry-build time to decide whether to expose
  *  the tool at all. Resolves the module path without loading the browser. */
 export function playwrightAvailable(): boolean {
@@ -64,20 +129,10 @@ export function playwrightAvailable(): boolean {
     available = false;
     return false;
   }
-  try {
-    const require = createRequire(import.meta.url);
-    // Throws if the package isn't installed; does not launch anything.
-    require.resolve("playwright");
-    // The package resolving is not enough. The browser binary arrives in a
-    // separate download (npx playwright install) the installer lets the user
-    // decline — the package then sits in node_modules while every launch
-    // fails. A browse tool in that state can only fail, so it is withheld,
-    // same as when the package is missing entirely.
-    const { chromium } = require("playwright");
-    available = existsSync(chromium.executablePath());
-  } catch {
-    available = false;
-  }
+  // The package resolving is not enough: with no Chromium, or another
+  // revision's, every launch fails. A browse tool in that state can only
+  // fail, so it is withheld, same as when the package is missing entirely.
+  available = browserInstall() === "ready";
   return available;
 }
 

@@ -120,14 +120,18 @@ Local and internal addresses are refused before any request: loopback, private
 ranges, and the cloud-metadata address. That guard matters more here than for a
 hand-typed fetch, because the URL often comes from a page's own link list.
 
-Needs Playwright. `enio addons add browser` installs it, or by hand from the
-enio folder:
+Needs Enio's own browser, which is an add-on: a download of about 270MB.
 
 ```sh
-npm install playwright && npx playwright install chromium
+enio addons add browser
 ```
 
-Without it, `browse` isn't offered at all.
+Without it, `browse` isn't offered at all. `enio addons` shows whether it is
+there. The browser has to be the one this version of Enio drives, so updating
+Enio (running `install.sh` again) fetches the right one when you have added
+the browser before, and downloads nothing when you have not. If an update
+could not fetch it, `enio addons` says so under the browser's row, and the
+same command puts it right.
 
 ## Search
 

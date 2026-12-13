@@ -3291,6 +3291,22 @@ for staleness.
   the launcher asks before reporting either. A switch made from another
   process (`enio models use`) is still reported, because nothing the
   launcher can ask knows about it.
+- `browse` was withheld on the owner's machine and `enio addons` showed
+  the browser ticked. The Playwright package drives one revision of
+  Chromium and looks for no other; the package had moved (the add-on
+  script ran `npm install playwright`, the next plain install put the
+  locked one back), the Chromium on disk was the other revision's, and a
+  tool that can only fail is withheld, silently, as designed. The tick
+  read the package's folder, which is there after any install. Whether
+  the browser is installed is `browserInstall` (`tools/browser.ts`), four
+  states read off the disk; `install.sh` fetches the right Chromium only
+  for "browser-stale", so an update repairs a browser somebody added and
+  downloads nothing for somebody who did not; and both scripts run
+  `node_modules/.bin/playwright`, never `npm install playwright` and
+  never `npx playwright` (`browser-install.test.ts` reads them). An
+  add-on's tick asks for the thing that runs, not for a folder. It also
+  meant every browser test had been skipping here: a suite that skips
+  what is not installed says nothing when the install breaks.
 - The record button was pressed twice quickly and the microphone stayed
   open with nothing recording. A start is two waits (the agent says a
   meeting began, then the microphone opens) and the button reads "Stop

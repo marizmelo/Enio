@@ -2,7 +2,7 @@
 # Optional components, installed on demand after the core install.
 #
 #   bash scripts/addons.sh search      SearXNG web search (needs Docker)
-#   bash scripts/addons.sh browser     Playwright, for JavaScript-heavy pages
+#   bash scripts/addons.sh browser     Enio's own browser (Chromium), for JavaScript-heavy pages
 #   bash scripts/addons.sh vision      moondream image descriptions (needs Ollama)
 #   bash scripts/addons.sh voice       mlx-whisper speech-in for the mic button
 #   bash scripts/addons.sh inspector   trace viewer + knowledge graph UI
@@ -46,11 +46,27 @@ case "${1:-}" in
     ;;
 
   browser)
-    say "Playwright (~150MB)"
-    ( cd "$AGENT_DIR" && npm install playwright --no-audit --no-fund >/dev/null 2>&1 \
-      && npx playwright install chromium ) \
-      || die "Playwright install failed."
+    say "Enio's browser (Chromium, about 270MB)"
+    # The package is whatever the lockfile says, and only its Chromium is
+    # fetched. This ran `npm install playwright`, which takes the newest
+    # package and rewrites package.json: the next plain `npm install` put the
+    # locked one back, and its Chromium was not the one on disk. For the same
+    # reason the package's own command is run, not `npx playwright`, which
+    # downloads the newest Playwright when there is none here.
+    if [ ! -x "$AGENT_DIR/node_modules/.bin/playwright" ]; then
+      ( cd "$AGENT_DIR" && npm install --no-audit --no-fund >/dev/null 2>&1 ) \
+        || die "npm install failed."
+    fi
+    [ -x "$AGENT_DIR/node_modules/.bin/playwright" ] \
+      || die "Playwright did not install (it is an optional dependency). Try: npm install --include=optional"
+    ( cd "$AGENT_DIR" && ./node_modules/.bin/playwright install chromium ) \
+      || die "Chromium download failed."
     printf '    chromium installed — web_fetch_rendered and browse are available after a restart\n'
+    # Said, never run: it wants sudo, which an installer does not take.
+    if [ "$(uname -s)" = "Linux" ]; then
+      printf '    if pages fail to open, Chromium is missing system libraries:\n'
+      printf '        sudo %s/node_modules/.bin/playwright install-deps chromium\n' "$AGENT_DIR"
+    fi
     ;;
 
   vision)

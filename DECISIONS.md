@@ -12247,8 +12247,44 @@ exists is about passwords), the same stale string on the plain request to
 DuckDuckGo (there is no browser there to be truthful about, and its
 parser is held to a saved page), and a test for a launch that fails and
 then works (nothing can make a launch fail without a seam added for the
-test). Seen on the way and not fixed: on the owner's machine the
-Chromium on disk was a newer revision than the installed package looks
-for, so `playwrightAvailable` was false and `browse` was withheld, with
-nothing anywhere saying so. The tests here ran against that Chromium
-through a scratch folder of links.
+test). Seen on the way: on the owner's machine the Chromium on disk was
+a newer revision than the installed package looks for, so
+`playwrightAvailable` was false and `browse` was withheld, with nothing
+anywhere saying so. The first run of the tests here was against that
+Chromium through a scratch folder of links; the next entry is what was
+done about it.
+
+### The browser's Chromium follows the package, and is not part of the first install (December 2026)
+
+The owner fetched the right Chromium by hand and asked whether that
+command belongs in the installation. Not in the first one: it is about
+270MB down and 550MB on disk for something most fetches never need,
+which is why the browser became an add-on, and neither half can be
+dropped (`enio login` opens the full Chromium, `browse` the headless
+one). What was wrong was that nothing kept the two halves of the add-on
+together. `playwright` is an optional dependency, so every `npm install`
+brings the package and none brings the browser; a package drives one
+revision of Chromium and looks for no other; and `enio addons` ticked
+the browser's row when the package's folder existed, which is after any
+install. `scripts/addons.sh` made it worse: it ran `npm install
+playwright`, which takes the newest package and rewrites `package.json`,
+so the next plain install put the locked package back under a Chromium
+it does not drive. So: the state is read off the disk as one of four
+(`browserInstall` in `tools/browser.ts`), with a Chromium of another
+revision told from none at all; the installer fetches the right one only
+in that state, so an update repairs a browser somebody chose and
+downloads nothing for somebody who never did; `enio addons` ticks the
+row only for the Chromium this package drives and says the stale case in
+a line; and both scripts run the package's own command from
+`node_modules`, never `npm install playwright` and never `npx
+playwright`, which with no local package downloads the newest. Declined:
+fetching it in every install (the size, and the opt-in is the point), a
+`postinstall` script (npm's install scripts are held back here, which is
+what `pty-helper.mjs` is for), pinning the exact version in
+`package.json` (the lockfile already pins it; the break was the browser
+not following, not the package moving), and running `install-deps` on
+Linux (it wants sudo; the command is printed). Not done: the window
+says nothing of a stale browser (the This computer page has one sentence
+for "not installed" and it is the same sentence), the older revision is
+left on disk, and the installer's new lines were run as a fragment, not
+as a whole `install.sh`.

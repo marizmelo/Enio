@@ -278,6 +278,28 @@ say "Agent"
 ( cd "$AGENT_DIR" && npm run build ) || die "Build failed."
 mkdir -p "$WORKSPACE" "$DATA_DIR"
 
+# A browser somebody added is kept current. The npm install above can move
+# the Playwright package, and a package drives one revision of Chromium and
+# looks for no other: with the old one on disk the browse tool is withheld,
+# and nothing fails anywhere to say so. So where a Chromium is here and is
+# not the one this package drives ("browser-stale", worked out by
+# browserInstall in tools/browser.ts), fetch the one it does. Nothing is
+# downloaded for somebody who never added the browser, and nothing when the
+# right one is already here. The package's own command is run from
+# node_modules, never through npx, which with no local package fetches the
+# newest Playwright and with it a revision this checkout does not drive.
+BROWSER_STATE="$(cd "$AGENT_DIR" && node --input-type=module \
+  -e 'const b = await import("./dist/tools/browser.js"); console.log(b.browserInstall());' 2>/dev/null || true)"
+if [ "$BROWSER_STATE" = "browser-stale" ]; then
+  printf '    browser add-on: fetching the Chromium this version drives (about 270MB)\n'
+  if ( cd "$AGENT_DIR" && ./node_modules/.bin/playwright install chromium >/dev/null 2>&1 ); then
+    printf '    chromium updated\n'
+  else
+    warn "Could not fetch Chromium, so browsing is off. Later: enio addons add browser"
+    FAILED_OPTIONAL+=("browser add-on: enio addons add browser")
+  fi
+fi
+
 # The `enio` command itself. `npm link` is the standard route and works
 # unprivileged wherever the global prefix is user-owned (nvm, homebrew node,
 # fnm); a system-owned prefix would need sudo, which an installer should
