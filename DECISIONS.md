@@ -12092,3 +12092,18 @@ tried, and next if the wording does not move it: refusing at propose time
 an AppleScript step that does not compile, which is a check and not a
 judgement, but sends a model that "keeps trying variations" round again.
 
+### The hand-off button offers only what is set up (December 2026)
+
+Its menu had a line for every CLI agent that was not installed, "Copy for
+Codex", which copied the file and opened the provider's website. The owner
+had Claude Code installed and a Gemini key saved, and read the menu as it
+was: Gemini offered twice (its key, and its website), and websites offered
+as if they were a way of asking from Enio. The lines are gone, with the
+list of websites in the main process and the bridge call that opened
+them. What is offered is what can answer from this machine, an installed
+CLI or a saved key, and one line that opens Connections, Cloud models,
+where each way is listed with what it needs; with nothing set up the
+button itself is that line. The copy-and-open path was the first hand-off
+there was, from before a CLI or a key could run one. Pasting a file
+somewhere by hand is still one press: Copy on the file's own panel.
+

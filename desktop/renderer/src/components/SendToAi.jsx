@@ -22,16 +22,22 @@ import { CLOUD_CHANGED } from "@/lib/cloud";
  * user, forced into non-interactive read-only mode — so enio still holds
  * no API keys and the reviewed file is still exactly what leaves.
  *
- * Providers whose CLI is not installed fall back to the old ferry: copy
- * the file, open the web app. Labeled as what it is, never silent.
+ * Only what can answer from here is offered: a CLI that is installed, or
+ * a provider with a key saved. There was a third kind of line, "Copy for
+ * Codex", for each CLI that was not installed: it copied the file and
+ * opened the provider's website. The owner's word on it: with Gemini's key
+ * saved, Gemini was offered a second time as a website, and a website is
+ * not a way of asking from here. What is not set up is one line that opens
+ * Connections, Cloud models, where every way is listed with what it needs.
+ * The canvas still has Copy, for somebody who wants to paste the file
+ * anywhere at all.
  *
  * A provider's API is a third way, for someone with a key and no CLI: the
  * key is saved under Connections, Cloud models, and the run is the same
  * job from here on. It is labeled "your key" because that is the
  * difference that matters: the provider bills it.
  *
- * The chosen agent is a habit, not policy: localStorage, same key the
- * ferry used.
+ * The chosen agent is a habit, not policy: localStorage.
  */
 const DEFAULT_KEY = "ai-provider";
 
@@ -97,8 +103,8 @@ export function SendToAi({ path, onOpenArtifact, onDone = undefined }) {
 
   if (list.length === 0) return null;
   const runnable = list.filter((a) => a.available);
-  const chosen =
-    runnable.find((a) => a.id === defaultId) ?? runnable[0] ?? list[0];
+  const chosen = runnable.find((a) => a.id === defaultId) ?? runnable[0] ?? null;
+  const setUp = () => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"));
 
   const start = async (agent) => {
     setError("");
@@ -111,17 +117,6 @@ export function SendToAi({ path, onOpenArtifact, onDone = undefined }) {
     } catch (err) {
       setError(String(err?.message ?? err));
     }
-  };
-
-  const ferry = async (agent) => {
-    setError("");
-    const result = await window.maple?.sendToAi?.(agent.id, path);
-    if (!result) {
-      setError("Could not copy the file — is it still there?");
-      return;
-    }
-    setCopied(`Copied — paste into ${result.name}`);
-    setTimeout(() => setCopied(""), 4000);
   };
 
   const running = run?.status === "running";
@@ -174,23 +169,32 @@ export function SendToAi({ path, onOpenArtifact, onDone = undefined }) {
               {agentName(run.provider)} · {mmss(now - run.startedAt)}
               <X className="size-3 opacity-60" />
             </button>
-          ) : (
+          ) : chosen ? (
             <button
               type="button"
-              onClick={() =>
-                chosen.available ? start(chosen) : ferry(chosen)
-              }
+              onClick={() => start(chosen)}
               title={
-                !chosen.available
-                  ? `Copy the handoff and open ${chosen.name}`
-                  : chosen.kind === "api"
-                    ? `Send the handoff to ${chosen.name} (${chosen.model}) with your key — the answer comes back as a file`
-                    : `Run the handoff with your ${chosen.name} CLI — the answer comes back as a file`
+                chosen.kind === "api"
+                  ? `Send the handoff to ${chosen.name} (${chosen.model}) with your key — the answer comes back as a file`
+                  : `Run the handoff with your ${chosen.name} CLI — the answer comes back as a file`
               }
               className="inline-flex items-center gap-1.5 bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
             >
               <ArrowUpRight className="size-3.5" />
               {copied || `Ask ${chosen.name}`}
+            </button>
+          ) : (
+            // Nothing on this machine can answer yet: the button is the way
+            // to where that is set up, never a website.
+            <button
+              type="button"
+              onClick={setUp}
+              title="Nothing is set up to answer a hand-off yet. Opens Connections, Cloud models."
+              data-testid="handoff-setup"
+              className="inline-flex items-center gap-1.5 bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
+            >
+              <ArrowUpRight className="size-3.5" />
+              {copied || "Set up an AI to ask…"}
             </button>
           )}
           <DropdownMenu>
@@ -212,24 +216,15 @@ export function SendToAi({ path, onOpenArtifact, onDone = undefined }) {
                   </span>
                 </DropdownMenuItem>
               ))}
-              {list.some((a) => !a.available) && (
-                <>
-                  {runnable.length > 0 && <DropdownMenuSeparator />}
-                  <DropdownMenuLabel className="text-[10px] font-normal text-muted-foreground">
-                    No CLI installed — copy &amp; open instead
-                  </DropdownMenuLabel>
-                  {list
-                    .filter((a) => !a.available)
-                    .map((a) => (
-                      <DropdownMenuItem key={a.id} onSelect={() => ferry(a)}>
-                        Copy for {a.name}
-                      </DropdownMenuItem>
-                    ))}
-                </>
+              {runnable.length === 0 && (
+                <DropdownMenuLabel className="text-[10px] font-normal text-muted-foreground">
+                  Nothing is set up to answer yet
+                </DropdownMenuLabel>
               )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent("enio:open-cloud-models"))}>
-                Cloud model keys…
+              <DropdownMenuItem onSelect={setUp} data-testid="handoff-more">
+                {runnable.length === 0 ? "Set one up…" : "Add or review…"}
+                <span className="ml-auto pl-3 text-[10px] text-muted-foreground">Connections</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

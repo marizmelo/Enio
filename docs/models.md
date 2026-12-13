@@ -308,8 +308,11 @@ act on your machine. The one you pick becomes the default until you pick
 another. When a run finishes, **Remember** beside its answer distils it into
 facts you approve (see [Memory](memory.md)).
 
-Providers without an installed CLI fall back to the ferry: copy the file,
-open their web app, you paste. Labeled as exactly that in the menu.
+The button's menu offers only what can answer from this machine: each CLI
+that is installed and each provider you saved a key for. **Add or
+review…** opens Connections, Cloud models, where every way is listed with
+what it needs. To paste the file into something else yourself, **Copy** is
+on the file's own panel.
 
 ### With an API key instead
 
