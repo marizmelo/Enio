@@ -11629,3 +11629,105 @@ nothing here has been near a provider. `enio lessons score`. A check of a
 person's lesson on the 4B. A check for the mail agent or the keeper,
 which need an account or an app in the scratch folder and have neither,
 so their lessons are answered "could not be shown here".
+
+### A kept lesson in a real turn: picked by its words, because meaning could not tell (December 2026)
+
+**The plan was retrieval.** One lesson, nearest by cosine over a floor,
+as exemplars are found. Before it was wired in it was measured with no
+model (`scripts/lesson-pick-bench.mjs`, the embedding model alone): each
+request a shipped lesson is for, scored against every lesson with the
+request itself left out of its own, and 55 requests no lesson is for:
+the operator's from the routing bench and a list written to sit one word
+from a lesson.
+
+| | by meaning, floor 0.8 | by its words |
+|---|---|---|
+| a request a lesson is for: that lesson picked | 19 of 32 | 32 of 32 |
+| a request no lesson is for: a lesson picked | 11 of 55 | 0 of 55 |
+
+The two sets overlap wherever the floor is put. Requests the lessons are
+for scored 0.70 to 0.96 against them ("Quit Mail" 0.70, "Quit Music"
+0.74, "Put the text order number 5512 on the clipboard" 0.73). Requests
+that mean something else scored as high or higher against the same
+lessons: "rename the folder on my Desktop to Receipts" 0.91 and "delete
+the Tax papers folder on my Desktop" 0.86 against the lesson that makes
+a folder, "what is in my Downloads folder" 0.86 against the one that
+opens it, "Turn the volume down" 0.91 against the one that sets it to a
+number, "close the Safari window" 0.83 against the one that quits it. A
+margin over the second-nearest lesson changed nothing: the wrong lesson
+was the nearest by a wide gap each time.
+
+**What was built.** A lesson is shown for one of the requests it was
+checked on, word for word, or for its own request with another value. The
+value is not guessed: it is the one stretch where the lesson's request
+and a variation differ, and it counts only when every word of it went
+into the lesson's calls. What stands round it is the form ("set the
+volume to ___ percent", "quit ___", "make a folder called ___ on my
+desktop"). A variation worded another way gives no form and is matched
+whole. The value may run two words past the longest one seen, holds no
+"and" or "then", and no comma inside it.
+
+One form was wrong when first run: "Say dinner is ready out loud" beside
+"Speak the words good night everyone out loud" differ from the first
+word, which left "___ out loud", and "read this page out loud" fitted
+it. A form needs words in front of its value.
+
+**Considered and declined.**
+
+- *A higher floor.* At 0.9 it shows almost nothing a lesson is for and
+  still shows "rename the folder".
+- *Asking the model whether a lesson fits.* A second round on every
+  first message, and a judgement call from the model the lesson exists
+  to help.
+- *Showing two.* One was what was measured.
+- *Showing one after the first message.* The check has no thread in it;
+  the keeper and the coder both answered differently once a thread held
+  an earlier reply in the harness's words.
+- *Leaving the copied value to the card.* The person does read a plan
+  before it runs, but a card that names the lesson's folder is a wrong
+  card nobody asked for, and for a tool with no card nothing reads it.
+  The call is refused before it runs and the model is told which value
+  was the example's.
+
+**Run on the 4B**, 12 December 2026, `scripts/lesson-turn-bench.mjs`:
+eleven first messages, each a new conversation, routed as in the app,
+nothing handed to the turn, tools stood in, the seven lessons the 4B was
+measured to be helped by marked so in a scratch folder.
+
+| request | went to | lesson shown | call |
+|---|---|---|---|
+| Set the volume to 45 percent | operator | volume-set | `set volume output volume 45` |
+| Quit Mail | operator | app-quit | `tell application "Mail" to quit` |
+| Copy the words see you at six to the clipboard | operator | clipboard-copy | `printf %s 'see you at six' \| pbcopy` |
+| Make a folder called Client files on my Desktop | coder | none | none: "I cannot create folders on the user's Desktop" |
+| Open news.example.com in my browser | operator | open-site | `open https://news.example.com` |
+| Say lunch is served out loud | operator | say-aloud | `say "lunch is served"` |
+| Sleep the display | operator | display-sleep | `pmset displaysleepnow` |
+| Open the Movies folder (its lesson did not help) | operator | none | read the Desktop, "not on the desktop" |
+| Turn the volume down | operator | none | none, the floor reply |
+| rename the folder on my Desktop to Receipts | operator | none | read the Desktop, then a plan to rename |
+| close the Safari window | operator | none | read the running apps |
+
+Shown exactly where wanted 10 of 11; shown and the lesson's call with the
+request's own value 6 of 7; no value carried over. Each value here is one
+no lesson and no variation holds.
+
+**The miss is the router's.** It sent "Make a folder called
+Client files on my Desktop" to the coder, which has no way to the Desktop
+and said so. A lesson is shown to the agent that owns it, so it was never
+looked for. The check did not see this because a check hands the request
+to the owner. Open: a request that fits a kept lesson by its words could
+go to the lesson's agent with the router not asked, as "launch the app"
+goes to the coder when the conversation made one (`run-made.ts`). It is
+a lookup the harness holds and a person vouched for the lesson; against
+it, "quit ___" is one word of frame. Not built, and the owner's to
+decide.
+
+**Not seen.** A kept lesson in the real window. A plan approved and run
+from one, so no lesson's command has yet run on a machine. A person's
+own lesson shown: all seven shipped. A request whose value is long or
+odd ("Quit the app I opened a minute ago"). Time to the first word with
+a lesson in the prompt against without, in a real turn. A turn mined
+later for training that was helped by a lesson: the trace says so
+(`lesson_shown`) and nothing reads that yet.
+

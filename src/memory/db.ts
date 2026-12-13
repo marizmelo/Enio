@@ -379,7 +379,6 @@ function migrate(d: Database.Database): void {
       closing     TEXT NOT NULL,
       variations  TEXT NOT NULL DEFAULT '[]',
       status      TEXT NOT NULL DEFAULT 'candidate',
-      embedding   BLOB,
       created_at  INTEGER NOT NULL,
       updated_at  INTEGER NOT NULL
     );

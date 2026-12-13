@@ -380,6 +380,111 @@ export function copiedFromLesson(args: unknown, lesson: Lesson, request: string,
   return copied;
 }
 
+/* ------------------------------------------------------------------ fits */
+
+/**
+ * Which requests a lesson is shown for: the ones it was checked on, and
+ * the same sentence with another value. Nothing nearer than that.
+ *
+ * How near a request is by meaning was measured first and does not tell
+ * the two apart (`scripts/lesson-pick-bench.mjs`): the requests a lesson
+ * is for scored 0.70 to 0.96 against it, and "rename the folder on my
+ * Desktop to Receipts" scored 0.91 against the lesson that makes a folder,
+ * "what is in my Downloads folder" 0.86 against the one that opens it. A
+ * shown example is imitated, so that is a folder made where one was to be
+ * renamed. It is the saved-script lesson again: what ends in something
+ * being done is matched exactly or not at all, small words kept.
+ *
+ * A form is a lesson's own request with its value taken out: what stands
+ * before it and what stands after. Where the value is, is not guessed. It
+ * is the one stretch where the lesson's request and one of its variations
+ * differ, and it counts only when every word of it went into the lesson's
+ * calls ("Tax papers" into the folder's name). A variation worded another
+ * way has no value anybody can point to, so it is shown for word for word
+ * and nothing else.
+ */
+export interface LessonForm {
+  before: string[];
+  after: string[];
+  /** The longest value seen in this place, in words. */
+  longest: number;
+}
+
+/** Words that make a request more than one thing to do. */
+const JOINS = new Set(["and", "then", "also", "plus", "but", "after", "before", "&"]);
+
+/** A request as words in order, nothing dropped but the marks round them. */
+const inOrder = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^\p{L}\p{N}~]+|[^\p{L}\p{N}]+$/gu, ""))
+    .filter(Boolean);
+
+const sameWords = (a: string[], b: string[]): boolean => a.length === b.length && a.every((w, i) => w === b[i]);
+
+export function formsOf(lesson: Lesson): LessonForm[] {
+  const task = inOrder(lesson.task);
+  const went = new Set(leavesOf(lesson).filter((l) => l.kind !== "label").flatMap((l) => tokens(l.text)));
+  const forms: LessonForm[] = [];
+  for (const variation of lesson.variations) {
+    const other = inOrder(variation);
+    let p = 0;
+    while (p < task.length && p < other.length && task[p] === other[p]) p++;
+    let s = 0;
+    while (s < task.length - p && s < other.length - p && task[task.length - 1 - s] === other[other.length - 1 - s]) s++;
+    const mine = task.slice(p, task.length - s);
+    const theirs = other.slice(p, other.length - s);
+    if (mine.length === 0 || theirs.length === 0) continue;
+    // The stretch that differs is the value only if all of it was used.
+    if (!mine.every((w) => tokens(w).every((t) => went.has(t)))) continue;
+    const before = task.slice(0, p);
+    const after = task.slice(task.length - s);
+    // The sentence has to open the same way: what is asked for is said
+    // first, and with nothing in front the value has swallowed it. "Say
+    // dinner is ready out loud" beside "Speak the words good night
+    // everyone out loud" left "___ out loud", which "read this page out
+    // loud" fits.
+    if (before.length === 0) continue;
+    // And something has to be left that says what is being asked.
+    if (![...before, ...after].some((w) => w.length >= 3 && !COMMON.has(w))) continue;
+    const longest = Math.max(mine.length, theirs.length);
+    const held = forms.find((f) => sameWords(f.before, before) && sameWords(f.after, after));
+    if (held) held.longest = Math.max(held.longest, longest);
+    else forms.push({ before, after, longest });
+  }
+  return forms;
+}
+
+/**
+ * Whether a lesson is for this request: `whole` when it is one of the
+ * requests the lesson was checked on, `form` when it is the lesson's own
+ * sentence with another value, null otherwise. A request that goes on to
+ * ask for something else as well is not the lesson's kind.
+ */
+export function fitsLesson(request: string, lesson: Lesson): "whole" | "form" | null {
+  const asked = inOrder(request);
+  if (asked.length === 0) return null;
+  if ([lesson.task, ...lesson.variations].some((known) => sameWords(inOrder(known), asked))) return "whole";
+  for (const form of formsOf(lesson)) {
+    const n = asked.length - form.before.length - form.after.length;
+    if (n < 1 || n > form.longest + 2) continue;
+    if (!sameWords(asked.slice(0, form.before.length), form.before)) continue;
+    if (!sameWords(asked.slice(asked.length - form.after.length), form.after)) continue;
+    const value = asked.slice(form.before.length, asked.length - form.after.length);
+    if (value.some((w) => JOINS.has(w))) continue;
+    // A comma or a full stop inside the value is a second clause.
+    const raw = request
+      .trim()
+      .split(/\s+/)
+      .filter((w) => inOrder(w).length > 0)
+      .slice(form.before.length, asked.length - form.after.length);
+    if (raw.slice(0, -1).some((w) => /[,;:.!?]$/.test(w))) continue;
+    return "form";
+  }
+  return null;
+}
+
 /* ----------------------------------------------------------------- shown */
 
 interface Msg {

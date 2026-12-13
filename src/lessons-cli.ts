@@ -6,7 +6,7 @@
  * Enio's own model and nothing else; nothing here names a provider.
  */
 
-import { cannotShow, LessonRefused, type Lesson } from "./lessons.js";
+import { cannotShow, fitsLesson, formsOf, LessonRefused, type Lesson } from "./lessons.js";
 import { cloudTurns, exportLesson, keepCandidate, lessonFromTurn, lessonRow, lessonRows, recordVerdict, setOff, setStatus, setVariations, type LessonRow } from "./lesson-store.js";
 import { checkLesson, tally, type CheckResult, type CheckRun } from "./lesson-run.js";
 import { serverIsUp } from "./model.js";
@@ -21,13 +21,20 @@ const USAGE = `  enio lessons                      every lesson, and what is kno
   enio lessons check ID [RUNS]      ask Enio's own model with the lesson and without, and keep what was found
   enio lessons keep|strike ID       one of yours: yours to show, or never
   enio lessons on|off ID            one that came with Enio
+  enio lessons for "REQUEST"        which lesson a request would be shown, and why not the others
   enio lessons score [AREA]         what the model that is running does unaided, on the tasks that came with Enio
   enio lessons export ID NAME       write one of yours into this checkout as a draft to redo and review`;
 
-/** What a lesson that passed every gate is told today. Showing one in a
- *  conversation is the next piece: until it is built this file must not
- *  say a lesson "is shown", because nothing reads `shown` yet. */
-const ready = (row: LessonRow): string => `Ready to be shown to the ${row.lesson.owner} for a request like it. (Showing a lesson in a conversation is not built yet, so today this changes no reply.)`;
+/** The sentences a lesson is shown for, as a person would read them. */
+const shownFor = (lesson: Lesson): string => {
+  const forms = formsOf(lesson).map((f) => `"${[...f.before, "…", ...f.after].join(" ")}"`);
+  return forms.length > 0 ? `the requests it was checked on, and ${forms.join(" or ")} with another value` : "the requests it was checked on, word for word";
+};
+
+/** What a lesson that passed every gate is told. It says where it is
+ *  shown, because that is narrower than "a request like it". */
+const ready = (row: LessonRow): string =>
+  `Shown to the ${row.lesson.owner} on the first message of a conversation, for ${shownFor(row.lesson)}.`;
 
 const short = (value: unknown, max = 200): string => {
   const text = typeof value === "string" ? value : JSON.stringify(value);
@@ -160,6 +167,25 @@ export async function lessonsCommand(rest: string[]): Promise<number> {
       console.log("The count compares each attempt to the lesson. It cannot tell a command that works from one with the right words: read the calls above.");
       const now = lessonRow(id, model)!;
       console.log(now.shown ? ready(now) : now.why + (now.verdict === "helps" && now.pool === "own" ? `\n  enio lessons keep ${id}` : ""));
+      return 0;
+    }
+    if (sub === "for" && id) {
+      // No model and no registry: this is the words alone. Whether the
+      // agent the request goes to holds the lesson's tools is decided in
+      // the turn, and said here as the one thing this cannot see.
+      const request = [id, ...more].join(" ");
+      const fits = lessonRows(model)
+        .map((row) => ({ row, fit: fitsLesson(request, row.lesson) }))
+        .filter((r) => r.fit !== null);
+      if (fits.length === 0) {
+        console.log("No lesson is for that request. One is shown only for a request it was checked on, or the same sentence with another value.");
+        return 0;
+      }
+      const first = fits.find((r) => r.row.shown && r.fit === "whole") ?? fits.find((r) => r.row.shown);
+      for (const { row, fit } of fits) {
+        console.log(`  ${row.lesson.id.padEnd(18)} ${fit === "whole" ? "one of its own requests" : "its sentence, another value"}`);
+        console.log(`  ${"".padEnd(18)} ${row === first?.row ? `This is the one shown, when the request is the first message and goes to the ${row.lesson.owner}.` : row.shown ? "Not shown: another fits first." : row.why}`);
+      }
       return 0;
     }
     if ((sub === "keep" || sub === "strike") && id) {

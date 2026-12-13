@@ -43,6 +43,7 @@ import {
   LessonRefused,
   OWN_ID,
   VERDICTS,
+  fitsLesson,
   leafStrings,
   notForShipping,
   ownerOf,
@@ -415,6 +416,38 @@ export function lessonRows(model: string): LessonRow[] {
 }
 
 export const lessonRow = (id: string, model: string): LessonRow | null => lessonRows(model).find((r) => r.lesson.id === id) ?? null;
+
+/* ------------------------------------------------------------------- pick */
+
+export interface Picked {
+  lesson: Lesson;
+  /** The request is one the lesson was checked on, or its sentence with
+   *  another value. */
+  fit: "whole" | "form";
+}
+
+/**
+ * The lesson to show for a request, or null. One at most: the agent's own
+ * that the running model was measured to be helped by and a person kept
+ * (`shown`), whose every tool the turn holds, and which is for this request
+ * by its words (`fitsLesson`). Word for word comes before another value,
+ * and the person's come first in the pool, so theirs wins over one that
+ * shipped. No model is asked and nothing is embedded: a machine with no
+ * lesson to show pays one query.
+ */
+export function lessonFor(request: string, owner: string, model: string, holds: (tool: string) => boolean): Picked | null {
+  if (HARNESS_CALLS_FIRST.has(owner)) return null;
+  const pool = lessonRows(model)
+    .filter((r) => r.shown && r.lesson.owner === owner && r.lesson.calls.every((c) => holds(c.name)))
+    .map((r) => r.lesson);
+  let form: Picked | null = null;
+  for (const lesson of pool) {
+    const fit = fitsLesson(request, lesson);
+    if (fit === "whole") return { lesson, fit };
+    if (fit === "form") form ??= { lesson, fit };
+  }
+  return form;
+}
 
 /* ----------------------------------------------------------------- export */
 

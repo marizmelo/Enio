@@ -242,6 +242,7 @@ enio lessons from 512         # make a lesson from one of them
 enio lessons vary mine-512 "Set the volume to 65 percent"   # the requests it is checked on
 enio lessons check mine-512   # ask your own model with the lesson and without
 enio lessons keep mine-512    # yours to show; `strike` for never
+enio lessons for "Set the volume to 45 percent"   # which lesson that request would be shown
 enio lessons score            # what your model does unaided on the tasks that came with Enio
 ```
 
@@ -264,8 +265,19 @@ enio lessons score            # what your model does unaided on the tasks that c
 - **Not for the web agent yet.** Enio searches before that agent's model
   is asked, and a lesson measured as changing nothing there.
 
-Today a kept lesson that helps is marked ready and changes no reply:
-showing one in a conversation is the next piece and is not built.
+- **A lesson is shown for its own sentence.** Once a lesson helps the
+  model that is running and you have kept it, Enio shows it to the agent
+  when the first message of a conversation is one of the requests it was
+  checked on, or the same sentence with another value: a lesson checked
+  on "Set the volume to 30 percent" and "Set the volume to 65 percent" is
+  shown for "Set the volume to 45 percent", and not for "Turn the volume
+  down". `enio lessons for "…"` says which lesson a request would get.
+  Later messages of a conversation, automations and scheduled runs are
+  never shown one.
+- **A lesson shows how, never what.** If the model answers with the
+  lesson's own folder name or number in place of yours, that call is
+  refused before it does anything.
+
 Nothing of yours leaves the machine. `enio lessons export` writes one
 lesson into a checkout of the repository as a draft, for you to redo on a
 made-up task before proposing it.

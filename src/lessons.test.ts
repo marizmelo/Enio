@@ -34,6 +34,8 @@ const { runTurn } = await import("./agent.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
 const { projectRoot } = await import("./config.js");
+const kept = await import("./lesson-store.js");
+const { currentModelId } = await import("./model-settings.js");
 type Lesson = import("./lessons.js").Lesson;
 
 after(() => {
@@ -442,6 +444,195 @@ describe("a lesson handed to a turn", () => {
     const { sent, sid } = await turn({ specialist: "researcher", lesson, withhold: ["weather"] });
     assert.equal(sent.some((messages) => shown(messages) >= 0), false);
     assert.equal(steps(sid).some((s) => s.name === "lesson_shown"), false);
+  });
+});
+
+describe("which requests a lesson is for", () => {
+  const fits = (request: string, id: string) => lessons.fitsLesson(request, byId(id));
+
+  test("the requests it was checked on, word for word, however they are cased or closed", () => {
+    for (const lesson of shipped.lessons) {
+      for (const request of [lesson.task, ...lesson.variations]) {
+        assert.equal(lessons.fitsLesson(request, lesson), "whole", request);
+        assert.equal(lessons.fitsLesson(`${request.toLowerCase()}.`, lesson), "whole", request);
+      }
+    }
+  });
+
+  test("its own sentence with another value, where its variations show which words are the value", () => {
+    assert.deepEqual(lessons.formsOf(byId("volume-set")), [{ before: ["set", "the", "volume", "to"], after: ["percent"], longest: 1 }]);
+    assert.deepEqual(lessons.formsOf(byId("desktop-folder")).map((f) => [f.before.join(" "), f.after.join(" ")]), [["make a folder called", "on my desktop"]]);
+    for (const [request, id] of [
+      ["Set the volume to 45 percent", "volume-set"],
+      ["Quit Mail", "app-quit"],
+      ["Make a folder called Client files on my Desktop", "desktop-folder"],
+      ["Open news.example.com in my browser", "open-site"],
+      ["Open the Movies folder", "open-folder"],
+      ["Say lunch is served out loud", "say-aloud"],
+      ["Copy the words see you at six to the clipboard", "clipboard-copy"],
+    ] as const) {
+      assert.equal(fits(request, id), "form", request);
+      // And nobody else's: one request, one lesson.
+      assert.deepEqual(shipped.lessons.filter((l) => lessons.fitsLesson(request, l)).map((l) => l.id), [id], request);
+    }
+  });
+
+  test("not a request that is near it and means something else", () => {
+    // Each of these was nearer its lesson by meaning than requests the
+    // lesson is for (scripts/lesson-pick-bench.mjs): 0.91, 0.86, 0.86, 0.83.
+    for (const request of [
+      "rename the folder on my Desktop to Receipts",
+      "delete the Tax papers folder on my Desktop",
+      "what is in my Downloads folder",
+      "empty the Downloads folder",
+      "close the Safari window",
+      "is Safari running",
+      "what is the volume set to",
+      "Turn the volume down",
+      "Set the brightness to 65 percent",
+      "paste the clipboard into Notes",
+      "lock the screen",
+      "open example.com/pricing and tell me the cheapest plan",
+      "bookmark example.com/pricing",
+    ]) {
+      assert.deepEqual(shipped.lessons.filter((l) => lessons.fitsLesson(request, l)).map((l) => l.id), [], request);
+    }
+  });
+
+  test("not when more is asked for, or the value runs on past anything it was checked with", () => {
+    assert.equal(fits("Quit Safari and open Mail", "app-quit"), null);
+    assert.equal(fits("Set the volume to 40 percent, then say hello out loud", "volume-set"), null);
+    assert.equal(fits("Make a folder called Tax, then one called Trips on my Desktop", "desktop-folder"), null);
+    assert.equal(fits("Quit asking me about every update that comes in today", "app-quit"), null);
+    assert.equal(fits("", "app-quit"), null);
+  });
+
+  test("a sentence that opens another way is not its sentence: the verb is never part of the value", () => {
+    // "Say dinner is ready out loud" beside "Speak the words good night
+    // everyone out loud" differ from the first word, and what is left
+    // ("… out loud") is not a form.
+    assert.deepEqual(lessons.formsOf(byId("say-aloud")).map((f) => f.before.join(" ")), ["say"]);
+    assert.equal(fits("read this page out loud", "say-aloud"), null);
+    assert.equal(fits("Shout dinner is ready out loud", "say-aloud"), null);
+  });
+
+  test("a lesson with no value is its own sentences and nothing else", () => {
+    assert.deepEqual(lessons.formsOf(byId("display-sleep")), []);
+    assert.equal(fits("Sleep the display", "display-sleep"), "whole");
+    assert.equal(fits("Put the computer to sleep", "display-sleep"), null);
+    assert.equal(fits("Sleep the display now", "display-sleep"), null);
+  });
+});
+
+describe("a lesson a person kept, in a conversation", () => {
+  type Sent = Array<{ role: string; content: unknown }>;
+  const realFetch = globalThis.fetch;
+  const plan = (n: number) => ({ name: "propose_plan", args: { summary: "Set the volume", steps: [{ summary: "Set the output volume", shell: `osascript -e 'set volume output volume ${n}'` }] } });
+  const shown = (messages: Sent) => messages.some((m) => typeof m.content === "string" && m.content.startsWith(lessons.LESSON_OPENS));
+
+  /** One operator turn against a scripted model, the Mac stood in. */
+  async function turn(request: string, replies: Array<{ name: string; args: unknown }>, overrides: Record<string, unknown> = {}, before: Array<{ role: "user" | "assistant"; content: string }> = []) {
+    const registry = await buildRegistry();
+    const made = check.standIn(registry, [check.shippedFixtures().fixtures.get("plain-mac")!], []);
+    const queue = [...replies];
+    const sent: Sent[] = [];
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (/huggingface/.test(String(url))) throw new Error("no network in tests");
+      const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: Sent; tools?: unknown[] };
+      if (body.tools?.length) sent.push(body.messages ?? []);
+      const next = body.tools?.length ? queue.shift() : null;
+      const delta = next ? { tool_calls: [{ index: 0, id: `call_${sent.length}`, function: { name: next.name, arguments: JSON.stringify(next.args) } }] } : { content: "Done." };
+      const enc = new TextEncoder();
+      return new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`)); c.enqueue(enc.encode("data: [DONE]\n\n")); c.close(); } }), { status: 200 });
+    }) as typeof fetch;
+    const sid = store.startSession();
+    const history = [...before];
+    try {
+      const result = await runTurn(request, history, registry, sid, {}, { specialist: "operator", ...overrides });
+      const steps = getDb().prepare(`SELECT s.kind, s.name, s.args, s.error FROM turn_steps s JOIN turns t ON t.id = s.turn_id WHERE t.session_id = ? ORDER BY s.seq`).all(sid) as Array<{ kind: string; name: string; args: string; error: string | null }>;
+      return { sent, result, steps, made, history };
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+  const lessonStep = (steps: Array<{ name: string; args: string }>) => steps.filter((s) => s.name === "lesson_shown").map((s) => JSON.parse(s.args).id);
+  const helps = (id: string, model = currentModelId()) => kept.recordVerdict(id, model, "helps", { without: [0, 2], with: [2, 2] });
+
+  test("is shown to nobody until this model was measured to be helped by it", async () => {
+    helps("volume-set", "some-other-model");
+    const { sent, steps } = await turn("Set the volume to 45 percent", [plan(45)]);
+    assert.ok(sent.length >= 1);
+    assert.equal(sent.some(shown), false);
+    assert.deepEqual(lessonStep(steps), []);
+  });
+
+  test("then the first message of a conversation that is its sentence is shown it, and the conversation never holds it", async () => {
+    helps("volume-set");
+    const { sent, result, steps, history } = await turn("Set the volume to 45 percent", [plan(45)]);
+    assert.ok(sent.length >= 1 && sent.every(shown), "shown on every round");
+    assert.deepEqual(lessonStep(steps), ["volume-set"]);
+    for (const messages of [result.messages, history]) {
+      assert.equal(messages.some((m) => /30 percent|An example, not part/.test(String(m.content ?? ""))), false, "the lesson's request is in no message kept");
+    }
+    assert.deepEqual(steps.filter((s) => s.kind === "tool").map((s) => [s.name, s.error]), [["propose_plan", null]]);
+  });
+
+  test("not for a request it is not for, not after a conversation has begun, not in a run nobody is at", async () => {
+    helps("volume-set");
+    const cases: Array<[string, string, Record<string, unknown>, Array<{ role: "user" | "assistant"; content: string }>]> = [
+      ["another request", "Turn the volume down", {}, []],
+      ["a second message", "Set the volume to 45 percent", {}, [{ role: "user", content: "hello" }, { role: "assistant", content: "Hello." }]],
+      ["a step of an automation", "Set the volume to 45 percent", { assembled: true }, []],
+      ["a scheduled run", "Set the volume to 45 percent", { unattended: true }, []],
+      ["a check's arm without", "Set the volume to 45 percent", { lesson: null }, []],
+    ];
+    for (const [what, request, overrides, before] of cases) {
+      const { sent, steps } = await turn(request, [plan(45)], overrides, before);
+      assert.ok(sent.length >= 1, what);
+      assert.equal(sent.some(shown), false, what);
+      assert.deepEqual(lessonStep(steps), [], what);
+    }
+  });
+
+  test("switched off, it is not shown; on again, it is", async () => {
+    helps("volume-set");
+    kept.setOff("volume-set", true);
+    assert.equal((await turn("Set the volume to 45 percent", [plan(45)])).sent.some(shown), false);
+    kept.setOff("volume-set", false);
+    assert.equal((await turn("Set the volume to 45 percent", [plan(45)])).sent.some(shown), true);
+  });
+
+  test("a call that carries the lesson's own value does not run, and the model is told why", async () => {
+    helps("volume-set");
+    const { sent, steps } = await turn("Set the volume to 45 percent", [plan(30), plan(45)]);
+    const calls = steps.filter((s) => s.kind === "tool");
+    assert.equal(calls.length, 2);
+    assert.match(String(calls[0]!.error), /Not done: .*volume 30.* is from the earlier example, not from this request/);
+    assert.equal(calls[1]!.error, null);
+    assert.match(calls[1]!.args, /volume 45/);
+    // What the model read back was the refusal, not a plan proposed.
+    const told = sent[1]!.filter((m) => m.role === "tool").map((m) => String(m.content));
+    assert.match(told.at(-1)!, /^Not done:/);
+  });
+
+  test("the lesson's own request, asked word for word, is not a copy of it", async () => {
+    helps("volume-set");
+    const { steps } = await turn("Set the volume to 30 percent", [plan(30)]);
+    assert.deepEqual(steps.filter((s) => s.kind === "tool").map((s) => s.error), [null]);
+    assert.deepEqual(lessonStep(steps), ["volume-set"]);
+  });
+
+  test("looking one up cannot cost the turn", async () => {
+    helps("volume-set");
+    getDb().exec("ALTER TABLE lesson_verdicts RENAME TO lesson_verdicts_gone");
+    try {
+      const { sent, result, steps } = await turn("Set the volume to 45 percent", [plan(45)]);
+      assert.equal(sent.some(shown), false);
+      assert.ok(result.reply.length > 0);
+      assert.deepEqual(steps.filter((s) => s.kind === "tool").map((s) => s.error), [null]);
+    } finally {
+      getDb().exec("ALTER TABLE lesson_verdicts_gone RENAME TO lesson_verdicts");
+    }
   });
 });
 

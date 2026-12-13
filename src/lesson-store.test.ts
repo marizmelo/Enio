@@ -333,6 +333,60 @@ describe("what is kept", () => {
   });
 });
 
+describe("the lesson for a request", () => {
+  const MODEL = "stand-in";
+  const all = () => true;
+  const helps = (id: string, model = MODEL) => store.recordVerdict(id, model, "helps", { without: [0, 2], with: [2, 2] });
+
+  test("is one that is shown, the agent's own, and for the request by its words", () => {
+    helps("volume-set");
+    store.setOff("volume-set", false);
+    const pick = (request: string, owner = "operator", model = MODEL, holds: (t: string) => boolean = all) => store.lessonFor(request, owner, model, holds);
+    assert.equal(pick("Set the volume to 45 percent")?.lesson.id, "volume-set");
+    assert.equal(pick("Set the volume to 45 percent")?.fit, "form");
+    assert.equal(pick("Turn the volume down to 10 percent")?.fit, "whole");
+    assert.equal(pick("Turn the volume down"), null);
+    assert.equal(pick("Set the volume to 45 percent", "generalist"), null, "another agent's");
+    assert.equal(pick("Set the volume to 45 percent", "operator", "another-model"), null, "measured on another model");
+    assert.equal(pick("Set the volume to 45 percent", "operator", MODEL, (t) => t !== "propose_plan"), null, "a tool the turn does not hold");
+    store.setOff("volume-set", true);
+    assert.equal(pick("Set the volume to 45 percent"), null, "switched off");
+    store.setOff("volume-set", false);
+  });
+
+  test("a lesson that fits and was not measured, or not kept, is not it", () => {
+    assert.equal(store.lessonFor("Quit Mail", "operator", MODEL, all), null, "unmeasured");
+    const id = approved("Set the volume to 33 percent", 33);
+    const mine = store.keepCandidate(store.lessonFromTurn(id, registry), id);
+    store.setVariations(mine.id, ["Set the volume to 71 percent"]);
+    store.recordVerdict(mine.id, MODEL, "helps", { without: [0, 1], with: [1, 1] });
+    store.setOff("volume-set", true);
+    assert.equal(store.lessonFor("Set the volume to 12 percent", "operator", MODEL, all), null, "helps, and nobody kept it");
+    store.setStatus(mine.id, "kept");
+    assert.equal(store.lessonFor("Set the volume to 12 percent", "operator", MODEL, all)?.lesson.id, mine.id);
+    store.setOff("volume-set", false);
+  });
+
+  test("a person's comes before one that came with Enio, and word for word before another value", () => {
+    const mine = store.lessonRows(MODEL).find((r) => r.pool === "own" && r.shown && r.lesson.task === "Set the volume to 33 percent")!;
+    assert.ok(mine, "kept in the test before");
+    helps("volume-set");
+    // Both fit by form: theirs.
+    assert.equal(store.lessonFor("Set the volume to 12 percent", "operator", MODEL, all)?.lesson.id, mine.lesson.id);
+    // The shipped one was checked on this very sentence; theirs fits by form.
+    const whole = store.lessonFor("Set the volume to 65 percent", "operator", MODEL, all)!;
+    assert.deepEqual([whole.lesson.id, whole.fit], ["volume-set", "whole"]);
+    store.setStatus(mine.lesson.id, "struck");
+  });
+
+  test("the researcher's is never it, whatever was found", () => {
+    helps("page-given");
+    const lesson = lessons.shippedLessons().lessons.find((l) => l.id === "page-given")!;
+    assert.equal(lessons.fitsLesson(lesson.task, lesson), "whole");
+    assert.equal(store.lessonFor(lesson.task, "researcher", MODEL, all), null);
+  });
+});
+
 describe("a lesson written into a checkout", () => {
   test("is a draft the loader passes over, with what has to be redone, and nothing is written where the shipped lessons are", () => {
     const sid = startSession();
@@ -480,6 +534,21 @@ describe("what these files may reach", () => {
     assert.deepEqual(who("lessons-cli"), ["index.ts"]);
     assert.deepEqual(who("lesson-run"), ["lessons-cli.ts"]);
     assert.deepEqual(who("lesson-check-worker"), ["lesson-run.ts"]);
-    assert.deepEqual(who("lesson-store"), ["lessons-cli.ts"]);
+    // The turn loop reads the store, for one thing: which lesson to show.
+    assert.deepEqual(who("lesson-store"), ["agent.ts", "lessons-cli.ts"]);
+    const taken = [...read("agent.ts").matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\/lesson-store\.js"/g)].flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean));
+    assert.deepEqual(taken, ["lessonFor"], "and nothing that makes, checks, keeps or exports one");
+  });
+
+  test("looking a lesson up writes nothing", () => {
+    const source = read("lesson-store.ts");
+    const from = source.indexOf("export function lessonFor");
+    const body = source.slice(from, source.indexOf("\n}\n", from));
+    assert.ok(from > 0 && body.length > 200);
+    assert.ok(!/\b(?:INSERT|UPDATE|DELETE|recordVerdict|setStatus|setOff|keepCandidate|writeFileSync)\b/.test(body));
+    const count = () => (getDb().prepare(`SELECT (SELECT COUNT(*) FROM lessons) + (SELECT COUNT(*) FROM lesson_verdicts) + (SELECT COUNT(*) FROM lesson_switches) AS n`).get() as { n: number }).n;
+    const before = count();
+    store.lessonFor("Set the volume to 45 percent", "operator", "stand-in", () => true);
+    assert.equal(count(), before);
   });
 });

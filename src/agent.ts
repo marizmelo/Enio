@@ -12,7 +12,8 @@ import type { Skill } from "./skills.js";
 import { replacesWholeFile, safePath, sameFileThere, SAME_AS_BEFORE } from "./tools/fs.js";
 import { runsWhatItMade } from "./run-made.js";
 import { writesAsCalls, WRITE_TOOLS, type TracedTurn } from "./earlier-writes.js";
-import { lessonAsCalls, type Lesson } from "./lessons.js";
+import { copiedFromLesson, lessonAsCalls, type Lesson } from "./lessons.js";
+import { lessonFor } from "./lesson-store.js";
 import { filesToReadFirst, onlyGreets, sourceFiles } from "./made-project.js";
 import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
@@ -591,6 +592,8 @@ export interface TurnOverrides {
    * A lesson to show this turn's agent as the calls it was (lessons.ts),
    * just before the message. Harness-set, by the replay that measures
    * whether a lesson helps: an object shows that one, null shows none.
+   * Left out, a conversation's own first message looks up the one a
+   * person kept for a request like it (lessonFor in lesson-store.ts).
    * Shown only to the agent that owns it and holds every tool it calls,
    * and never on a cloud turn, which does not pass through where it is
    * put in.
@@ -3294,10 +3297,37 @@ async function runTurnInner(
   // message: `history` never holds it, so nothing that reads what the
   // person said can read an example's recipient or day as theirs. The
   // same text on every round of the turn, so nothing read is read again.
-  const lesson = overrides.lesson && specialistName === overrides.lesson.owner ? overrides.lesson : null;
+  let lesson = overrides.lesson && specialistName === overrides.lesson.owner ? overrides.lesson : null;
+  // Handed none, a conversation's own turn looks one up (lessonFor): a
+  // lesson a person kept, that the model running was measured to be helped
+  // by, and that is for this request by its words. Not in a step of an
+  // automation or a run nobody is at, where the words are assembled and
+  // nobody reads the card. And only for a first message: a lesson was
+  // measured with nothing before it, and what a thread does to it is not
+  // known. A cloud turn never comes this way. Whether to look is settled
+  // here, while `history` is still what came before this message; the
+  // looking waits for the first round, when the tools the turn holds are
+  // known.
+  let lookUp =
+    overrides.lesson === undefined &&
+    !cloud &&
+    !overrides.assembled &&
+    !overrides.unattended &&
+    Boolean(specialistName) &&
+    !history.some((m) => m.role === "user" || m.role === "assistant");
   let lessonShown = false;
   const shownAs = (messages: Message[]): Message[] => {
     const earlier = earlierAsCalls(messages);
+    if (lookUp) {
+      lookUp = false;
+      // Looking one up must not be able to cost the turn: with anything
+      // wrong, there is no lesson.
+      try {
+        lesson = lessonFor(userInput, specialistName, currentModelId(), (tool) => allowedToolNames.has(tool))?.lesson ?? null;
+      } catch {
+        lesson = null;
+      }
+    }
     if (!lesson || !lesson.calls.every((c) => allowedToolNames.has(c.name))) return earlier;
     const at = earlier.indexOf(thisTurn);
     if (at < 0) return earlier;
@@ -3476,7 +3506,33 @@ async function runTurnInner(
           return null; // refused for its JSON a line later
         }
       })();
-      const { output, name, ran, final, widget } = wrongDay
+      // A value taken from the lesson shown and not from the request: the
+      // example's folder name, its number, its address. A lesson teaches
+      // how a thing is done and must never supply what it is done to, so
+      // the call does not run. Exact, as the day and the address are:
+      // a word the lesson's request said, that this request does not say
+      // and nothing read this turn holds.
+      const fromLesson = ((): string[] => {
+        if (!lesson || !lessonShown) return [];
+        try {
+          const args = JSON.parse(call.function.arguments || "{}") as unknown;
+          const seen = steps.map((st) => (ranTool(st) ? String(st.output ?? "") : "")).join("\n");
+          return copiedFromLesson(args, lesson, userInput, seen);
+        } catch {
+          return []; // refused for its JSON a line later
+        }
+      })();
+      const { output, name, ran, final, widget } = fromLesson.length > 0
+        ? {
+            output:
+              `Not done: ${fromLesson.join("; ")} is from the earlier example, not from this request. ` +
+              `The example shows how it is done; what it is done to is in the request. Call ${sendName ?? call.function.name} again with the request's own values.`,
+            name: sendName ?? call.function.name,
+            ran: false,
+            final: undefined,
+            widget: undefined,
+          }
+        : wrongDay
         ? {
             output: `Not added: ${wrongDay} Call ${sendName} again with the right date.`,
             name: sendName ?? call.function.name,

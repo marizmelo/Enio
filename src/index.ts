@@ -2028,6 +2028,7 @@ enio — a local agent with tools and persistent memory
   enio lessons            what Enio's model has been shown how to do, and what a check found
   enio lessons from [TURN]   make a lesson from a reply a cloud model gave
   enio lessons check ID   ask Enio's own model with the lesson and without
+  enio lessons for "REQUEST"   which lesson a request would be shown
   enio lessons keep|strike|on|off ID    ·    enio lessons score    ·    enio lessons export ID NAME
   enio models             list downloaded models and their sizes
   enio models use ID      select one — switches the running server, or takes effect next start

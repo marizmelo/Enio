@@ -369,8 +369,51 @@ call). Not measured: a lesson shown for a request it does not fit, any
 thread, more than one call, any agent but the operator, any other model.
 The judge compares an attempt to the lesson and cannot tell a command
 that works from one with the right words, so every check prints its
-calls: read them, not the count. Not built yet: showing a kept lesson in
-a real turn (nothing reads `shown` today), the window, rows for training.
+calls: read them, not the count. Not built yet: the window, rows for
+training.
+
+**A kept lesson is shown for its own sentence and nothing nearer.** The
+first message of a conversation looks one up (`lessonFor`, read by the
+turn loop at its first round): a lesson whose row says `shown`, of the
+agent the turn went to, whose every tool the turn holds, and which is for
+this request by its words (`fitsLesson` in `lessons.ts`). That is one of
+the requests it was checked on, word for word, or the lesson's own
+request with another value where a variation shows which words are the
+value ("Set the volume to … percent"). Six things not to undo. Never by
+meaning: that was the design, and measured it does not tell a request a
+lesson is for from one beside it. By cosine, requests the lessons are for
+scored 0.70 to 0.96 against them, and "rename the folder on my Desktop
+to Receipts" scored 0.91 against the lesson that makes a folder; at a
+floor of 0.8 it missed 13 of the 32 requests the lessons are for and
+showed a lesson for 11 of 55 that none fits, where exact words show one
+for 32 of 32 and 0 of 55 (`scripts/lesson-pick-bench.mjs`, no model
+needed). A shown example is
+imitated, so this is the saved-script lesson again: matched exactly or
+not at all, small words kept, and nothing asked "and then" something
+else. A form with nothing in front of its value is not a form: the verb
+was in the value, and "read this page out loud" fitted the lesson that
+says a sentence. One lesson at most, the person's before one that
+shipped, word for word before another value. First messages only, and
+never a step of an automation, a run nobody is at, a cloud turn or a
+check's own turn: it was measured with nothing before it. The
+conversation never holds it (`history` is not touched), so nothing that
+reads what the person said reads an example's folder or number as
+theirs. A call that carries the lesson's value and not the request's
+does not run (`copiedFromLesson`, in front of `executeCall` with the day
+and the address): a lesson teaches how and must never supply what. And
+looking one up cannot cost a turn: anything wrong is no lesson, which a
+test holds by taking a table away. The loop takes `lessonFor` from the
+store and nothing that makes, checks, keeps or exports one;
+`lesson-store.test.ts` reads the import. Run on the 4B routed as in the
+app, eleven first messages, tools stood in
+(`scripts/lesson-turn-bench.mjs`): shown exactly where wanted 10 of 11,
+and the call was the lesson's with the request's value 6 of 7. The miss
+was the router's: "Make a folder called Client files on my Desktop" went
+to the coder, which refused, and a lesson is shown only to the agent it
+is for. Do not fix that by moving the router's examples for one
+sentence. Not seen: a kept lesson in the real window, a card approved
+and run from one, a person's own lesson shown (every one here shipped),
+any turn after the first.
 
 **An app is opened when the person asked for it; otherwise it is
 proposed.** The harness marks every `open_app` call in a conversation with
@@ -1750,7 +1793,7 @@ src/
   teach.ts        a reply put to a bigger model: the file from the trace, the verdict read off the answer
   lessons.ts      what a lesson is: the format, where each value came from, how one is shown as calls
   lesson-check.ts stand-in tools for a replay, and the judge that reads an attempt against a lesson
-  lesson-store.ts a lesson read off a cloud turn's trace; what is kept, the verdict per model, the export
+  lesson-store.ts a lesson read off a cloud turn's trace; what is kept, the verdict per model, which one a request is shown, the export
   lesson-run.ts   starts a check in its own process on a scratch folder (lesson-check-worker.ts is that process)
   lessons-cli.ts  enio lessons: the person's commands; nothing else reaches a check, a keep or an export
   tasks.ts        scheduler
