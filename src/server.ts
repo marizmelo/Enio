@@ -1292,10 +1292,13 @@ async function handle(
 
   if (url.pathname === "/pipelines/compose" && req.method === "POST") {
     const body = JSON.parse((await readBody(req)) || "{}");
+    // `examples: "none"` composes with no example shown, for the bench that
+    // asks the same request both ways (scripts/compose-example-bench.mjs).
     const composed = await composePipeline(
       String(body?.prompt ?? ""),
       registry,
       mentionContext(registry).servers,
+      body?.examples === "none" ? [] : undefined,
     );
     // Stores nothing: the draft goes straight to the canvas, where a bad
     // compose costs a glance and an edit rather than an action.

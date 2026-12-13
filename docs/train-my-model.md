@@ -98,6 +98,15 @@ conversation. Making, checking and keeping a lesson happen on this
 machine. A practice conversation stays in History, marked **Practice**,
 and is left out of memory and of the suggestions for what to automate.
 
+## Automations
+
+Describing an automation is taught another way, by one that worked. Under
+**Automations**, with a cloud model answering your conversations, Compose
+can have it draft the steps after showing you what is sent. Save it and
+run it once, and it becomes an example Enio's own model is shown the next
+time you describe one. More in
+[Automations](pipelines.md#having-a-cloud-model-draft-one).
+
 To propose one of your lessons for everybody, see
 [Contributing a lesson](contributing-lessons.md).
 

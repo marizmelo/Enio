@@ -1579,6 +1579,11 @@ export function App() {
         task={trainTask}
         onPractice={openPractice}
         onOpenConversation={openPractice}
+        onAutomations={() => {
+          setTrainOpen(false);
+          setTrainTask("");
+          setPipelinesOpen(true);
+        }}
       />
       <MemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} />
       <NotesDialog

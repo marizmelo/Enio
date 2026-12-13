@@ -42,6 +42,14 @@ export const savePipelineAsSkill = (id) =>
   call(`/pipelines/${id}/skill`, { method: "POST" }).then((d) => d.skill);
 export const composePipeline = (prompt) =>
   call("/pipelines/compose", { method: "POST", body: JSON.stringify({ prompt }) });
+/** What a cloud model would be sent to draft this, the mark of that text,
+ *  and who holds a key. Sends nothing. */
+export const previewAutomation = (prompt) =>
+  call("/pipelines/compose/preview", { method: "POST", body: JSON.stringify({ prompt }) });
+/** One billed request to the provider named, for the text that was shown.
+ *  Returns the draft graph and stores nothing. `signal` ends it. */
+export const draftAutomation = (prompt, by, shown, signal) =>
+  call("/pipelines/compose/cloud", { method: "POST", body: JSON.stringify({ prompt, by, shown }), signal });
 /** An automation changed by describing the change. Returns the proposed
  *  graph ({ nodes, edges }) and stores nothing; a refusal is thrown with
  *  the server's reason, like every other call here. */

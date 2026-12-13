@@ -284,7 +284,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/permissions` | Which macOS grants Enio holds. | `src/server.ts` |
 | `/personality` | Enio's manner. | `src/routes/personality-routes.ts` |
 | `/ping` | Whether the agent is up. The one path that needs no token, and it says nothing else. | `src/server.ts` |
-| `/pipelines` | Automations: saving, drafting from words, revising, running, stopping, past runs. | `src/server.ts` |
+| `/pipelines` | Automations: saving, drafting from words, revising, running, stopping, past runs. | `src/routes/automation-author-routes.ts`, `src/server.ts` |
 | `/plans` | Computer plans: the pending ones, testing a step, revising, approving, saving as a script. | `src/routes/plans-routes.ts` |
 | `/project` | The project open now, and closing it. | `src/server.ts` |
 | `/projects` | Projects: making, changing, opening, attaching folders. | `src/server.ts` |

@@ -272,6 +272,23 @@ shaped by, alongside the few that ship with Enio (`examples/automations/`).
 The compose prompt you typed rides along as the automation's description, so
 the composer knows what request each flow answers.
 
+### Having a cloud model draft one
+
+If a cloud model answers your conversations (the model menu at the foot of
+the window), **Compose** offers to have it draft the steps. Nothing is sent
+by that press: you are shown the whole text first. It holds Enio's
+instructions, the list of steps an automation can use on this computer,
+and your description. None of your saved automations, accounts or app
+data is in it. **Send** makes one billed request, and the draft lands on
+the canvas like any other; **Use Enio's own model** composes it locally
+instead. If the provider fails, nothing is drafted and Enio's own model is
+not asked in its place.
+
+Once you save that automation and it runs successfully, it is one of the
+examples Enio's own model is shown, so a flow a bigger model worked out
+can teach the local one to compose the next. Whether it does has not been
+measured yet.
+
 An automation that was saved but never ran teaches nothing, and a failed run
 doesn't count — abandoned drafts and broken flows must not shape the next
 draft. It is the saved-script rule again: reality vouches, not saving.

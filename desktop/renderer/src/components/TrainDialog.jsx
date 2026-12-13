@@ -46,7 +46,7 @@ const argText = (args) => {
   return text.length > 260 ? `${text.slice(0, 260)}…` : text;
 };
 
-export function TrainDialog({ open, onOpenChange, task = "", onPractice, onOpenConversation }) {
+export function TrainDialog({ open, onOpenChange, task = "", onPractice, onOpenConversation, onAutomations }) {
   const [tab, setTab] = useState("exercises");
   const [data, setData] = useState(null);
   const [practice, setPractice] = useState([]);
@@ -169,6 +169,21 @@ export function TrainDialog({ open, onOpenChange, task = "", onPractice, onOpenC
               onSee={() => setTab("lessons")}
             />
             <Score areas={data?.areas ?? []} shipped={shipped} job={job} running={running} onScore={(area) => act(async () => setJob(await scoreModel(area)))()} onStop={act(async () => setJob(await stopJob()))} />
+            {/* Automations are taught another way, and it is not a lesson:
+                the composer's examples are the automations that have run. */}
+            <section className="flex flex-col gap-2 rounded-md border p-3" data-testid="train-automations">
+              <h3 className="text-sm font-medium">Automations</h3>
+              <p className="text-xs leading-snug text-muted-foreground">
+                Describing an automation is taught by one that worked. Under Automations, describe what you want; with a cloud model answering your
+                conversations it can draft the steps, after showing you what it is sent. Save it and run it once, and it becomes an example Enio's
+                own model is shown the next time you describe one.
+              </p>
+              <div>
+                <Button size="sm" variant="outline" onClick={onAutomations}>
+                  Open Automations
+                </Button>
+              </div>
+            </section>
           </TabsContent>
 
           <TabsContent value="lessons" className="min-h-0 overflow-y-auto pr-1">

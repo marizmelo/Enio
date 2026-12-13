@@ -2032,7 +2032,7 @@ describe("nothing but a person's press reaches it", () => {
     assert.ok(imports("apps/author.ts").includes("cloud.ts") && imports("apps/author.ts").includes("apps/drafts.ts"), "and their imports are read");
   });
 
-  test("a send of a file, a draft or a described change to a cloud model is written in three places only", () => {
+  test("a send of a file, a draft or a described change to a cloud model is written in four places only", () => {
     // By the bare word, wherever it stands: in an import, taken off `await import(…)`, in a
     // comment. Read only where it was imported by name or called on the module, a tool could
     // take a sender four other ways and this passed. A file that only talks about one is on the
@@ -2040,7 +2040,9 @@ describe("nothing but a person's press reaches it", () => {
     const naming = (word: string): string[] => code.filter((file) => new RegExp(`\\b${word}\\b`).test(source(file))).sort();
     // The third is a change to an app described in words, when the press named a provider
     // (apps/revise-app.ts): what it sends, and that it sends once, is held in app-revise.test.ts.
-    assert.deepEqual(naming("askProvider"), ["apps/author.ts", "apps/revise-app.ts", "cloud.ts", "handoffs.ts"]);
+    // The fourth is an automation drafted when the press named a provider (automation-author.ts):
+    // what it sends, once, and who may reach it, is held in automation-author.test.ts.
+    assert.deepEqual(naming("askProvider"), ["apps/author.ts", "apps/revise-app.ts", "automation-author.ts", "cloud.ts", "handoffs.ts"]);
     // The other two ways out of cloud.ts: the hand-off's send, and what both go through.
     assert.deepEqual(naming("sendToCloud"), ["cloud.ts", "routes/cloud-routes.ts"]);
     assert.deepEqual(naming("callApi"), ["cloud.ts"]);

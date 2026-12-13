@@ -48,6 +48,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { listAccounts } from "@/lib/accounts";
 import {
   composePipeline,
+  draftAutomation,
+  previewAutomation,
   deletePipeline,
   getPipeline,
   listPipelines,
@@ -64,7 +66,8 @@ import {
 } from "@/lib/pipelines";
 import { automationChanges, edgesDiffer, planChanges } from "@/lib/changes";
 import { APP_STEP_HINTS, appsForStep, automationsByKind, groupAbilities, namesApp, outsideApp, planGroups, unavailableWord } from "@/lib/palette";
-import { listApps, undoChange } from "@/lib/apps";
+import { listApps, listWriters, undoChange } from "@/lib/apps";
+import { CLOUD_CHANGED } from "@/lib/cloud";
 import { ChangeProposal } from "@/components/ChangeProposal";
 import { clearSchedule, listTasks, setSchedule } from "@/lib/tasks";
 import { DAY_NAMES, composeSchedule, describeSchedule, parseSchedule } from "@/lib/schedule";
@@ -700,14 +703,59 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setRefit((n) => n + 1);
   };
 
-  const compose = async () => {
+  // Who answers the conversation, which is who Compose offers to ask. A
+  // cloud model is never asked by Compose alone: the press shows what
+  // would be sent, and Send is the press that sends it.
+  const [writer, setWriter] = useState(null);
+  const [outgoing, setOutgoing] = useState(null);
+  const sending = useRef(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    let on = true;
+    const read = () =>
+      listWriters().then(
+        ({ authors, current }) => on && setWriter(authors.find((a) => a.id === current && a.kind === "api") ?? null),
+        () => on && setWriter(null),
+      );
+    read();
+    window.addEventListener(CLOUD_CHANGED, read);
+    return () => {
+      on = false;
+      window.removeEventListener(CLOUD_CHANGED, read);
+    };
+  }, [open]);
+
+  const lookFirst = async () => {
+    if (!prompt.trim() || !writer) return;
+    setBusy(true);
+    setError("");
+    try {
+      const preview = await previewAutomation(prompt);
+      setOutgoing({ text: preview.text, shown: preview.shown, prompt, by: writer });
+    } catch (err) {
+      setError(String(err?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const compose = async (cloud = null) => {
     if (!prompt.trim()) return;
     leaveCanvas();
     setBusy(true);
     setError("");
     try {
-      const draft = await composePipeline(prompt);
+      let draft;
+      if (cloud) {
+        sending.current = new AbortController();
+        setAsking(true);
+        draft = await draftAutomation(cloud.prompt, cloud.by.id, cloud.shown, sending.current.signal);
+      } else {
+        draft = await composePipeline(prompt);
+      }
       if (!draft.ok) throw new Error(draft.reason);
+      setOutgoing(null);
       toFlow(
         draft.nodes.map((n) => ({ ...n, position: undefined })),
         draft.edges,
@@ -723,8 +771,10 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       setArtifacts([]);
       setView("canvas");
     } catch (err) {
-      setError(String(err?.message ?? err));
+      setError(sending.current?.signal.aborted ? "Stopped. Nothing was drafted." : String(err?.message ?? err));
     } finally {
+      sending.current = null;
+      setAsking(false);
       setBusy(false);
     }
   };
@@ -1116,7 +1166,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
               className="flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                compose();
+                if (writer) lookFirst();
+                else compose();
               }}
             >
               <input
@@ -1124,13 +1175,50 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                 className="min-w-0 flex-1 rounded-md border bg-transparent px-3 py-2 text-sm"
                 placeholder="Describe a flow — e.g. research a topic and write a document about it"
                 value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
+                onChange={(e) => {
+                  setPrompt(e.target.value);
+                  // What was shown is for the words it was fetched for.
+                  setOutgoing(null);
+                }}
               />
               <Button type="submit" disabled={busy || !prompt.trim()} className="gap-1">
                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
                 Compose
               </Button>
             </form>
+            <p className="text-[11px] leading-snug text-muted-foreground" data-testid="compose-writer">
+              {writer
+                ? `Drafted by ${writer.name} (${writer.model}), the cloud model that answers your conversations. You are shown what is sent first.`
+                : "Drafted by Enio's own model, on this computer."}{" "}
+              An automation you save and run once becomes an example Enio's own model is shown the next time you describe one.
+            </p>
+            {outgoing && (
+              <div className="flex flex-col gap-2 rounded-md border p-3" data-testid="compose-outgoing">
+                <p className="text-xs">
+                  This is everything {outgoing.by.name} is sent. It is a billed request. Nothing you saved and nothing from your apps or accounts is in it.
+                </p>
+                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded bg-muted p-2 text-[11px] leading-snug">{outgoing.text}</pre>
+                <div className="flex flex-wrap gap-2">
+                  {asking ? (
+                    <Button size="sm" variant="outline" onClick={() => sending.current?.abort()}>
+                      Stop
+                    </Button>
+                  ) : (
+                    <>
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => setOutgoing(null)}>
+                        Cancel
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => compose()}>
+                        Use Enio's own model
+                      </Button>
+                      <Button size="sm" disabled={busy} onClick={() => compose(outgoing)}>
+                        Send to {outgoing.by.name}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="min-h-0 flex-1 overflow-y-auto rounded-md border">
               {saved.length === 0 ? (

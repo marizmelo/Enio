@@ -270,9 +270,11 @@ exported keys (`tools/shell.ts`), which is a guard against the one-line read,
 not a wall: that tool runs as the person. Do not claim more than that. A hand-off run
 through a key (`startApiRun` in `handoffs.ts`) is the same job as one run
 through the person's own CLI agent: the reviewed file is what leaves, and a
-person pressed the button. There are three other sends, and each has its own
+person pressed the button. There are four other sends, and each has its own
 entry below: a draft of an app or a described change to one, held to the same and to more ("No cloud
-model stands behind Enio's own"), a picture for a photo face, which asks
+model stands behind Enio's own"), a draft of an automation, held as an
+app's is ("An automation can be drafted by a cloud model the press
+names"), a picture for a photo face, which asks
 for an image and has a sender of its own ("The pictures a photo face is
 made from can be asked of an image model"), and the conversation itself while a person
 has a cloud model turned on for it ("A cloud model answers the conversation
@@ -1158,15 +1160,56 @@ and it goes over things made by hand only when the press says `replace`.
 It goes with its draft, with nothing said, when the draft is added or
 discarded (`dropRun`), and it does not outlive a restart, which is known
 and left. `app-author.test.ts` holds that a send of a file, a draft or a
-described change is written in three places only, the hand-off, the author
-and `revise-app.ts` (its own entry, below), that a picture for a face is
-asked for in a fourth by a sender of its own (`askForPicture`, one caller,
+described change is written in four places only, the hand-off, the author,
+`revise-app.ts` (its own entry, below) and `automation-author.ts` (an
+automation's draft, its own entry), that a picture for a face is
+asked for in a fifth by a sender of its own (`askForPicture`, one caller,
 `avatar-generate.ts`), and that nothing
 a tool, a turn, an automation or a schedule can reach leads to any of them: of
 everything those reach, the turn loop reaches `cloud.ts` through one file,
 `cloud-chat.ts`, which takes from it the one request a chat turn makes. Do
 not add another, a fallback, a writer chosen or remembered in the editor,
 or a CLI agent as the writer.
+
+**An automation can be drafted by a cloud model the press names, and a
+draft that ran teaches Enio's own composer.** Compose in the Automations
+dialog asks Enio's own model, as before. With a cloud model answering the
+conversation, the window offers that provider instead, and then Compose is
+two presses: the first fetches the text that would be sent and shows it,
+the second sends it (`src/automation-author.ts`, `POST
+/pipelines/compose/preview` and `/pipelines/compose/cloud`). This is the
+app author's rule again, and seven things hold it. What leaves is the text
+of one function, `automationText`: fixed instructions, the steps an
+automation may hold on this machine (Enio's own sentences from
+`ABILITIES`, which does say which abilities are set up), and the request,
+one line of 500 characters at most. No saved automation, no example, no
+account, no app's name, no row. The press names the text by its mark and
+one whose mark is not the text's sends nothing. The provider is named in
+the press (`by`) from those that hold a key; the route passes it on and
+picks nothing, the file never reads who answers chat, and a press that
+names nobody is refused. Once, with no second asking and no fallback to
+Enio's own model, and the sentence says so; one draft at a time for the
+whole agent, because each is billed. The reply is read by the reader
+Enio's own composer uses (`readComposed`: the closed list of abilities,
+the wiring rule, `validatePipeline`) and is not mended: a paid answer that
+does not parse is a failed draft. Each step's prompt is made one line,
+defanged and cut before it is kept, because it will be put to Enio's own
+model as an instruction. And nothing is saved, run or scheduled by a
+draft: it goes to the canvas. `automation-author.test.ts` walks the
+sources: one route imports the file, nothing a tool, a turn, an automation
+or a schedule reaches leads to it, and `pipelines.ts`, which all of those
+reach, takes nothing from it. Whoever holds the bearer token can start
+one; `docs/remote-access.md` says so. The teaching is what was already
+there: an automation saved and run once is an example Enio's own composer
+is shown (`loadPipelineExamples`), whoever drafted it. Whether that helps
+is not measured: `composePipeline` takes its examples as a parameter so
+one request can be composed with and without
+(`scripts/compose-example-bench.mjs`, written and unrun). Run it on
+requests that are not a saved one's own, and read the graphs. Not run
+against a real provider: the tests use a stand-in, and the window was
+driven as far as the text shown and Cancel. Not built: a described change
+to an automation by a cloud model, and a press of Show how that names its
+own provider (the owner's to ask for).
 
 **A cloud model answers the conversation only while a person has it turned
 on, and every gate holds under it.** The owner's ask: use Enio with a
@@ -1858,6 +1901,7 @@ src/
   apps/versions.ts  what an app has been: kept versions, ids ever held, whether it can be changed
   apps/change.ts  the review of a change counted from the rows, Approve, Undo last change
   apps/revise-app.ts  a change described in words: handles, edits, what cannot be asked
+  (automation-author.ts  an automation drafted by a cloud model a press named: the one text, its mark, the one send)
   apps/automation.ts  the automation an app owns: made on Add, its schedule, deleted with the app
   apps/owner.ts   which app an automation belongs to, and what a scheduled run of it tells the person
   apps/run-ask.ts "run <app>" read off the words, and what the conversation is told about the run

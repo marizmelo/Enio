@@ -11867,3 +11867,54 @@ lesson's command once on a real machine, and the template asks. Of the
 eight computer lessons that ship, none has been run that way yet, and none
 has a verdict in its file: `measured` is empty in all of them, so on a new
 install every shipped lesson is unmeasured until its owner checks it.
+
+### An automation drafted by a cloud model: a fifth send, written like the app author's (December 2026)
+
+The last area of Train my model. A lesson is one agent's calls, and an
+automation is several agents' work, so it is not a lesson: it is taught by
+the mechanism that was already there, a saved automation that ran once
+being an example for the composer. What was missing was a better first
+draft than the 4B's.
+
+**Built.** `src/automation-author.ts`: one text function, a preview, a
+mark, `by` named in the press, one request, no fallback, one at a time.
+The window's Compose shows the text first when a cloud model answers the
+conversation, with Send, Use Enio's own model and Cancel. The composer's
+reply reader was split out of `composePipeline` so both writers are read
+by one function, and `composePipeline` takes its examples as a parameter.
+Enio's own composer prompt was moved and not reworded: the diff of its
+lines is empty.
+
+**Not in `pipelines.ts`.** Everything a step, a schedule or a tool
+reaches imports that file, and `app-author.test.ts` holds it out of reach
+of a sender. So the send has a file of its own that imports the composer's
+reader, and the composer imports nothing back.
+
+**No examples in what is sent.** Enio's own composer is shown the
+person's saved automations. A provider is not: their names and prompts
+are the person's, and a frontier model does not need them. The list of
+abilities is sent because the draft has to be made of steps this machine
+has; it does say which are set up.
+
+**Two presses, not a menu.** The app editor shows what leaves beside its
+button. The compose box is one line, so the text is fetched by the first
+press and Send is the second. A press that sent at once, because cloud
+chat happened to be on, was the alternative and is the thing every send
+here is written to prevent.
+
+**Not mended.** Enio's reply is repaired because repair is its normal
+path. A provider's reply that does not parse, names a step nobody has, or
+is the empty graph the instructions allow for "cannot be done", is a
+failed draft with a sentence, and Enio's own model is not asked instead.
+
+**Not built.** A described change to an automation by a cloud model. A
+check in the window that composes a variation with and without the saved
+example: `scripts/compose-example-bench.mjs` does it from a terminal. The
+press of Show how that names its own provider, so that cloud chat need
+not be on: the plan left it to the owner after using the window.
+
+**Not known.** Whether a saved automation helps the 4B compose the next
+one at all; the bench is written and unrun. What a real provider answers
+to these instructions: every test uses a stand-in, and the window was
+driven as far as the text shown, at 800 and 375 wide, and Cancel. Send
+was not pressed, since the only key there was made up.

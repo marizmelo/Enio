@@ -699,10 +699,83 @@ export interface ComposeResult {
  * an invented ability a refusal rather than a coercion. The result renders on
  * the canvas for the user to edit -- a bad compose costs a glance.
  */
+/** What the composer may pick from, as the lines its instructions list. */
+export function composerMenu(ids: string[]): string {
+  return ABILITIES.filter((a) => ids.includes(a.id))
+    .map((a) => `- ${a.id}: ${a.description}`)
+    .join("\n");
+}
+
+/** The longest request a composer is shown. */
+export const COMPOSE_REQUEST_MAX = 500;
+
+/**
+ * A composer's reply read into a graph, or the reason it is not one. One
+ * reader for whoever wrote the reply (automation-author.ts is the other
+ * caller): the closed list of abilities, the wiring rule and
+ * validatePipeline are the same for both.
+ *
+ * `repair` mends JSON that does not parse. It is for Enio's own model,
+ * where a mended reply is the normal path; a reply somebody paid for that
+ * does not parse is a failed draft and is not guessed at.
+ */
+export function readComposed(content: string, ids: string[], opts: { repair: boolean } = { repair: true }): ComposeResult {
+  const schema = z.object({
+    nodes: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          ability: z.enum(ids as [string, ...string[]]),
+          prompt: z.string().min(1),
+        }),
+      )
+      .min(1)
+      .max(8),
+    edges: z.array(z.object({ from: z.string(), to: z.string() })).default([]),
+  });
+  try {
+    const match = /\{[\s\S]*\}/.exec(content);
+    if (!match) return { ok: false, reason: "The composer returned nothing usable." };
+    const parsed = schema.safeParse(JSON.parse(opts.repair ? repairJson(match[0]) : match[0]));
+    if (!parsed.success) {
+      return { ok: false, reason: "The composer named an ability that does not exist." };
+    }
+
+    const nodes: PipelineNode[] = parsed.data.nodes.map((n) => ({
+      id: n.id,
+      abilityId: n.ability,
+      prompt: n.prompt,
+    }));
+    // Invalid edges are dropped rather than failing the compose: a partially
+    // wired graph on an editable canvas is still useful, where a refusal is
+    // a blank one.
+    const nodeIds = new Set(nodes.map((n) => n.id));
+    const edges = parsed.data.edges.filter((e) => {
+      if (!nodeIds.has(e.from) || !nodeIds.has(e.to) || e.from === e.to) return false;
+      const from = getAbility(nodes.find((n) => n.id === e.from)!.abilityId)!;
+      const to = getAbility(nodes.find((n) => n.id === e.to)!.abilityId)!;
+      return from.outputs.some((p) => to.inputs.includes(p));
+    });
+    const valid = validatePipeline(nodes, edges);
+    if (!valid.ok) return { ok: false, reason: valid.reason };
+    return { ok: true, nodes, edges };
+  } catch (err) {
+    return { ok: false, reason: (err as Error).message };
+  }
+}
+
+/**
+ * `examples` is what the composer is shown as few-shot: left out, the
+ * nearest of the shipped examples and the automations that have run. It is
+ * a parameter so that the same request can be composed with and without an
+ * example (scripts/compose-example-bench.mjs): whether a saved automation
+ * teaches the composer is a thing to measure, not to assume.
+ */
 export async function composePipeline(
   prompt: string,
   registry: Registry,
   servers: string[],
+  examples?: PipelineExample[],
 ): Promise<ComposeResult> {
   const want = prompt.trim();
   if (!want) return { ok: false, reason: "Say what the pipeline should do." };
@@ -710,10 +783,8 @@ export async function composePipeline(
   const ids = composableAbilityIds(registry, servers);
   if (ids.length === 0) return { ok: false, reason: "No abilities are configured yet." };
 
-  const menu = ABILITIES.filter((a) => ids.includes(a.id))
-    .map((a) => `- ${a.id}: ${a.description}`)
-    .join("\n");
-  const fewShot = nearestExamples(want)
+  const menu = composerMenu(ids);
+  const fewShot = (examples ?? nearestExamples(want))
     .map(
       (e) =>
         `Request: ${e.prompt}\n` +
@@ -739,50 +810,12 @@ export async function composePipeline(
         `- Each step's prompt is guidance in plain words, not code.\n\n` +
         (fewShot ? `Examples:\n${fewShot}` : ""),
     },
-    { role: "user", content: want.slice(0, 500) },
+    { role: "user", content: want.slice(0, COMPOSE_REQUEST_MAX) },
   ];
-
-  const schema = z.object({
-    nodes: z
-      .array(
-        z.object({
-          id: z.string().min(1),
-          ability: z.enum(ids as [string, ...string[]]),
-          prompt: z.string().min(1),
-        }),
-      )
-      .min(1)
-      .max(8),
-    edges: z.array(z.object({ from: z.string(), to: z.string() })).default([]),
-  });
 
   try {
     const result = await complete(messages, [], {}, undefined, { temperature: 0 });
-    const match = /\{[\s\S]*\}/.exec(result.content);
-    if (!match) return { ok: false, reason: "The composer returned nothing usable." };
-    const parsed = schema.safeParse(JSON.parse(repairJson(match[0])));
-    if (!parsed.success) {
-      return { ok: false, reason: "The composer named an ability that does not exist." };
-    }
-
-    const nodes: PipelineNode[] = parsed.data.nodes.map((n) => ({
-      id: n.id,
-      abilityId: n.ability,
-      prompt: n.prompt,
-    }));
-    // Invalid edges are dropped rather than failing the compose: a partially
-    // wired graph on an editable canvas is still useful, where a refusal is
-    // a blank one.
-    const nodeIds = new Set(nodes.map((n) => n.id));
-    const edges = parsed.data.edges.filter((e) => {
-      if (!nodeIds.has(e.from) || !nodeIds.has(e.to) || e.from === e.to) return false;
-      const from = getAbility(nodes.find((n) => n.id === e.from)!.abilityId)!;
-      const to = getAbility(nodes.find((n) => n.id === e.to)!.abilityId)!;
-      return from.outputs.some((p) => to.inputs.includes(p));
-    });
-    const valid = validatePipeline(nodes, edges);
-    if (!valid.ok) return { ok: false, reason: valid.reason };
-    return { ok: true, nodes, edges };
+    return readComposed(result.content, ids);
   } catch (err) {
     return { ok: false, reason: (err as Error).message };
   }
