@@ -8124,6 +8124,69 @@ model writes the rest of a reply nobody is reading. And a replay against
 the owner's model server slows their chat: do not run one while they are
 using it.
 
+**The larger half, done and not yet measured (13 December 2026).** The
+owner asked what could be done about the wait and said yes to three
+things.
+
+*What is chosen for a message rides on the message.* What memory has
+something on, the facts recalled and the worked examples are taken out of
+the system message and put on this turn's message, in front of the
+person's words, between two lines in brackets that say the person did not
+write them (`src/turn-context.ts`). The system message is then the same
+from one message to the next, so the tools and the thread behind it are
+not read again; a test holds it byte for byte across two turns that
+recall different facts. Decided on the way:
+
+- *At the model boundary only.* The conversation still holds the whole
+  system text and the message as typed. The fold counts it, the trace
+  records it, the checks that read what the person said read it, and
+  nothing had to be taught that a message now has two authors.
+- *Before the words and not after,* where every other line the harness
+  adds to a message goes. What this model reads last pulls hardest; the
+  question should be last, and a recalled fact last is the likeliest way
+  for one to turn up where it was not asked about.
+- *In the person's message and not a message of its own.* A second system
+  message mid-thread, or two user messages in a row, is refused or
+  dropped by some chat templates, and the model is switchable.
+- *An attached file stays in the system message.* Its wording was
+  measured there ("The user attached…"), it is the largest block there
+  is, and a turn with no file has none.
+- *A cloud turn is as it was.* It was never measured either way, its wire
+  is append-only, and a provider's own reuse is its own.
+- *Both or neither.* When this turn's message cannot be found in what is
+  about to be sent, nothing is moved and the request is the slow one.
+- *A switch back* (`ENIO_NOTES_IN_SYSTEM=1`), because it shipped ahead of
+  its replay, and because the bench needs the other arm.
+
+Found on the way: a later message shown a kept lesson "alone" was sent
+with no system message at all. The thread was cut from this turn's
+message and the system message went with it. It is kept now.
+
+*Four slots at least.* The count was RAM/8 with a floor of two, reasoned
+as conversations. Read in mlx-lm's `LRUPromptCache`: an entry is stored
+per answered request, and removed only when a later entry begins with
+all of it. A message is the router's request, the agent's, and memory
+extraction after it, with a follow-up's query or the message's mood as a
+fourth, and none begins with another. The agent's is the oldest of them
+when the next message arrives. Two slots lost it every time, three
+whenever there was a fourth request. Now RAM/6 with a floor of four. The
+short entries are megabytes; the 24GB incident was ten long ones. Not
+measured: memory at four on 16GB. llama.cpp's server is started with one
+slot and is not changed here: what it keeps between a router request and
+an agent's was not read.
+
+*Stop reaches the model.* See CLAUDE.md, "Stop in the window stopped the
+window". Declined: recording a stopped turn in the trace. It did not
+finish, and a retry rule reads the trace for turns that did.
+
+**What is not known.** Whether replies use memory as well with the facts
+on the message, whether a fact turns up where it was not asked about,
+and the real numbers. `scripts/reuse-bench.mjs` is written and was run
+only against a stand-in that says "ok", to see that it runs. It needs
+the model server with nobody chatting. The 0.35 seconds measured above
+was with memory empty, which is the request this change makes; that is
+the reason to expect about a second and not a measurement of it.
+
 
 
 ### What checking the docs against the code turned up (December 2026)

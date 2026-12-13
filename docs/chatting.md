@@ -124,6 +124,11 @@ answers one message at a time, each with the whole conversation so far.
 
 - **Take one back.** The × beside a waiting message removes it; the pencil
   puts it back in the message box to change.
+- **Stop ends the reply, not only what you see of it.** Stopping tells Enio
+  as well as the window: the model is cut off, including while it is still
+  reading and has said nothing yet, and no further step of that reply is
+  taken. The part you had read is kept as the reply. Something already
+  under way when you stopped (a command, a page being fetched) finishes.
 - **Stop holds the rest.** If you stop a reply, or it fails, the messages
   behind it wait: they were written for the answer you expected. **Resume**
   sends them, **Clear all** drops them. A message you send while they are

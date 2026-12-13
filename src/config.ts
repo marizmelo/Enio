@@ -597,13 +597,45 @@ export const config = {
    * line the way the flag name suggests. The slot count does.
    *
    * Derived from installed RAM for the same reason promptCacheGb is: the same
-   * build has to behave on 16GB and on 64GB. Two slots is the floor because
-   * one would re-prefill the moment a second conversation touches the model.
+   * build has to behave on 16GB and on 64GB.
+   *
+   * Four is the floor, and it was two. A slot is not a conversation: the
+   * server keeps one entry per request it answered, and drops an entry only
+   * when a later one begins with all of it (LRUPromptCache in mlx-lm's
+   * models/cache.py, read 13 December 2026). One message is at least three
+   * requests with nothing in common: the router's, the agent's, and memory
+   * extraction after the reply; a follow-up's search query or the mood of
+   * the message is a fourth. The agent's entry is the long one and the one
+   * worth keeping, and it is the oldest by the time the next message's
+   * agent request looks for it. With two slots it was gone every time, and
+   * with three whenever a fourth request was made, so the whole thread was
+   * read again, at about 340 tokens a second. The others are short (a
+   * router request is a few hundred tokens), so a slot for them costs
+   * megabytes and not the 1.7GB above.
+   *
+   * Not measured: memory with four slots on a 16GB machine. The byte cap
+   * (promptCacheGb) is applied when an entry is stored in the server as it
+   * is now; the 24GB above was seen with that flag set, on an earlier one.
    */
   promptCacheSlots: Number(
     env("PROMPT_CACHE_SLOTS") ??
-      Math.min(10, Math.max(2, Math.floor(totalmem() / 1024 ** 3 / 8))),
+      Math.min(10, Math.max(4, Math.floor(totalmem() / 1024 ** 3 / 6))),
   ),
+
+  /**
+   * Put what is chosen for a message (what memory has something on, the
+   * facts recalled, the worked examples) back in the system message, where
+   * it was until December 2026. Off: it rides on the message
+   * (turn-context.ts), so that a request begins as the one before it did
+   * and the model server does not read the tools and the thread again.
+   *
+   * A switch and not only a change because the move was shipped before it
+   * was replayed on a model: every agent's use of memory was measured with
+   * the facts in the system message. `scripts/reuse-bench.mjs` runs one
+   * conversation both ways; this is its second arm, and the way back if
+   * the replies are worse.
+   */
+  notesInSystem: env("NOTES_IN_SYSTEM") === "1",
 
   /** Safety rails on the agent loop. A small model can loop forever given the chance. */
   maxToolIterations: Number(env("MAX_ITERS") ?? 8),

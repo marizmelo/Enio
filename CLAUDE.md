@@ -2112,6 +2112,7 @@ src/
   assets.ts       the dated store of what Enio made, each with its origin
   cloud-chat.ts   one round of a chat turn asked of a cloud model: each provider's form for tools and their results
   followup.ts     completes a follow-up's search query from its thread
+  turn-context.ts what is chosen for a message (memory, examples), carried on the message so the request before is reused
   earlier-writes.ts  the coder's earlier writes, shown to it as the calls they were
   made-project.ts  a code folder Enio made, opened as a project by a press; its file list and what is read first
   teach.ts        a reply put to a bigger model: the file from the trace, the verdict read off the answer
@@ -2668,14 +2669,41 @@ for staleness.
   system message, which changes at midnight, and the minute rides on the
   newest message beside the day already there (`withDateOnLatest`).
   Nothing that changes within a day goes above the role, and anything new
-  that varies by turn goes last or on the message. What still varies by
-  turn (what memory holds, the facts recalled, the examples) sits after
-  the role and before the tools and the conversation, so those are still
-  read again every turn; moving it is the larger half and is not done
-  (DECISIONS.md). `scratch prefix.mjs`-style measurement: wrap `fetch`, add
-  `stream_options.include_usage`, and read `cached_tokens` per request.
-  And do not replay against the server the owner is chatting with: their
-  30 to 48 second turns were this session's replays on the same port.
+  that varies by turn goes last or on the message. What varies by turn
+  (what memory holds, the facts recalled, the examples) was the larger
+  half: it sat after the role and before the tools and the conversation,
+  and on the owner's install three turns in a row were 3,800 to 5,500
+  tokens read afresh, 11 to 17 seconds before a first word. It rides on
+  this turn's message now, in front of the person's words
+  (`turn-context.ts`), at the model boundary only: the stored conversation,
+  the trace, the fold's count and every check that reads what the person
+  said have the text they had, and a cloud turn is sent as before. An
+  attached file stays in the system message. It was shipped before it was
+  replayed: every agent's use of memory was measured with the facts in the
+  system message, `ENIO_NOTES_IN_SYSTEM=1` is the way back, and
+  `scripts/reuse-bench.mjs` runs one conversation both ways and prints
+  each request's tokens, how many the server had already read, and the
+  replies, which are what to read. A slot is not a conversation either:
+  the server keeps one entry per request it answered, a message is three
+  or four requests, and with fewer than four slots the agent's entry is
+  gone before the next message looks for it (`promptCacheSlots`). And do
+  not replay against the server the owner is chatting with: their 30 to
+  48 second turns were this session's replays on the same port.
+- Stop in the window stopped the window. The stream was closed and the
+  turn went on to its end: the model wrote a reply nobody was reading and
+  called whatever tools came next, and the person's correction waited
+  behind it on the one model server. The chat route now treats a stream
+  closed before it was finished as a stop (`hungUp` in `server.ts`), and
+  the watched model call looks for a stop on a clock and not only as text
+  arrives, because the read of a long request is the larger part of a turn
+  and says nothing. A stopped turn stores no reply of its own and records
+  no trace; the route stores the part the person had been shown, which is
+  what the window keeps and sends back as the thread. A tool already
+  running finishes. Checked on a scratch agent against a stand-in model
+  that reads for a second and a half: cut while words arrived and cut
+  before the first one, the model's request was ended both times. Not
+  checked: that mlx-lm stops generating when its caller hangs up during
+  the read, and Stop pressed in the real window.
 - A consent that was one click to give took a hand-edited file to take
   back, a tick that stored nothing, and tools that needed a restart under a
   panel saying "immediately": three faults found only by checking the docs

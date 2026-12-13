@@ -116,7 +116,7 @@ import {
   type Project,
 } from "./project.js";
 import { buildIndexInBackground } from "./project-index.js";
-import { latestSessionForProject } from "./memory/store.js";
+import { latestSessionForProject, logMessage } from "./memory/store.js";
 import { openMadeAsProject } from "./made-project.js";
 import { recordFlowOutcome, type FlowStepResult } from "./flow.js";
 import { draftView, listDrafts } from "./outbox.js";
@@ -1774,6 +1774,20 @@ async function handle(
 
     emit({ role: "assistant", content: "" });
 
+    // The window's Stop closes this stream, and that used to be all it did:
+    // the turn went on to its end, the model writing a reply nobody was
+    // reading and calling whatever tools came next, with the person's next
+    // message waiting behind it on the one model server. A stream closed
+    // before it was finished is a stop, and the turn is told so.
+    let hungUp = false;
+    res.on("close", () => {
+      if (!res.writableEnded) hungUp = true;
+    });
+    // What the person had been shown when they stopped, kept as the reply:
+    // the window keeps it too and sends it back as the thread, and a
+    // conversation opened again should not have lost it.
+    let shown = "";
+
     // Throttled: a reasoning delta can arrive per token, and a frame each would
     // be more traffic than the answer.
     let thoughtChars = 0;
@@ -1787,7 +1801,11 @@ async function handle(
         registry,
         conversationId,
         {
-          onContent: (d) => emit({ content: d }),
+          onContent: (d) => {
+            shown += d;
+            emit({ content: d });
+          },
+          shouldStop: () => hungUp,
           // Reasoning is stripped before it reaches any client, which is right
           // -- it is not the answer. But it is also the entire wait: the model
           // can spend a minute in <think> while the window shows nothing, and
@@ -1858,8 +1876,10 @@ async function handle(
             res.write(`: notice ${text.replace(/\r?\n/g, " ")}\n\n`),
           // The reply so far is withdrawn: the client clears its bubble and
           // shows the reason at the top of what streams next.
-          onRestart: (reason) =>
-            res.write(`: restart ${reason.replace(/\r?\n/g, " ")}\n\n`),
+          onRestart: (reason) => {
+            shown = "";
+            res.write(`: restart ${reason.replace(/\r?\n/g, " ")}\n\n`);
+          },
           // Where the answer came from, stated by the harness. Same channel
           // as route: provenance the model cannot misattribute.
           onBasis: (basis) => res.write(`: basis ${basis}\n\n`),
@@ -1884,6 +1904,14 @@ async function handle(
         );
       }
     } catch (err) {
+      if (hungUp) {
+        // Nobody is on the other end to be told. The turn stopped before
+        // it stored a reply, so the part that was read is stored here.
+        if (shown.trim()) logMessage(conversationId, "assistant", shown.trim());
+        setTerminalFacts(null);
+        res.end();
+        return;
+      }
       emit({ content: `\n[error: ${(err as Error).message}]` });
     }
     res.write(

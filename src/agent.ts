@@ -76,6 +76,7 @@ import {
 import { extractSources, isWebTool } from "./sources.js";
 import { setMemorySession, setMemorySources } from "./tools/memory.js";
 import { coverageBlock } from "./memory/coverage.js";
+import { notesOnTurn } from "./turn-context.js";
 import { extractPdfText, looksLikePdf } from "./pdf.js";
 import { activeProject, attachmentMissing } from "./project.js";
 import { editorRequest, effectiveEditor, openInEditor, type EditorRequest } from "./computer-apps.js";
@@ -1790,6 +1791,16 @@ async function completeWatched(
   const controller = new AbortController();
   let streamed = "";
   let checkedAt = 0;
+  // A stop is also looked for on a clock. Checked only as text arrives, it
+  // waited out the whole read of the request and every word of reasoning:
+  // on a long thread that is the larger part of a turn, and a person who
+  // stopped and sent a correction waited behind a reply nobody would read.
+  const clock = shouldStop
+    ? setInterval(() => {
+        if (shouldStop()) controller.abort();
+      }, 200)
+    : null;
+  clock?.unref?.();
   const watched = {
     ...handlers,
     onContent: (delta: string) => {
@@ -1821,6 +1832,8 @@ async function completeWatched(
       repaired: false,
       scavenged: false,
     };
+  } finally {
+    if (clock) clearInterval(clock);
   }
 }
 
@@ -3219,7 +3232,9 @@ async function runTurnInner(
   // The project overlay sits between the stable role material and the
   // volatile memory: it changes only when the user edits the project.
   const invoked = invokedSkillBlock(overrides.skills ?? []);
-  const system = [
+  // What stays the same from one message to the next, in the order it has
+  // always had.
+  const standing = [
     cloudBy ? cloudIdentity(cloudBy) : IDENTITY,
     dateBlock(),
     roleSystem,
@@ -3234,15 +3249,20 @@ async function runTurnInner(
     // constraint on the answer's form, general where the preferences are
     // specific — and at this size a later line wins, which is documented.
     persona.block,
-    // Coverage before the facts: "what is there" frames "what was found",
-    // and the not-listed rule has to precede the list it refers to.
-    coverage,
-    memoryBlock,
-    exemplars,
-    attachments,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  ];
+  // What is chosen for this message. Coverage before the facts: "what is
+  // there" frames "what was found", and the not-listed rule has to precede
+  // the list it refers to.
+  const chosen = [coverage, memoryBlock, exemplars];
+  // The conversation holds the whole text, which is what the fold counts,
+  // the trace records and a cloud model is sent. Enio's own model is shown
+  // the chosen blocks on the message instead (turn-context.ts), so that a
+  // request begins as the one before it did and is not read again.
+  const system = [...standing, ...chosen, attachments].filter(Boolean).join("\n\n");
+  // An attached file stays in the system message: its wording was measured
+  // there, and a turn with no file has none.
+  const systemStanding = [...standing, attachments].filter(Boolean).join("\n\n");
+  const turnNotes = cloud || config.notesInSystem ? "" : chosen.filter(Boolean).join("\n\n");
 
   // The system message is rebuilt each turn so retrieved memory tracks what is
   // actually being discussed rather than being frozen at session start.
@@ -3318,7 +3338,11 @@ async function runTurnInner(
   const hasThread = history.some((m) => m.role === "user" || m.role === "assistant");
   let alone = false;
   let lessonShown = false;
-  const shownAs = (messages: Message[]): Message[] => {
+  /** The thread as the model is sent it: reshaped as below, then with what
+   *  was chosen for this message carried on the message. */
+  const shownAs = (messages: Message[]): Message[] =>
+    notesOnTurn(reshaped(messages), thisTurn, system, systemStanding, turnNotes);
+  const reshaped = (messages: Message[]): Message[] => {
     const earlier = earlierAsCalls(messages);
     if (lookUp) {
       lookUp = false;
@@ -3334,8 +3358,13 @@ async function runTurnInner(
     if (!lesson || !lesson.calls.every((c) => allowedToolNames.has(c.name))) return earlier;
     const at = earlier.indexOf(thisTurn);
     if (at < 0) return earlier;
-    const from = alone ? earlier.slice(at) : earlier;
-    const out = lessonAsCalls(from, alone ? 0 : at, lesson, Math.floor(contextBudget() * 4 * LESSON_SHARE));
+    // Not the thread, and still the system message: the role and the
+    // tools' ground rules are part of what a lesson was measured with.
+    // (The first version cut from this turn's message and sent the request
+    // with no system message at all.)
+    const head = earlier[0]?.role === "system" ? [earlier[0]] : [];
+    const from = alone ? [...head, ...earlier.slice(at)] : earlier;
+    const out = lessonAsCalls(from, alone ? head.length : at, lesson, Math.floor(contextBudget() * 4 * LESSON_SHARE));
     // Too long to show: the turn is an ordinary one, thread and all.
     if (out === from) return earlier;
     lessonShown = true;
@@ -4226,7 +4255,9 @@ async function runTurnInner(
           retryTools,
           { onContent: emitContent },
           { enableThinking: false, maxTokens: outputBudget, adapter: adapterPath },
+          handlers.shouldStop,
         );
+        if (handlers.shouldStop?.()) throw new Error("Stopped by the user.");
         steps.push({
           seq: steps.length,
           kind: "model",
@@ -4877,7 +4908,9 @@ async function runTurnInner(
         const pureReanswer = rewriteFromSources;
         const offered = round === 0 && !pureReanswer ? wireTools : [];
         const fix = await complete(
-          history,
+          // The thread as it is, with only the system message's layout
+          // matched to the rounds before, so this one is not read afresh.
+          notesOnTurn(history, thisTurn, system, systemStanding, turnNotes),
           offered,
           { onReasoning: handlers.onReasoning, onContent: emitContent },
           undefined,
