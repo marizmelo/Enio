@@ -52,15 +52,25 @@ export function shownWhere(lesson) {
   const forms = lesson.forms.map((f) => `“${f}”`);
   // One with nothing to be checked on was learned in a conversation
   // (Learn how) and is shown for the sentence it was learned on.
-  const what = forms.length > 0 ? `the requests it was checked on, and ${forms.join(" or ")} with another value` : lesson.variations.length === 0 ? "this sentence, word for word" : "the requests it was checked on, word for word";
-  return `Shown to the ${lesson.owner} on the first message of a conversation, for ${what}.`;
+  const learned = lesson.variations.length === 0;
+  const what =
+    forms.length > 0 && learned
+      ? `this sentence, and ${forms.join(" or ")} with another number`
+      : forms.length > 0
+        ? `the requests it was checked on, and ${forms.join(" or ")} with another value`
+        : learned
+          ? "this sentence, word for word"
+          : "the requests it was checked on, word for word";
+  return `Shown to the ${lesson.owner} for ${what}.`;
 }
 
 /** What is known of a lesson on the model that is running, in words. */
 export function foundText(lesson) {
   // Learn how: tried on its own request in a conversation, which is not a
   // check on another request of its kind.
-  if (lesson.learned && lesson.verdict === "helps" && lesson.variations.length === 0) return "Learned in a conversation: not done without it, done with it, on its own sentence";
+  if (lesson.learned && lesson.verdict === "helps" && lesson.variations.length === 0) {
+    return `Learned in a conversation: not done without it, done with it, on its own sentence${lesson.forms.length > 0 ? ". Not checked with another number" : ""}`;
+  }
   if (lesson.verdict === "unmeasured") return lesson.reported ? `Not checked here (somebody reports ${lesson.reported.replace("_", " ")})` : "Not checked on this model";
   const runs = lesson.runs && lesson.runs.with?.[1] > 0 ? `: ${lesson.runs.without[0]} of ${lesson.runs.without[1]} without it, ${lesson.runs.with[0]} of ${lesson.runs.with[1]} with` : "";
   const word = { known: "The model does it unaided", helps: "Helps", no_help: "Does not help" }[lesson.verdict] ?? lesson.verdict;

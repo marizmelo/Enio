@@ -30,7 +30,7 @@
  */
 import { asksToAct } from "./agent.js";
 import { keepLearned, lessonFromTurn, lessonRow, replaceCalls } from "./lesson-store.js";
-import { LESSON_FORMAT, LESSON_LIMITS, LessonRefused, OWN_ID, type Lesson, type LessonCall } from "./lessons.js";
+import { LESSON_FORMAT, LESSON_LIMITS, LessonRefused, OWN_ID, formsOf, type Lesson, type LessonCall } from "./lessons.js";
 import { getDb } from "./memory/db.js";
 import { allSpecialists, toolsFor } from "./specialists.js";
 import type { Registry } from "./tools/index.js";
@@ -189,7 +189,16 @@ export type LearnState =
       plan: string | null;
     }
   /** The retry's plan ran: it can be saved as a lesson. */
-  | { state: "save"; turn: number; request: string; steps: PlanStepShown[]; by: string }
+  | {
+      state: "save";
+      turn: number;
+      request: string;
+      steps: PlanStepShown[];
+      by: string;
+      /** The sentence with its number taken out, when the lesson would also
+       *  be shown for another number in that place ("set volume to … percent"). */
+      form: string | null;
+    }
   /** A lesson of the person's was shown, they changed the plan, it ran. */
   | { state: "update"; turn: number; lesson: string; request: string; steps: PlanStepShown[] }
   /** It ran, and what it was cannot be a lesson. */
@@ -324,7 +333,8 @@ export function learnState(sessionId: string, registry: Registry, model: string)
     if (ran) {
       try {
         const lesson = lessonFromTurn(last.id, registry, "learned");
-        return { state: "save", turn: last.id, request, steps: stepsShown(lesson.calls), by: example.provider };
+        const form = formsOf(lesson)[0];
+        return { state: "save", turn: last.id, request, steps: stepsShown(lesson.calls), by: example.provider, form: form ? [...form.before, "…", ...form.after].join(" ") : null };
       } catch (err) {
         if (!(err instanceof LessonRefused)) throw err;
         return { state: "cannot", why: err.message };

@@ -64,8 +64,9 @@ export function LearnCard({ sessionId, tick, streaming }) {
           {saved.updated ? "The lesson now holds the steps that ran." : "Saved as a lesson."}
         </Head>
         <p className="text-muted-foreground">
-          Your own model is shown it the next time this sentence is the first message of a conversation. It is under
-          Train my model, where it can be struck.
+          Your own model is shown it the next time you send this sentence
+          {saved.form ? `, or “${saved.form}” with another number` : ""}. It is under Train my model, where it can be
+          struck.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => window.dispatchEvent(new CustomEvent("enio:train", { detail: {} }))}>
@@ -111,7 +112,7 @@ export function LearnCard({ sessionId, tick, streaming }) {
     setError("");
     try {
       const done = await saveLearned(sessionId);
-      setSaved({ updated: Boolean(done.updated) });
+      setSaved({ updated: Boolean(done.updated), form: st.form ?? null });
       setSt({ state: "none" });
     } catch (err) {
       setError(String(err?.message ?? err));
@@ -249,7 +250,7 @@ export function LearnCard({ sessionId, tick, streaming }) {
       <p className="text-muted-foreground">
         {update
           ? "The lesson your own model was shown would hold these steps from now on."
-          : `Your own model did this with ${st.by}'s answer as its example. Saved, it is shown these steps the next time you send this sentence, and you approve the plan as now.`}
+          : `Your own model did this with ${st.by}'s answer as its example. Saved, it is shown these steps the next time you send this sentence${st.form ? `, or “${st.form}” with another number in that place (the number is the one thing read as a value; it was not tried with another)` : ""}, and you approve the plan as now.`}
       </p>
       <Steps steps={st.steps ?? []} />
       <p className="text-muted-foreground">

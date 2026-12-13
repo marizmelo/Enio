@@ -402,9 +402,14 @@ not at all, small words kept, and nothing asked "and then" something
 else. A form with nothing in front of its value is not a form: the verb
 was in the value, and "read this page out loud" fitted the lesson that
 says a sentence. One lesson at most, the person's before one that
-shipped, word for word before another value. First messages only, and
-never a step of an automation, a run nobody is at, a cloud turn or a
-check's own turn: it was measured with nothing before it. The
+shipped, word for word before another value. Never a step of an
+automation, a run nobody is at, a cloud turn or a check's own turn. It
+was measured with nothing before it, so on a later message of a
+conversation the model is shown the lesson and that turn and not the
+thread (`alone` in `agent.ts`): the request is a lesson's own sentence,
+which says what is meant by itself. (First messages only, until the owner
+saved a lesson and sent the same request with another number as the next
+message.) A percent sign on a number is the word "percent". The
 conversation never holds it (`history` is not touched), so nothing that
 reads what the person said reads an example's folder or number as
 theirs. A call that carries the lesson's value and not the request's
@@ -1239,9 +1244,18 @@ the script it was; this holds for a lesson read off a cloud turn too,
 which until now took what the model wrote. And a learned lesson is kept at
 once with `helps` recorded as 0 of 1 without and 1 of 1 with, on its own
 request: that says the example can be followed and nothing about another
-request of its kind, which is why it has no variations and is shown for
-its own sentence only (`keepLearned`). The owner was told that before
-choosing. A lesson is corrected the way it was made: shown one of their
+request of its kind, which is why it has no variations (`keepLearned`).
+It is shown for its own sentence, and for one thing more: when the
+request holds exactly one number and that number went into the steps, the
+same sentence with another number in its place (`numberForm` in
+`lessons.ts`; "set volume to 45 percent" is also "set volume to 60%").
+The owner asked for it the day they saved their first one: the number is
+a variable of the solution. Only a number, because it is the one value
+that can be pointed to without a second request; "set" and "volume" went
+into that step as well. It was not tried with another number, the Save
+card says so, the plan still waits for approval, and a call that carries
+the lesson's number does not run (`copiedFromLesson`). No range is kept:
+"1 to 100" is nowhere, and 250 fits the form. A lesson is corrected the way it was made: shown one of their
 own, a person who changes the plan before approving is offered the lesson
 with the steps that ran (`replaceCalls`), and only for steps they changed,
 never because the model wrote another plan. No tool, turn, automation or

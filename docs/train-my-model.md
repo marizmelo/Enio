@@ -85,10 +85,13 @@ proposed fails when it runs, a card appears under the reply:
 4. **Read the plan, change it if it is wrong, and approve it**, as with
    any plan. Review opens each step as text you can edit and test alone.
 5. Once it has run, the card shows the steps that ran and offers **Save
-   lesson**. Saved, your own model is shown those steps the next time that
-   sentence is the first message of a conversation.
+   lesson**. Saved, your own model is shown those steps the next time you
+   send that sentence.
 
-A lesson saved this way is for that sentence only. It was tried on its own
+A lesson saved this way is for that sentence, and when the sentence holds
+one number that went into the steps, for the same sentence with another
+number: saved from "set volume to 45 percent", it is also shown for "set
+volume to 60%". Nothing else in a sentence is read as a value. It was tried on its own
 request, which shows the example can be followed and nothing about another
 request of its kind. To widen it, give it other requests in Train my model
 and press Check; what was found before is then forgotten, so it is not
@@ -105,12 +108,12 @@ the conversation, which needs no example.
 
 ## When a kept lesson is shown
 
-On the first message of a conversation, when that message is one of the
-requests the lesson was checked on, or the same sentence with another
-value. A lesson checked on "Set the volume to 30 percent" and "Set the
+When a message is one of the requests the lesson was checked on, or the
+same sentence with another value. A lesson checked on "Set the volume to 30 percent" and "Set the
 volume to 65 percent" is shown for "Set the volume to 45 percent" and not
-for "Turn the volume down". Later messages, automations and scheduled runs
-are never shown one. Each lesson's row says where it is shown, or why it is
+for "Turn the volume down". On a later message of a conversation your
+model is shown the lesson and that message, not what was said before it.
+Automations and scheduled runs are never shown one. Each lesson's row says where it is shown, or why it is
 not.
 
 A lesson shows how, never what. If the model answers with the lesson's own

@@ -360,10 +360,14 @@ describe("the retry, and what is saved", () => {
     assert.equal(row.lesson.task, REQUEST);
     assert.deepEqual(row.lesson.variations, []);
     assert.equal(store.lessonRow(saved.lesson, "another-model")!.shown, false, "a verdict is one model's");
-    // Shown for its own sentence, and for nothing nearer.
+    // Shown for its own sentence, and for the same sentence with another
+    // number where its one number was: the number went into the step, so
+    // it is the value. Nothing nearer than that.
     const holds = () => true;
     assert.equal(store.lessonFor("Set volume to 45 percent", "operator", MODEL, holds)?.lesson.id, saved.lesson);
-    assert.equal(store.lessonFor("set volume to 50 percent", "operator", MODEL, holds), null);
+    assert.equal(store.lessonFor("set volume to 60%", "operator", MODEL, holds)?.fit, "form");
+    assert.equal(store.lessonFor("set the volume to 50 percent", "operator", MODEL, holds), null);
+    assert.equal(store.lessonFor("set volume to half", "operator", MODEL, holds), null);
     assert.equal(state(sid).state, "none", "saved once");
     assert.throws(() => learned.saveLearned(sid, registry, MODEL), lessons.LessonRefused);
   });

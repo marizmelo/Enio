@@ -3302,19 +3302,21 @@ async function runTurnInner(
   // lesson a person kept, that the model running was measured to be helped
   // by, and that is for this request by its words. Not in a step of an
   // automation or a run nobody is at, where the words are assembled and
-  // nobody reads the card. And only for a first message: a lesson was
-  // measured with nothing before it, and what a thread does to it is not
-  // known. A cloud turn never comes this way. Whether to look is settled
-  // here, while `history` is still what came before this message; the
-  // looking waits for the first round, when the tools the turn holds are
-  // known.
-  let lookUp =
-    overrides.lesson === undefined &&
-    !cloud &&
-    !overrides.assembled &&
-    !overrides.unattended &&
-    Boolean(specialistName) &&
-    !history.some((m) => m.role === "user" || m.role === "assistant");
+  // nobody reads the card. A cloud turn never comes this way. The looking
+  // waits for the first round, when the tools the turn holds are known.
+  //
+  // A lesson was measured with nothing before it, and what a thread does
+  // to it is not known. So on a later message of a conversation the model
+  // is shown the lesson and this turn and not the thread (`alone`): the
+  // request is a lesson's own sentence, which says what is meant by
+  // itself, and what the model reads is then what was measured. It was
+  // first messages only until the owner saved a lesson and sent the same
+  // request with another number as the next message, where nothing was
+  // shown and the model wrote nothing. Only what the model is shown
+  // changes: `history` is whole for everything that reads it.
+  let lookUp = overrides.lesson === undefined && !cloud && !overrides.assembled && !overrides.unattended && Boolean(specialistName);
+  const hasThread = history.some((m) => m.role === "user" || m.role === "assistant");
+  let alone = false;
   let lessonShown = false;
   const shownAs = (messages: Message[]): Message[] => {
     const earlier = earlierAsCalls(messages);
@@ -3327,12 +3329,16 @@ async function runTurnInner(
       } catch {
         lesson = null;
       }
+      alone = lesson !== null && hasThread;
     }
     if (!lesson || !lesson.calls.every((c) => allowedToolNames.has(c.name))) return earlier;
     const at = earlier.indexOf(thisTurn);
     if (at < 0) return earlier;
-    const out = lessonAsCalls(earlier, at, lesson, Math.floor(contextBudget() * 4 * LESSON_SHARE));
-    if (out !== earlier) lessonShown = true;
+    const from = alone ? earlier.slice(at) : earlier;
+    const out = lessonAsCalls(from, alone ? 0 : at, lesson, Math.floor(contextBudget() * 4 * LESSON_SHARE));
+    // Too long to show: the turn is an ordinary one, thread and all.
+    if (out === from) return earlier;
+    lessonShown = true;
     return out;
   };
   history.push(thisTurn);

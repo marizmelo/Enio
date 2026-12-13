@@ -534,9 +534,27 @@ describe("which requests a lesson is for", () => {
 
   test("a lesson with no value is its own sentences and nothing else", () => {
     assert.deepEqual(lessons.formsOf(byId("display-sleep")), []);
+
     assert.equal(fits("Sleep the display", "display-sleep"), "whole");
     assert.equal(fits("Put the computer to sleep", "display-sleep"), null);
     assert.equal(fits("Sleep the display now", "display-sleep"), null);
+  });
+
+  test("a lesson with no second request has one form at most: its one number, when that number went into its calls", () => {
+    const learned = (task: string, script: string) => ({ ...byId("volume-set"), id: "mine-1", task, variations: [], calls: [{ name: "propose_plan", args: { summary: "Set the volume", steps: [{ summary: "Set the output volume", shell: script }] }, result: "Proposed, not run." }] });
+    const volume = learned("set volume to 45 percent", "osascript -e 'set volume output volume 45'");
+    assert.deepEqual(lessons.formsOf(volume), [{ before: ["set", "volume", "to"], after: ["percent"], longest: 1, numeric: true }]);
+    for (const request of ["set volume to 60 percent", "Set volume to 60%", "set volume to 7 %", "set volume to 45 percent"]) assert.ok(lessons.fitsLesson(request, volume), request);
+    // Only a number fits where the number was, and nothing asked besides.
+    for (const request of ["set volume to loud percent", "set volume to 60 70 percent", "set volume to 60", "set the volume to 60 percent", "set volume to 60 percent and mute it", "set brightness to 60 percent"]) {
+      assert.equal(lessons.fitsLesson(request, volume), null, request);
+    }
+    // A number the steps never used is not a value, and two numbers are not one.
+    assert.deepEqual(lessons.formsOf(learned("open the 3 newest files", "open ~/Downloads")), []);
+    assert.deepEqual(lessons.formsOf(learned("set volume to 45 percent in 10 seconds", "sleep 10; osascript -e 'set volume output volume 45'")), []);
+    // And a value carried from the lesson is still a miss.
+    assert.ok(lessons.copiedFromLesson(volume.calls[0]!.args, volume, "set volume to 60%").length > 0);
+    assert.deepEqual(lessons.copiedFromLesson({ summary: "Set the volume", steps: [{ summary: "Set the output volume", shell: "osascript -e 'set volume output volume 60'" }] }, volume, "set volume to 60%"), []);
   });
 });
 
@@ -593,11 +611,25 @@ describe("a lesson a person kept, in a conversation", () => {
     assert.deepEqual(steps.filter((s) => s.kind === "tool").map((s) => [s.name, s.error]), [["propose_plan", null]]);
   });
 
-  test("not for a request it is not for, not after a conversation has begun, not in a run nobody is at", async () => {
+  test("on a later message it is shown with the thread put away, and the conversation is whole for everything else", async () => {
+    helps("volume-set");
+    const before = [{ role: "user" as const, content: "hello there" }, { role: "assistant" as const, content: "Hello." }];
+    const { sent, steps, history } = await turn("Set the volume to 60%", [plan(60)], {}, before);
+    assert.ok(sent.length >= 1 && sent.every(shown), "a percent sign is the word, and a later message is looked up too");
+    assert.deepEqual(lessonStep(steps), ["volume-set"]);
+    // What the model read is what the lesson was measured with: nothing before it.
+    for (const messages of sent) assert.equal(messages.some((m) => /hello there|^Hello\.$/.test(String(m.content ?? ""))), false);
+    assert.deepEqual(history.filter((m) => (m.role as string) !== "system").slice(0, 2), before, "the thread itself is untouched");
+    // A later message that is no lesson's sentence reads the thread as ever.
+    const other = await turn("Turn the volume down", [plan(20)], {}, before);
+    assert.equal(other.sent.some(shown), false);
+    assert.ok(other.sent.every((messages) => messages.some((m) => String(m.content ?? "").includes("hello there"))));
+  });
+
+  test("not for a request it is not for, not in a run nobody is at", async () => {
     helps("volume-set");
     const cases: Array<[string, string, Record<string, unknown>, Array<{ role: "user" | "assistant"; content: string }>]> = [
       ["another request", "Turn the volume down", {}, []],
-      ["a second message", "Set the volume to 45 percent", {}, [{ role: "user", content: "hello" }, { role: "assistant", content: "Hello." }]],
       ["a step of an automation", "Set the volume to 45 percent", { assembled: true }, []],
       ["a scheduled run", "Set the volume to 45 percent", { unattended: true }, []],
       ["a check's arm without", "Set the volume to 45 percent", { lesson: null }, []],

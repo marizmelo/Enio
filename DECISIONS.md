@@ -8097,6 +8097,24 @@ recalled memory out of the system message, which every agent's use of
 memory was measured with, so it needs its own replay of the sets that
 depend on memory before it is taken.
 
+**Measured on the owner's install (13 December 2026).** The owner said
+replies are slower than the bare model. They are, and this is why. Asked
+directly, the server answers "hey" (9 tokens in) with a first word in 0.2
+to 0.5 seconds. Through a scratch agent on the same server the same word
+is a request of 1,570 tokens: 4.2 seconds read cold, 0.35 seconds on the
+next turns of that conversation, where memory was empty and the request
+began the same. In the owner's own conversation of 12 December it never
+began the same: three turns in a row of one agent shared the first 4,500
+to 4,700 characters of system text and then differed in the facts
+recalled, and the server's log shows 5,477, 4,597 and 3,838 tokens read
+afresh for them, 11 to 17 seconds before a first word. The server reads
+300 to 375 tokens a second and writes about 36. So the wait is the
+request being read again, and nothing the harness does after the reply.
+The operator's request is the larger one (about 3,600 tokens with its
+guide and the plan tool), 12 seconds cold. Read from
+`~/.enio/model-server.log` ("Prompt processing progress: n/m" is what was
+not reused) against `system_prompt` in the trace; no replay was needed.
+
 **Also seen.** The server keeps three reused requests
 (`--prompt-cache-size 3`). The router and one agent are two; a
 conversation that moves between three agents evicts one each time.
@@ -12002,4 +12020,24 @@ is its own piece of work and needs the bench. The owner's direction for
 it, the same day: AppleScript is Apple's, Enio is meant to be the same on
 any platform, so a shell command is the first way to do anything that is
 not an Apple app's own window or data.
+
+A second real turn, the same morning: asked again with Gemini's shell
+step as its example, the 4B wrote the same AppleScript, word for word.
+The owner put the answer's steps on the plan with the new button, ran it
+and saved the lesson. Two turns of two not followed, on one sentence.
+
+Their next message, in the same conversation, was "set volume to 60%",
+and nothing was shown: a learned lesson was for its own sentence, "60%"
+is not the word "percent", and a lesson was for first messages. The
+owner's reading was the right one, that the number is a variable of the
+solution. Three changes. A lesson with no second request has one form,
+its one number, when that number went into the calls. A percent sign on
+a number is the word. And a later message that is a lesson's sentence is
+shown the lesson with the thread put away for that turn, which keeps
+what the model reads the same as what was measured. Declined: reading
+any word that went into the steps as a value ("set" and "volume" did
+too), and asking a model which words are the variables. A value that is
+not a number still needs a second request to point at it, which the
+Train dialog takes and the card under a reply does not. Not replayed on
+the model: any of the three.
 

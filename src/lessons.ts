@@ -408,25 +408,55 @@ export interface LessonForm {
   after: string[];
   /** The longest value seen in this place, in words. */
   longest: number;
+  /** The value is one number, and only a number fits in its place. */
+  numeric?: boolean;
 }
 
 /** Words that make a request more than one thing to do. */
 const JOINS = new Set(["and", "then", "also", "plus", "but", "after", "before", "&"]);
 
-/** A request as words in order, nothing dropped but the marks round them. */
+const A_NUMBER = /^\d+(?:[.,]\d+)?$/;
+
+/** A request as words in order, nothing dropped but the marks round them.
+ *  A percent sign on a number is the word: "60%" and "60 percent" are one
+ *  request, and the owner's second message was the first of them. */
 const inOrder = (text: string): string[] =>
   text
     .toLowerCase()
+    .replace(/(\d)\s*%/g, "$1 percent")
     .split(/\s+/)
     .map((w) => w.replace(/^[^\p{L}\p{N}~]+|[^\p{L}\p{N}]+$/gu, ""))
     .filter(Boolean);
 
 const sameWords = (a: string[], b: string[]): boolean => a.length === b.length && a.every((w, i) => w === b[i]);
 
+/**
+ * The form of a lesson that has no second request to show where its value
+ * is: one learned in a conversation (Learn how). Which words are a value
+ * is not guessed there either, so only the one case that is sure counts: the
+ * request holds exactly one number and that number went into the calls
+ * ("set volume to 45 percent", and a step that sets 45). Any other number
+ * in its place is the same request. A name or a folder is not read this
+ * way: "set" and "volume" went into that step too, and they are not values.
+ */
+function numberForm(task: string[], went: Set<string>): LessonForm | null {
+  const at = task.flatMap((w, i) => (A_NUMBER.test(w) ? [i] : []));
+  if (at.length !== 1 || !tokens(task[at[0]!]!).every((t) => went.has(t))) return null;
+  const before = task.slice(0, at[0]!);
+  const after = task.slice(at[0]! + 1);
+  if (before.length === 0) return null;
+  if (![...before, ...after].some((w) => w.length >= 3 && !COMMON.has(w))) return null;
+  return { before, after, longest: 1, numeric: true };
+}
+
 export function formsOf(lesson: Lesson): LessonForm[] {
   const task = inOrder(lesson.task);
   const went = new Set(leavesOf(lesson).filter((l) => l.kind !== "label").flatMap((l) => tokens(l.text)));
   const forms: LessonForm[] = [];
+  if (lesson.variations.length === 0) {
+    const form = numberForm(task, went);
+    return form ? [form] : [];
+  }
   for (const variation of lesson.variations) {
     const other = inOrder(variation);
     let p = 0;
@@ -469,6 +499,7 @@ export function fitsLesson(request: string, lesson: Lesson): "whole" | "form" | 
   for (const form of formsOf(lesson)) {
     const n = asked.length - form.before.length - form.after.length;
     if (n < 1 || n > form.longest + 2) continue;
+    if (form.numeric && (n !== 1 || !A_NUMBER.test(asked[form.before.length]!))) continue;
     if (!sameWords(asked.slice(0, form.before.length), form.before)) continue;
     if (!sameWords(asked.slice(asked.length - form.after.length), form.after)) continue;
     const value = asked.slice(form.before.length, asked.length - form.after.length);
