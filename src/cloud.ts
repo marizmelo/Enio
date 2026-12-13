@@ -911,10 +911,10 @@ export function chatProvider(id: string): { id: string; name: string; model: str
  */
 export function turnProvider(id: unknown): { ok: true; id: string; name: string } | { ok: false; why: string } {
   const api = typeof id === "string" ? API_TARGETS.find((t) => t.id === id) : undefined;
-  if (!api) return { ok: false, why: "No cloud model by that name. Pick one under Connections, Cloud models." };
+  if (!api) return { ok: false, why: "No cloud model by that name. Pick one under Connections, AI Models." };
   if (api.turns === null) return { ok: false, why: `${api.name} cannot answer in chat: Enio cannot read a tool call from it yet.` };
   const held = heldKey(read(), api);
-  if (!held.key) return { ok: false, why: held.why ? `${api.label}: ${held.why}.` : `Save a key for ${api.label} first, under Connections, Cloud models.` };
+  if (!held.key) return { ok: false, why: held.why ? `${api.label}: ${held.why}.` : `Save a key for ${api.label} first, under Connections, AI Models.` };
   return { ok: true, id: api.id, name: api.name };
 }
 

@@ -12,9 +12,12 @@
  */
 
 export const PANELS = {
-  accounts: { label: "Accounts", path: "Connections → Accounts" },
+  // Connections is three tabs: Integrations (the person's accounts), MCP
+  // servers and AI Models. Accounts and models are their own rows because
+  // people ask for them by those names; each opens Connections on its tab.
+  accounts: { label: "Accounts", path: "Connections → Integrations" },
   connections: { label: "Connections", path: "Connections" },
-  models: { label: "Models", path: "the model picker, top right" },
+  models: { label: "Models", path: "Connections → AI Models" },
   memory: { label: "Memory", path: "Memory" },
   agents: { label: "Agents", path: "Agents" },
   skills: { label: "Skills", path: "Skills" },
@@ -80,7 +83,10 @@ const ALIASES: Record<string, Panel> = {
  */
 export const PANEL_VIEWS = {
   accounts: ["add"],
-  connections: ["add", "cloud"],
+  // "add" is the MCP servers tab on its form, "mcp" that tab, "models" the
+  // AI Models tab on the models of this computer, "cloud" the same tab on
+  // the providers a key is saved for.
+  connections: ["add", "cloud", "mcp", "models"],
   settings: ["add"],
 } as const satisfies { readonly [P in Panel]?: readonly string[] };
 export type PanelView<P extends Panel = Panel> = P extends keyof typeof PANEL_VIEWS ? (typeof PANEL_VIEWS)[P][number] : never;
@@ -169,8 +175,14 @@ export function panelRequest(text: string): PanelRequest | null {
       /\b(?:set\s?up|setup|connect|link|configure)\s+(?:my\s+|a\s+|another\s+)?(?:gmail|google|e-?mail|mail|calendar|drive)(?:\s+account)?\s*[.!?]?$/i.test(t)) {
     return { panel: "accounts", view: "add", reply: reply("accounts", "add") };
   }
-  if (/\b(?:add|set\s?up|setup|connect|configure)\s+(?:a\s+|an\s+|another\s+)?(?:new\s+)?(?:mcp\s+)?(?:server|connection|integration)\b/i.test(t)) {
+  if (/\b(?:add|set\s?up|setup|connect|configure)\s+(?:a\s+|an\s+|another\s+)?(?:new\s+)?(?:mcp\s+(?:server|connection|integration)|server|connection)\b/i.test(t)) {
     return { panel: "connections", view: "add", reply: reply("connections", "add") };
+  }
+  // An integration with nothing else said is an account: the tab of that
+  // name holds the person's accounts. It was the MCP form while
+  // Connections was one list with the servers at its foot.
+  if (/\b(?:add|set\s?up|setup|connect|configure)\s+(?:a\s+|an\s+|another\s+)?(?:new\s+)?integration\b/i.test(t)) {
+    return { panel: "accounts", view: "add", reply: reply("accounts", "add") };
   }
   return null;
 }

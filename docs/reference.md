@@ -234,9 +234,9 @@ The parts of the window a reply may link to. A link is pressable only when its p
 
 | Panel | Called | Found at | Views |
 |---|---|---|---|
-| `accounts` | Accounts | Connections → Accounts | `add` |
-| `connections` | Connections | Connections | `add`, `cloud` |
-| `models` | Models | the model picker, top right |  |
+| `accounts` | Accounts | Connections → Integrations | `add` |
+| `connections` | Connections | Connections | `add`, `cloud`, `mcp`, `models` |
+| `models` | Models | Connections → AI Models |  |
 | `memory` | Memory | Memory |  |
 | `agents` | Agents | Agents |  |
 | `skills` | Skills | Skills |  |

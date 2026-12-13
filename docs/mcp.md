@@ -9,10 +9,10 @@ nav_order: 18
 Third-party tools over the Model Context Protocol. Use these for **capability**
 Enio does not have; use a [skill](skills.md) for know-how.
 
-In the desktop app, MCP servers live in **Connections**, the same panel as
-your [accounts](accounts.md) and cloud models. Open it from the plug in the
+In the desktop app, MCP servers are a tab of **Connections**, beside
+**Integrations** (your [accounts](accounts.md)) and **AI Models**. Open it from the plug in the
 status bar, or from the paperclip menu, **Connection → Manage connections…**, in the
-composer. Its **MCP servers** section lists every
+composer, which opens it on that tab. The **MCP servers** tab lists every
 server with its live status — a green dot and tool count when connected, the
 actual error string when it failed — and adding, disabling or removing one
 reconnects immediately, no restart. The same file drives everything, so the

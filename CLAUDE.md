@@ -258,7 +258,7 @@ message; `docs/remote-access.md` says so and must keep saying so.
 
 **A cloud model's key goes in and never comes back out, and no tool sends
 with it.** Keys for "ask a bigger model" are saved in the window
-(Connections → Cloud models) to `cloud.json`, owner-only. `GET /cloud` says
+(Connections → AI Models → Cloud) to `cloud.json`, owner-only. `GET /cloud` says
 whether one is held and which model would answer, never the key; anything
 shown after a failed request has the key taken out first (`scrub`: a
 provider can echo it, and so can the runtime's own error); the window clears
@@ -1373,7 +1373,7 @@ still in the menu under it: that is the way for an AI with no key here,
 and the only one where nothing leaves until a person has read it. The
 menu lists every provider that holds a key and can answer a turn, read
 from `GET /cloud` and again when a key changes, and under them a line that
-opens Connections, Cloud models ("Add another cloud model…", or "Set up a
+opens Connections, AI Models, on Cloud ("Add another cloud model…", or "Set up a
 cloud model…" with none): the owner asked to be shown what is set up and
 given the way to more. That line opens a panel and sends nothing. Seen in
 the real window as far as the menu and the panel it opens; the press on a
@@ -2018,6 +2018,45 @@ whether an edit is JSON or a form; the reference's JSON was taken), no
 image model has been tried with these prompts, and whether a model holds a
 head still across twelve edits, or will edit a photograph of a real person
 at all, is unseen.
+
+**Connections is three tabs, and the model that answers is still picked
+in the model menu.** What the person lets Enio reach is one dialog
+(`ConnectionsDialog.jsx`): **Integrations** (their accounts), **MCP
+servers**, and **AI Models** with a Local | Cloud switch
+(`AiModelsTab.jsx`: the models on this computer, the providers a key is
+saved for). It was one scroll of accounts, keys and servers, with the
+local models in a dialog of their own behind the model menu; the owner
+looked there for cloud models, and after the menu's lines and the two
+titles were patched asked for the structure. Six things not to undo. A key
+still has one home, the Cloud side, and every sentence that sends a person
+to save one names it. Which model answers is not here: the cloud-chat
+switch and the pick of a local model stay in the model menu, beside the
+conversation, and this dialog is what there is to pick from (its rows
+still switch a local model, as the old dialog's did). Enio's own account
+is under Settings and has no tab. A tab not in front is hidden, never
+taken away (`forceMount`, as a side of AI Models is): a server's command
+or a key half typed is still there after a look at another tab; the local
+list reads and polls a download only while it is the side shown
+(`active`). Where an opening lands is settled while rendering and not in
+an effect (`LANDS`, `landed`): the panels mount on that same pass, and an
+effect showed last time's "open on the add form" again. And a switch of
+the local model is the window's, not the menu's (`lib/model-switch.js`):
+the list is no longer the menu's child, so both call one function and the
+menu hears every switch by three events, or the bar goes on naming the
+model that stopped a minute ago; `model-switch.test.ts` reads both
+components for it. The doors are `openPanel` in `App.jsx` and the views
+`connections` may be opened at (`PANEL_VIEWS`: `add` is the MCP form,
+`mcp`, `models`, `cloud`); "add an integration" asked in chat is an
+account now and no longer the MCP form. Not given a tab, each for a
+reason in DECISIONS.md: the apps on this computer (Settings, This
+computer), installed AIs, website logins, remote access. Driven in the
+real dev window over a debugging port: the plug, each tab, both lines of
+the model menu, Manage connections… in the paperclip menu, every view a
+reply's link may open, a link off the list opening nothing, a typed
+server name kept across tabs, the model an upgrade names marked in the
+list, and 375, 700, 1000 and 1280 wide. Not done: a model switched or
+downloaded from the tab (the code is the old dialog's, moved), the
+connect flow gone through to Google, the packaged app.
 
 **A message sent while Enio replies waits its turn in the window, and the
 agent is asked one thing at a time as before.** The message box stays on

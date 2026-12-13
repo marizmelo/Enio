@@ -269,7 +269,7 @@ export default function PictureMaker({ open, onOpenChange, traits, onTraits, pic
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">
-                To have them made here, save a key for OpenAI, Google or Grok in Enio under Connections → Cloud models, then open this again. Without one the prompt is still yours to copy.
+                To have them made here, save a key for OpenAI, Google or Grok in Enio under Connections → AI Models → Cloud, then open this again. Without one the prompt is still yours to copy.
               </p>
             )}
 

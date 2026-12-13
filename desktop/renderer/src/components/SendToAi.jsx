@@ -28,12 +28,12 @@ import { CLOUD_CHANGED } from "@/lib/cloud";
  * opened the provider's website. The owner's word on it: with Gemini's key
  * saved, Gemini was offered a second time as a website, and a website is
  * not a way of asking from here. What is not set up is one line that opens
- * Connections, Cloud models, where every way is listed with what it needs.
+ * Connections, AI Models, where every way is listed with what it needs.
  * The canvas still has Copy, for somebody who wants to paste the file
  * anywhere at all.
  *
  * A provider's API is a third way, for someone with a key and no CLI: the
- * key is saved under Connections, Cloud models, and the run is the same
+ * key is saved under Connections, AI Models, and the run is the same
  * job from here on. It is labeled "your key" because that is the
  * difference that matters: the provider bills it.
  *
@@ -191,7 +191,7 @@ export function SendToAi({ path, onOpenArtifact, onDone = undefined, initialRun 
             <button
               type="button"
               onClick={setUp}
-              title="Nothing is set up to answer a hand-off yet. Opens Connections, Cloud models."
+              title="Nothing is set up to answer a hand-off yet. Opens Connections, AI Models."
               data-testid="handoff-setup"
               className="inline-flex items-center gap-1.5 bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
             >

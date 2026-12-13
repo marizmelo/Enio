@@ -628,7 +628,7 @@ test("the preview answers what would leave this computer, and sends nothing", as
 
   for (const [body, message] of [
     [{ by: "wizard", description: SAID }, "That is not something that can draft an app."],
-    [{ by: "openai", description: SAID }, "No key is saved for that model. Add one under Connections, Cloud models."],
+    [{ by: "openai", description: SAID }, "No key is saved for that model. Add one under Connections, AI Models."],
     // Nobody named is nobody, not the first on the list.
     [{ description: SAID }, "That is not something that can draft an app."],
     [{ by: 7, description: SAID }, "That is not something that can draft an app."],

@@ -13,7 +13,7 @@
  */
 export const PANEL_VIEWS = {
   accounts: ["add"],
-  connections: ["add", "cloud"],
+  connections: ["add", "cloud", "mcp", "models"],
   settings: ["add"],
   models: [],
   memory: [],

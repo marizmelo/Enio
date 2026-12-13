@@ -12436,3 +12436,55 @@ says nothing of a stale browser (the This computer page has one sentence
 for "not installed" and it is the same sentence), the older revision is
 left on disk, and the installer's new lines were run as a fragment, not
 as a whole `install.sh`.
+
+### Connections in three tabs, and the Models dialog folded in (December 2026)
+
+The owner asked where Qwen4 had gone (it was in the menu under its repo
+name), then looked for cloud models under "Other models…", then asked for
+the two dialogs to be titled alike, and then said what the three patches
+were circling: Connections is the key, with integrations, MCP servers and
+AI models as its categories, and probably a tab each. Built that way the
+same day, and the separate "Local AI Models" dialog and the "Cloud AI
+Models" view made that morning are gone.
+
+Three tabs: Integrations (the person's accounts, Google today), MCP
+servers, AI Models. Inside AI Models a Local | Cloud switch and not one
+list: the local list is a dozen rows and the keys would sit under it, and
+a download that has to fit this machine and a key for a conversation that
+leaves it should not read as rows of one thing. The two headings the owner
+asked for ("Local AI Models", "Cloud AI Models") are the headings of the
+two sides.
+
+What did not move, on purpose. Which model answers stays in the model
+menu: the cloud entries rest on that switch being said beside the
+conversation, and a tab in a dialog is a settings page. So AI Models is
+what there is to pick from, and the menu's two lines ("Other local
+models…", "Add another cloud model…") land on its two sides. Enio's own
+account stays under Settings, by the decision that Connections is what the
+person lets Enio reach.
+
+Asked whether a category was missing. One is: the apps on this computer
+(Reminders, Shortcuts, desktop control), which an earlier entry already
+says belong under Connections beside accounts. Left in Settings, This
+computer, by the owner's choice, until the per-app switch is built: moving
+the page without it is a rename. Not categories: the AIs installed here
+(Claude Code and the others) are a footnote of the Cloud side, and become
+rows of AI Models when there is something to set on one; website logins
+(`enio login`) would be rows of Integrations and have no window at all
+today; remote access is who reaches Enio, not what Enio reaches, and
+belongs with Settings if it is ever drawn.
+
+Declined: one unified list of every model (above); keeping the Models
+dialog as a second way in (two places that list models is how this
+started); a tab per provider of accounts (there is one provider); moving
+the cloud-chat switch into the tab; and a sidebar in place of tabs, which
+three items do not need. "Add an integration" in chat used to open the MCP
+form, because integrations meant the whole dialog and the servers were its
+last section; with a tab of that name holding accounts it opens the
+connect flow.
+
+Shown by driving it: at 375 wide the old dialog's rows cut a model's name
+to three letters behind its "measured here" badge and left a downloadable
+model with no name at all, which nobody had seen because that dialog was
+only ever opened wide. The badge is not drawn in a narrow window and the
+second kind of row wraps.

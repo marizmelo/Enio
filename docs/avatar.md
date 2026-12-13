@@ -262,7 +262,7 @@ it: one prompt for each picture in the table above, each with **Copy**, and
 picture, with only the mouth changed"), so give the portrait back to the
 image tool with each.
 
-If a key is saved under **Connections → Cloud models** for OpenAI, Google
+If a key is saved under **Connections → AI Models → Cloud** for OpenAI, Google
 or Grok, each prompt also has a **Generate** button, and the picture that
 comes back lands in its place like one you picked. Claude's API makes no
 pictures, so its key adds nothing here. What to know before pressing:

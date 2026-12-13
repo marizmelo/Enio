@@ -179,7 +179,7 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, askable 
                 <Plus className="size-3.5" />
                 <span className="flex flex-col">
                   <span>{askable.length === 0 && local.length === 0 ? "Set up a cloud model…" : "Add another cloud model…"}</span>
-                  <span className="text-[11px] text-muted-foreground">opens Connections, Cloud models</span>
+                  <span className="text-[11px] text-muted-foreground">opens Connections, AI Models</span>
                 </span>
               </DropdownMenuItem>
             )}

@@ -20,7 +20,8 @@ pending approvals and history all stay up. The choice persists in
 
 That menu is deliberately only what is already here, because those switch
 instantly and cannot fail on a network. Anything that would have to be fetched
-lives one item further down, under **Other local models…**.
+lives one item further down, under **Other local models…**, which opens
+**Connections** on its **AI Models** tab.
 
 If a model fails to load, the switch reverts — on disk and running — so a bad
 choice cannot become what every boot serves.
@@ -39,7 +40,9 @@ server, and nothing here writes to `~/.enio/model.json`.
 
 ## Getting another model
 
-**Model ▸ Other local models…** lists everything Enio offers to fetch, with its size,
+**Model ▸ Other local models…** opens **Connections → AI Models** on its
+**Local** side (the plug in the status bar opens the same dialog). It lists
+everything Enio offers to fetch, with its size,
 what it is good for, and whether it fits in this machine's memory. **Get**
 downloads it into your Hugging Face cache with a progress bar, and you can stop
 part-way — the cache resumes rather than starting over.
@@ -316,15 +319,16 @@ conversation and kept as a file beside the hand-off.
 
 The button's menu offers only what can answer from this machine: each CLI
 that is installed and each provider you saved a key for. **Add or
-review…** opens Connections, Cloud models, where every way is listed with
+review…** opens Connections, AI Models, where every way is listed with
 what it needs. To paste the file into something else yourself, **Copy** is
 on the file's own panel.
 
 ### With an API key instead
 
 If you would rather use a provider's API than its CLI, save a key under
-**Connections → Cloud models**. Connections is the plug in the status bar, the
-same panel as your accounts and MCP servers; the hand-off button's menu has **Cloud model
+**Connections → AI Models → Cloud**. Connections is the plug in the status bar:
+three tabs, **Integrations** for your accounts, **MCP servers**, and **AI
+Models** with a **Local | Cloud** switch; the hand-off button's menu has **Cloud model
 keys…**, which opens it too. Four are listed: **Claude API** (Anthropic),
 **OpenAI API**, **Gemini API** (a key from Google AI Studio) and **Grok API**
 (xAI). For each:
@@ -484,9 +488,9 @@ enio models rm <id>        # delete a model's weights
 ```
 
 The selected model is always refused by `rm` — `use` another first, then
-delete. The app's **Local AI Models** dialog does all of the same: click a row to switch,
-the trash on a row (click twice) to delete. Downloading new models stays in
-that dialog, which knows what fits this machine.
+delete. In the app, **Connections → AI Models → Local** does all of the same: click a row to switch,
+the trash on a row to delete. Downloading new models stays in
+that list, which knows what fits this machine.
 
 ## Trained agents follow the model
 

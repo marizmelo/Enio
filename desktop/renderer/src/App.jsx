@@ -202,9 +202,13 @@ export function App() {
   // the conversation changes, so restore and history switches carry them.
   const [convAttachments, setConvAttachments] = useState([]);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
-  // Which view Connections opens on: the lists, or straight into connecting
-  // an account when chat asked for that.
+  // Where Connections opens: a tab (list, mcp, models), the cloud side of
+  // AI Models, the MCP form, or straight into connecting an account when
+  // chat asked for that. The dialog holds the table (`LANDS`).
   const [connectionsView, setConnectionsView] = useState("list");
+  // The local model a suggestion under a reply was about, marked in the
+  // list of local models while Connections is open for it.
+  const [modelHighlight, setModelHighlight] = useState(null);
   // Enio's own setup, split from what the user connects: see SettingsDialog.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsView, setSettingsView] = useState("list");
@@ -501,9 +505,11 @@ export function App() {
   const openPanel = useCallback((panel, view) => {
     const open = {
       accounts: () => { setConnectionsView(view === "add" ? "add-account" : "list"); setConnectionsOpen(true); },
-      connections: () => { setConnectionsView(view === "cloud" ? "cloud" : "list"); setConnectionsOpen(true); },
+      // A view this window does not know is the dialog as it opens.
+      connections: () => { setConnectionsView(["cloud", "mcp", "add", "models"].includes(view) ? view : "list"); setConnectionsOpen(true); },
       settings: () => { setSettingsView(view === "add" ? "add-account" : "list"); setSettingsOpen(true); },
-      models: () => window.dispatchEvent(new CustomEvent("enio:browse-models", { detail: {} })),
+      // The models were a dialog of the model menu's; they are a tab here.
+      models: () => { setConnectionsView("models"); setConnectionsOpen(true); },
       memory: () => setMemoryOpen(true),
       agents: () => setAgentsOpen(true),
       skills: () => setSkillsOpen(true),
@@ -549,6 +555,17 @@ export function App() {
     const onCloud = () => openPanel("connections", "cloud");
     window.addEventListener("enio:open-cloud-models", onCloud);
     return () => window.removeEventListener("enio:open-cloud-models", onCloud);
+  }, [openPanel]);
+  // "Other local models…" in the model menu, and the bigger model offered
+  // under a reply, which names the one it meant. The menu listened for this
+  // while the list was its own dialog.
+  useEffect(() => {
+    const onBrowse = (e) => {
+      setModelHighlight(e.detail?.highlight ?? null);
+      openPanel("models");
+    };
+    window.addEventListener("enio:browse-models", onBrowse);
+    return () => window.removeEventListener("enio:browse-models", onBrowse);
   }, [openPanel]);
 
   // Polled, not pushed: a background command starts and dies outside the turn
@@ -1692,8 +1709,10 @@ export function App() {
       <ConnectionsDialog
         open={connectionsOpen}
         initialView={connectionsView}
+        highlight={modelHighlight}
         onOpenChange={(open) => {
           setConnectionsOpen(open);
+          if (!open) setModelHighlight(null);
           if (!open) refreshAccounts();
           // Refetch on close, not only on in-app changes: the same file is
           // editable from the CLI and the API, and the mention menu reads
@@ -2071,7 +2090,7 @@ export function App() {
             : undefined
         }
         onAttachStanding={attachStanding}
-        onManageConnections={() => openPanel("connections")}
+        onManageConnections={() => openPanel("connections", "mcp")}
         onAttached={(names) =>
           setSessionFiles((prev) => [...new Set([...prev, ...names])])
         }

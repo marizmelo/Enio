@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Download, HardDrive, Trash2, X } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -18,6 +11,7 @@ import {
 } from "@/lib/recipes";
 import { cn } from "@/lib/utils";
 import { modelName } from "@/lib/model-name";
+import { MODEL_SWITCHED, switchLocalModel } from "@/lib/model-switch";
 
 const gb = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
 
@@ -34,8 +28,14 @@ const gb = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
  * Downloading and switching stay separate. A finished download does not become
  * the running model, because that would restart the model server mid-sentence
  * as a side effect of "get me this one for later".
+ *
+ * It was a dialog of its own, opened from the model menu, and is now the
+ * Local side of the AI Models tab in Connections. `active` is what `open`
+ * was: the list is read, and a download polled, only while it is the thing
+ * in front. A switch goes through the window's one switch function, which
+ * the menu uses too, so each hears about the other's.
  */
-export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null }) {
+export function LocalModelsPanel({ active: shown, highlight = null }) {
   const [data, setData] = useState(null);
   const [download, setDownload] = useState(null);
   const [switching, setSwitching] = useState("");
@@ -53,11 +53,18 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
   }, []);
 
   useEffect(() => {
-    if (open) {
+    if (shown) {
       setError("");
       refresh();
     }
-  }, [open, refresh]);
+  }, [shown, refresh]);
+
+  // The menu in the bar loaded another model while this list was up.
+  useEffect(() => {
+    if (!shown) return undefined;
+    window.addEventListener(MODEL_SWITCHED, refresh);
+    return () => window.removeEventListener(MODEL_SWITCHED, refresh);
+  }, [shown, refresh]);
 
   // Polled rather than streamed. A download reports progress for minutes on
   // end; a second SSE channel to carry a number that changes twice a second is
@@ -67,7 +74,7 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
     download?.status === "planning" || download?.status === "downloading";
   useEffect(() => {
     clearInterval(timer.current);
-    if (!open || !active) return undefined;
+    if (!shown || !active) return undefined;
     timer.current = setInterval(async () => {
       try {
         const { download: next } = await modelDownload();
@@ -81,14 +88,14 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
       }
     }, 1000);
     return () => clearInterval(timer.current);
-  }, [open, active, refresh]);
+  }, [shown, active, refresh]);
 
   const pick = async (id) => {
     if (!data || id === data.current || switching) return;
     setSwitching(id);
     setError("");
     try {
-      await onSwitched(id);
+      await switchLocalModel(id);
       await refresh();
     } catch (err) {
       setError(String(err?.message ?? err));
@@ -121,16 +128,12 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
   const rest = catalogue.filter((m) => !m.installed);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[80vh] gap-0 overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Local AI Models</DialogTitle>
-          <DialogDescription>
-            {data?.machineMemory
-              ? `This machine has ${gb(data.machineMemory)} of memory, shared between the model and everything else running.`
-              : "What this machine can run."}
-          </DialogDescription>
-        </DialogHeader>
+    <div className="min-w-0" data-testid="local-models">
+        <p className="text-xs text-muted-foreground">
+          {data?.machineMemory
+            ? `This machine has ${gb(data.machineMemory)} of memory, shared between the model and everything else running.`
+            : "What this machine can run."}
+        </p>
 
         {error && (
           <p className="mt-3 rounded border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
@@ -138,7 +141,7 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
           </p>
         )}
 
-        {/* min-w-0 on both sections: the dialog is a grid, and a grid item is
+        {/* min-w-0 on both sections: the dialog was a grid, and a grid item is
             never narrower than its longest unbreakable line. A row's
             description is one line cut with an ellipsis, so without this
             the longest description in the list set the width of every row
@@ -194,8 +197,11 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
                       </span>
                     ) : null}
                   </span>
+                  {/* Not in a narrow window: there the badge took the room
+                      the model's name needs, and the name was cut to three
+                      letters. */}
                   {m.measured && (
-                    <Badge variant="secondary" className="shrink-0 text-[10px]">
+                    <Badge variant="secondary" className="hidden shrink-0 text-[10px] sm:inline-flex">
                       measured here
                     </Badge>
                   )}
@@ -265,8 +271,11 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
                 >
                   <HardDrive className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate font-medium">{m.label}</span>
+                    {/* Wraps: with the size, the fit and the speed each
+                        refusing to shrink, a narrow window left the name
+                        no width at all and the row said only "0.3 GB". */}
+                    <span className="flex flex-wrap items-center gap-x-2">
+                      <span className="font-medium">{m.label}</span>
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                         {gb(m.bytes)}
                       </span>
@@ -306,8 +315,7 @@ export function ModelsDialog({ open, onOpenChange, onSwitched, highlight = null 
             </ul>
           </section>
         )}
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }
 

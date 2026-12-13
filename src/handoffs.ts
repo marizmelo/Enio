@@ -238,7 +238,7 @@ function readHandoff(file: string): Buffer {
 function startApiRun(file: string, provider: string, deps: HandoffDeps): HandoffRun {
   const held = apiProviders().find((p) => p.id === provider);
   if (!held) {
-    throw new HandoffRefused(`No API key is saved for ${provider}. Add one under Connections, Cloud models.`);
+    throw new HandoffRefused(`No API key is saved for ${provider}. Add one under Connections, AI Models.`);
   }
   const prompt = readHandoff(file);
   for (const r of runs.values()) {

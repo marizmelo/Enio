@@ -1125,7 +1125,7 @@ describe("a run", () => {
     assert.equal(refused({ ...ask, draft: "dffffffffffffffff" }).code, "not_found");
     assert.equal(refused({ ...ask, draft: "../../etc" }).code, "not_found");
     assert.deepEqual(refused({ ...ask, by: "wizard" }), { ok: false, code: "no_author", reason: "That is not something that can draft an app." });
-    assert.deepEqual(refused({ ...ask, by: "openai" }), { ok: false, code: "no_author", reason: "No key is saved for that model. Add one under Connections, Cloud models." });
+    assert.deepEqual(refused({ ...ask, by: "openai" }), { ok: false, code: "no_author", reason: "No key is saved for that model. Add one under Connections, AI Models." });
     assert.equal(refused({ ...ask, description: "  \n " }).code, "empty");
     assert.equal(refused({ ...ask, description: undefined as unknown as string }).code, "empty");
     assert.deepEqual(refused({ ...ask, rev: draft.rev + 1 }), { ok: false, code: "stale", reason: "This draft was changed somewhere else after you opened it." });
@@ -1680,7 +1680,7 @@ describe("a run", () => {
     // Nothing is shown for Enio's model. The answer makes no claim about where that model is:
     // its address is the person's setting, and the preview has not looked at it.
     assert.deepEqual(a.previewAuthor("enio", DESCRIPTION), { ok: true, text: "", shown: "" });
-    assert.deepEqual(a.previewAuthor("openai", DESCRIPTION), { ok: false, reason: "No key is saved for that model. Add one under Connections, Cloud models." });
+    assert.deepEqual(a.previewAuthor("openai", DESCRIPTION), { ok: false, reason: "No key is saved for that model. Add one under Connections, AI Models." });
     assert.equal(a.previewAuthor("run_command", DESCRIPTION).ok, false);
 
     const at = asked.length;

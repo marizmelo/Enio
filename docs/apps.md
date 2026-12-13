@@ -313,7 +313,7 @@ that it could not set up a routine.
 ### With a cloud model
 
 A cloud model writes the draft while it is the one answering your
-conversations: save a key under **Connections → Cloud models** (or switch on
+conversations: save a key under **Connections → AI Models → Cloud** (or switch on
 one from Enio's environment there), then pick that provider under **Who
 answers** in the model menu at the foot of the window. A saved key alone
 changes nothing, and Grok, which cannot answer a conversation yet, cannot

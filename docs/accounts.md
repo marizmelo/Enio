@@ -10,7 +10,8 @@ An account lets Enio reach something of yours that lives online — your Gmail,
 your Calendar, your Drive — rather than only what is on this machine.
 
 Your own accounts are set up in **Connections** (the plug in the status bar),
-the one panel that also holds cloud models and [MCP servers](mcp.md).
+on its **Integrations** tab; the other two tabs are [MCP servers](mcp.md)
+and AI Models.
 Enio's own account — the address it sends from, the calendar it can be
 invited to — is set up in **Settings** (the gear). Which door you connect
 through is what says whose it is. Google is the first provider.

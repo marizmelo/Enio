@@ -8,8 +8,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { currentModel, switchModel } from "@/lib/recipes";
-import { ModelsDialog } from "@/components/ModelsDialog";
+import { currentModel } from "@/lib/recipes";
+import { MODEL_SWITCHED, MODEL_SWITCHING, MODEL_SWITCH_FAILED, switchLocalModel } from "@/lib/model-switch";
 import { CLOUD_CHANGED, fetchCloud, saveCloudChat } from "@/lib/cloud";
 import { modelName } from "@/lib/model-name";
 
@@ -21,8 +21,9 @@ const GROUP = "text-[11px] leading-snug font-normal whitespace-normal text-muted
  *
  * The menu is only what is already downloaded, which is the whole point: those
  * switch on one click and cannot fail on a network. Anything that would have
- * to be fetched lives one item further down, in a dialog, because it is a
- * decision measured in gigabytes and minutes rather than in clicks.
+ * to be fetched lives one item further down, in Connections under AI Models,
+ * because it is a decision measured in gigabytes and minutes rather than in
+ * clicks.
  *
  * Switching restarts the model server underneath the agent while the agent —
  * and this window's session — stays up. The wait is real (a model is gigabytes
@@ -56,8 +57,6 @@ export function ModelPicker({ backendReady }) {
   const [current, setCurrent] = useState(null);
   const [available, setAvailable] = useState([]);
   const [switching, setSwitching] = useState(false);
-  const [browsing, setBrowsing] = useState(false);
-  const [highlight, setHighlight] = useState(null);
   const [error, setError] = useState("");
   // Why this Enio cannot switch, in the agent's own sentence, or null.
   const [fixed, setFixed] = useState(null);
@@ -68,18 +67,6 @@ export function ModelPicker({ backendReady }) {
   // and the providers that could.
   const [cloud, setCloud] = useState(null);
   const [providers, setProviders] = useState([]);
-
-  // The escalation menu under a reply lives across the window from this
-  // picker; an event is the door between them. Opening resets nothing else,
-  // and the highlight names the model the recommendation was about.
-  useEffect(() => {
-    const onBrowse = (e) => {
-      setHighlight(e.detail?.highlight ?? null);
-      setBrowsing(true);
-    };
-    window.addEventListener("enio:browse-models", onBrowse);
-    return () => window.removeEventListener("enio:browse-models", onBrowse);
-  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -130,29 +117,45 @@ export function ModelPicker({ backendReady }) {
     if (backendReady) refresh();
   }, [backendReady, refresh]);
 
+  // A switch is the window's, not this menu's: the list of local models in
+  // Connections starts one too, and the name in the bar must not go on
+  // naming the model that stopped running a minute ago. So the menu hears
+  // every switch the same way, its own included.
+  useEffect(() => {
+    const started = () => {
+      setSwitching(true);
+      setError("");
+    };
+    const done = () => {
+      setSwitching(false);
+      refresh();
+    };
+    const failed = (e) => {
+      setSwitching(false);
+      setError(String(e.detail?.message ?? ""));
+      // The agent put the old model back; read which one runs.
+      refresh();
+    };
+    window.addEventListener(MODEL_SWITCHING, started);
+    window.addEventListener(MODEL_SWITCHED, done);
+    window.addEventListener(MODEL_SWITCH_FAILED, failed);
+    return () => {
+      window.removeEventListener(MODEL_SWITCHING, started);
+      window.removeEventListener(MODEL_SWITCHED, done);
+      window.removeEventListener(MODEL_SWITCH_FAILED, failed);
+    };
+  }, [refresh]);
+
   if (!current) return null;
 
   const shortName = (id) => modelName(id, catalogue);
 
   const pick = async (id) => {
     if (id === current || switching) return;
-    setSwitching(true);
-    setError("");
-    try {
-      await switchModel(id);
-      setCurrent(id);
-      // The dialog switches through here too, so the menu behind it cannot be
-      // left naming the model that stopped running a minute ago.
-      await refresh();
-      // Whoever derives state from the running model (the upgrade
-      // recommendation under replies) re-reads on this.
-      window.dispatchEvent(new CustomEvent("enio:model-switched"));
-    } catch (err) {
-      setError(String(err?.message ?? err));
-      throw err;
-    } finally {
-      setSwitching(false);
-    }
+    // What the bar shows while it loads and after is set by the events
+    // above. Whoever derives state from the running model (the upgrade
+    // recommendation under replies) re-reads on the same one.
+    await switchLocalModel(id);
   };
 
   // The models on this computer that can be pressed. With the model fixed,
@@ -165,13 +168,13 @@ export function ModelPicker({ backendReady }) {
   const answerHere = async (id) => {
     if (switching) return;
     if (cloud && !(await answerWith(null))) return;
-    // The trigger's title carries the error; the dialog is who needs the throw.
+    // The trigger's title carries the error, set by the failed switch itself.
     if (id !== current) await pick(id).catch(() => {});
   };
 
   return (
     <>
-      {/* Refetched at every open: the dialog behind this menu deletes and
+      {/* Refetched at every open: the list in Connections deletes and
           downloads models, and a list fetched once at boot kept naming
           weights that were no longer on disk. One small request per open
           buys a menu that is never stale. */}
@@ -245,8 +248,13 @@ export function ModelPicker({ backendReady }) {
               download: under a list that also names cloud models the owner
               looked there for those. They are not the same act (a download
               that has to fit this machine, a key and a conversation that
-              leaves it), so they are not one dialog either. */}
-          <DropdownMenuItem className="text-xs" onClick={() => setBrowsing(true)} data-testid="other-local-models">
+              leaves it), so each line lands on its own side of the AI
+              Models tab in Connections. */}
+          <DropdownMenuItem
+            className="text-xs"
+            onClick={() => window.dispatchEvent(new CustomEvent("enio:browse-models", { detail: {} }))}
+            data-testid="other-local-models"
+          >
             <span className="w-3 shrink-0" />
             <LibraryBig className="size-3" />
             Other local models…
@@ -284,15 +292,6 @@ export function ModelPicker({ backendReady }) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ModelsDialog
-        open={browsing}
-        onOpenChange={(next) => {
-          setBrowsing(next);
-          if (!next) setHighlight(null);
-        }}
-        onSwitched={pick}
-        highlight={highlight}
-      />
     </>
   );
 }

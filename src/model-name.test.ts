@@ -7,7 +7,8 @@ import { join } from "node:path";
  * What the window calls a model on this computer.
  *
  * What fails quietly is two places naming one model two ways. The menu in
- * the bar cut the id at its last slash and the Models dialog read the
+ * the bar cut the id at its last slash and the list of local models (a
+ * dialog then, a tab of Connections now) read the
  * catalogue, so a model installed and listed was "Qwen4-35B-A3B-GGUF" in
  * one and "Qwen4 35B A3B" in the other, and the owner asked where it had
  * gone. Both read one function now, and the second test holds them to it.
@@ -27,11 +28,11 @@ describe("a model's name in the window", () => {
     assert.equal(modelName(null, CATALOGUE), "");
   });
 
-  test("is asked of that one function by the menu and by the dialog", () => {
+  test("is asked of that one function by the menu and by the list of local models", () => {
     // npm test runs the copy in dist/, so the window's sources are one
     // folder up from this file there as they are from src/.
     const components = join(import.meta.dirname, "..", "desktop", "renderer", "src", "components");
-    for (const file of ["ModelPicker.jsx", "ModelsDialog.jsx"]) {
+    for (const file of ["ModelPicker.jsx", "LocalModelsPanel.jsx"]) {
       const source = readFileSync(join(components, file), "utf8");
       assert.match(source, /modelName\(/, `${file} names a model by modelName`);
       assert.doesNotMatch(source, /split\("\/"\)\.pop\(\)/, `${file} cuts an id to a name itself`);

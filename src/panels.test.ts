@@ -32,6 +32,13 @@ describe("requests to open a part of the app", () => {
     assert.equal(panelRequest("open models")?.panel, "models");
     assert.equal(panelRequest("add an mcp server")?.panel, "connections");
     assert.equal(panelRequest("add an mcp server")?.view, "add");
+    assert.equal(panelRequest("set up an mcp integration")?.panel, "connections");
+    assert.equal(panelRequest("add a connection")?.panel, "connections");
+    // The tab called Integrations holds the person's accounts, so an
+    // integration with nothing else said is one of those, not a server.
+    assert.equal(panelRequest("add an integration")?.panel, "accounts");
+    assert.equal(panelRequest("add an integration")?.view, "add");
+    assert.match(panelRequest("open models")!.reply, /In the app: Connections → AI Models\.$/);
     assert.equal(panelRequest("open avatar")?.panel, "avatar");
     assert.equal(panelRequest("show your face")?.panel, "avatar");
     assert.match(panelRequest("show your face")!.reply, /\[Avatar\]\(enio:\/\/panel\/avatar\)/);
@@ -63,6 +70,10 @@ describe("the places a link may lead are one closed list, held by the agent and 
       ["accounts", null, true],
       ["accounts", "add", true],
       ["connections", "cloud", true],
+      ["connections", "mcp", true],
+      ["connections", "models", true],
+      ["connections", "integrations", false],
+      ["models", "cloud", false],
       ["settings", "add", true],
       ["memory", null, true],
       ["apps", null, true],
@@ -125,9 +136,9 @@ describe("a reply where there is no window", () => {
   test("a button is the place in words, and a link in a sentence is its text", () => {
     assert.equal(
       inWords("Nothing is connected until you finish it there.\n\n[Connect a Google account](enio://panel/accounts/add)"),
-      "Nothing is connected until you finish it there.\n\nIn the app: Connections → Accounts.",
+      "Nothing is connected until you finish it there.\n\nIn the app: Connections → Integrations.",
     );
-    assert.equal(inWords("Opening [Accounts](enio://panel/accounts/add) now. In the app: Connections → Accounts."), "Opening Accounts now. In the app: Connections → Accounts.");
+    assert.equal(inWords("Opening [Accounts](enio://panel/accounts/add) now. In the app: Connections → Integrations."), "Opening Accounts now. In the app: Connections → Integrations.");
     assert.equal(inWords("Opening [Books](enio://panel/app/books_2)."), "Opening Books.");
     assert.equal(inWords("[Books](enio://panel/app/books_2)"), "Books");
     assert.equal(inWords("See [the docs](https://example.com/a)."), "See [the docs](https://example.com/a).", "a web address is worth printing");

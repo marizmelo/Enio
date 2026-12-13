@@ -70,7 +70,7 @@ proposed fails when it runs, a card appears under the reply:
    the button. What is sent is said on the card: your request, what kind
    of computer this is, and the definition of Enio's plan tool. You can
    add one line of your own in the box. It needs a key saved under
-   Connections, Cloud models; chat does not have to be on a cloud model.
+   Connections, AI Models; chat does not have to be on a cloud model.
 2. **Read the answer.** It is shown on the card, each step with the text
    it would run, and nothing of it has run. If it is not what you want,
    write a line in the box (more context, another way to do it, an option

@@ -1326,7 +1326,7 @@ const live = new Map<string, Live>();
 const SETTLED_KEPT = 20;
 
 const noAuthor = (by: unknown): string =>
-  typeof by === "string" && isApiProvider(by) ? "No key is saved for that model. Add one under Connections, Cloud models." : "That is not something that can draft an app.";
+  typeof by === "string" && isApiProvider(by) ? "No key is saved for that model. Add one under Connections, AI Models." : "That is not something that can draft an app.";
 
 /** A short mark of a text, to tell the one that was shown from another.
  *  It goes to the window and comes back with the press. */
