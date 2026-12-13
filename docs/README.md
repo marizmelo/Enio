@@ -37,6 +37,7 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | [Notes](notes.md) | A managed notebook: selection verbs, comment threads with the AI |
 | [Apps](apps.md) | Small databases with views that Enio keeps: Contacts and Follow-ups, and ones you make and change in the window, filled in from chat and saved by you |
 | [Agents and routing](agents.md) | Why there are seven agents and how one gets picked |
+| [Contributing a lesson](contributing-lessons.md) | Proposing a lesson for everybody: one JSON file in a pull request |
 | [Train my model](train-my-model.md) | A cloud model shows how a task is done; your own model is shown the lessons a check found to help |
 | [Browsing](browsing.md) | Reading the web as a session |
 | [Skills](skills.md) | Teaching it know-how, in markdown, with no code |

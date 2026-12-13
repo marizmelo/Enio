@@ -11837,3 +11837,33 @@ coder lesson. The tool results in a lesson are one clipped line, shorter
 than what a tool hands back in a real turn; whether that mismatch matters
 in training is unmeasured. Nothing ships an adapter, and a person's rows
 leave their machine by no path.
+
+### Lessons from other people: a file in a pull request, and a report is not a measurement (December 2026)
+
+The format, the loader that refuses, the checks that need no model, the
+export and the refusal of a copied value were built with the lessons
+themselves. What was missing was a way in for somebody who is not the
+maintainer: `examples/lessons/README.md` (the format, the fixtures, what
+is refused and why), `docs/contributing-lessons.md` (the loop), and a pull
+request template.
+
+**A contributor's verdict is `reported`, and shown to nobody.** A verdict
+under `measured` shows the lesson to every install running that model, so
+it is written only by the maintainer's own bench run, after the calls were
+read. What somebody else found orders the list of what is worth checking
+on that model (the window puts those first) and does nothing else.
+
+**Declined.** A share button, an upload, a registry of lessons: nothing of
+a person's leaves by a press, and a lesson's way out of a data folder
+stays one typed command into a checkout. A model run in CI: the bench
+needs a model server, so a contributed verdict is confirmed by hand. A
+looser format for convenience: every field is something every install's
+model reads.
+
+**What no test can say** is whether a lesson is a good example. The bench
+counts an attempt against the lesson's way and cannot tell a command that
+works from one with the right words. The page tells a contributor to run a
+lesson's command once on a real machine, and the template asks. Of the
+eight computer lessons that ship, none has been run that way yet, and none
+has a verdict in its file: `measured` is empty in all of them, so on a new
+install every shipped lesson is unmeasured until its owner checks it.

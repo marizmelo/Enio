@@ -98,5 +98,8 @@ conversation. Making, checking and keeping a lesson happen on this
 machine. A practice conversation stays in History, marked **Practice**,
 and is left out of memory and of the suggestions for what to automate.
 
+To propose one of your lessons for everybody, see
+[Contributing a lesson](contributing-lessons.md).
+
 The same from a terminal is `enio lessons`, in
 [Agents and routing](agents.md#lessons-showing-your-model-how-a-task-is-done).

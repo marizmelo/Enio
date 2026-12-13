@@ -115,7 +115,11 @@ export function TrainDialog({ open, onOpenChange, task = "", onPractice, onOpenC
 
   const lessons = data?.lessons ?? [];
   const own = lessons.filter((l) => l.pool === "own");
-  const shipped = lessons.filter((l) => l.pool === "shipped");
+  // One that somebody reports a verdict for on this model, and that has not
+  // been checked here, is the one worth checking first. A report shows a
+  // lesson to nobody; it only orders this list.
+  const worth = (l) => (l.verdict === "unmeasured" && l.reported ? 0 : 1);
+  const shipped = lessons.filter((l) => l.pool === "shipped").sort((a, b) => worth(a) - worth(b));
   const check = (id) => act(async () => {
     setJob(await checkLesson(id));
     setTab("lessons");

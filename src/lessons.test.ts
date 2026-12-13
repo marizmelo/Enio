@@ -2,7 +2,7 @@ process.env.ENIO_DESKTOP = "1";
 
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -94,6 +94,22 @@ describe("what ships", () => {
     assert.match(lessons.cannotShow(offSchema, registry) ?? "", /takes no "run_now"/);
     const short = lessons.readLesson(raw({ calls: [{ name: "propose_plan", args: { summary: "x" }, result: "ok" }] }));
     assert.match(lessons.cannotShow(short, registry) ?? "", /needs "steps"/);
+  });
+
+  test("the format's own page shows a lesson and a fixture that read, and the lesson is the one that ships", () => {
+    // Prose drifts silently: an example that the loader refuses would be
+    // the first thing a contributor copies.
+    const page = readFileSync(join(projectRoot, "examples", "lessons", "README.md"), "utf8");
+    const blocks = [...page.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!) as unknown);
+    assert.equal(blocks.length, 2);
+    assert.deepEqual(lessons.readLesson(blocks[0]), shipped.lessons.find((l) => l.id === "volume-set"));
+    assert.equal(check.readFixture(blocks[1]).id, "plain-mac");
+    for (const file of ["docs/contributing-lessons.md", ".github/PULL_REQUEST_TEMPLATE/lesson.md"]) {
+      const text = readFileSync(join(projectRoot, file), "utf8");
+      assert.match(text, /scripts\/lesson-bench\.mjs/, `${file} names the bench`);
+      assert.match(text, /measured/);
+    }
+    assert.ok(existsSync(join(projectRoot, "scripts", "lesson-bench.mjs")));
   });
 
   test("a verdict is somebody's run on a named model; a report is kept apart and is not one", () => {

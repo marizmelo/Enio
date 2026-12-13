@@ -1971,6 +1971,18 @@ what was seen to work. Take the app's rows out of `RECIPES` and out of
 and after: a conversion that also rewords is two changes. A reading is run
 once on a real machine; a change is run once with the owner's yes.
 
+**Adding a lesson that ships:** one file in `examples/lessons/<area>/`,
+in the format `examples/lessons/README.md` gives, on a made-up task and
+the fixtures there; not code. `npm test` refuses a file that does not fit.
+A contributor's verdict goes under `reported`, which shows the lesson to
+nobody; `measured` is written only by the maintainer's own run of
+`scripts/lesson-bench.mjs … --write-measured`, after reading the calls it
+printed, because a verdict there shows the lesson to everybody on that
+model. The example in that README is held to the loader and to the file
+that ships by a test, so change them together. The loop for somebody
+outside is `docs/contributing-lessons.md`, with the pull request template
+beside it.
+
 **Adding a capability:** ask whether it's *know-how* or *capability*. Know-how is
 a skill — markdown, no code, one shared tool slot. Capability is a tool or an
 MCP server. People reach for MCP when they needed a skill.
