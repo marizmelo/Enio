@@ -367,7 +367,7 @@ Whichever way it travels, the payload is the handoff file you can read first,
 and it leaves this machine on your click, or on a request from whoever holds
 Enio's own API key (the one `enio token` prints, not a provider's), who can
 also send other text to the provider. Keep Enio's key to yourself (see
-[Phone and remote access](remote-access.md)) and the decision, and the data, stay yours.
+[Remote access](remote-access.md)) and the decision, and the data, stay yours.
 
 ## A cloud model answers the conversation
 
@@ -430,7 +430,7 @@ picture; one turn takes at most 24 rounds of tool calls; Grok cannot be
 picked here. With Gemini a reply appears all at once, not word by word.
 
 Whoever holds Enio's own API key can turn this on (see
-[Phone and remote access](remote-access.md)).
+[Remote access](remote-access.md)).
 
 This is new and has been run only against stand-ins for the providers, not
 against a real one. Try it first on a conversation you would not mind

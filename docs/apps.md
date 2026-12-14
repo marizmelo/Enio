@@ -808,4 +808,4 @@ agent, automation or schedule can start one.
 
 The HTTP routes under `/apps` (list, add, remove, rows, views, the waiting
 forms, drafts and changes) take the same bearer token as everything else.
-See [Phone and remote access](remote-access.md) for what holding that token means.
+See [Remote access](remote-access.md) for what holding that token means.
