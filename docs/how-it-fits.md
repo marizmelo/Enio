@@ -78,7 +78,7 @@ marks the part that waits for you. A feature that belongs to two areas is
 listed in both. This is an index: the page named under each heading has the
 detail.
 
-[Chat](#chat) · [Voice, face and meetings](#voice-face-and-meetings) · [Agents and routing](#agents-and-routing) · [Skills](#skills) · [Connections](#connections) · [Models and cloud hand-off](#models-and-cloud-hand-off) · [The web](#the-web) · [Your computer](#your-computer) · [Automations, schedules and watches](#automations-schedules-and-watches) · [Accounts, mail and calendar](#accounts-mail-and-calendar) · [Memory](#memory) · [Notes, files and assets](#notes-files-and-assets) · [Apps](#apps) · [Projects and code](#projects-and-code) · [Remote access](#remote-access) · [Install, add-ons and switches](#install-add-ons-and-switches)
+[Chat](#chat) · [Voice, face and meetings](#voice-face-and-meetings) · [Agents and routing](#agents-and-routing) · [Skills](#skills) · [Connections](#connections) · [Models and cloud hand-off](#models-and-cloud-hand-off) · [The web](#the-web) · [Your computer](#your-computer) · [Automations, schedules and watches](#automations-schedules-and-watches) · [Accounts, mail and calendar](#accounts-mail-and-calendar) · [Memory](#memory) · [Notes, files and assets](#notes-files-and-assets) · [Apps](#apps) · [Projects and code](#projects-and-code) · [Phone and remote access](#phone-and-remote-access) · [Install, add-ons and switches](#install-add-ons-and-switches)
 
 ### Chat
 
@@ -224,7 +224,7 @@ More in [MCP servers](mcp.md).
 
 ### Models and cloud hand-off
 
-More in [Models](models.md), [Chatting](chatting.md), [Configuration](configuration.md), [Remote access](remote-access.md).
+More in [Models](models.md), [Chatting](chatting.md), [Configuration](configuration.md), [Phone and remote access](remote-access.md).
 
 | Feature | What it does | How to reach it |
 |---|---|---|
@@ -537,9 +537,9 @@ More in [Projects](projects.md), [Chatting](chatting.md).
 | **Delegate to a coding CLI** | The `delegate-coding` example skill hands a big change to Claude Code or Gemini CLI. | The skill is bundled; add `claude` or `gemini` to `ENIO_EXTRA_COMMANDS`.<br>**Needs:** Claude Code or Gemini CLI installed; `ENIO_EXTRA_COMMANDS` set |
 | **Deleting a project** | Removes the project's folder and index, never the attached originals; its conversations and assets stay. | Delete the project; the page does not say where the control is.<br>**Needs:** Files it generated before assets existed go with it |
 
-### Remote access
+### Phone and remote access
 
-More in [Remote access](remote-access.md), [Enio on a phone](phone.md), [Configuration](configuration.md).
+More in [Phone and remote access](remote-access.md), [Enio on a phone](phone.md), [Configuration](configuration.md).
 
 | Feature | What it does | How to reach it |
 |---|---|---|

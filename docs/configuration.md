@@ -121,4 +121,4 @@ and old variables still work.
 Binding the agent to anything other than loopback exposes an endpoint that can
 run shell commands. Auth applies on loopback too — a web page you have open can
 POST to `127.0.0.1`, and origin checks are not a boundary. Prefer a tunnel; see
-[Remote access](remote-access.md).
+[Phone and remote access](remote-access.md).

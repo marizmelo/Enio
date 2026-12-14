@@ -47,7 +47,7 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | [Avatar](avatar.md) | A face in the app: install the default, bring your own, what the moods mean |
 | [MCP servers](mcp.md) | Adding third-party tools |
 | [Configuration](configuration.md) | Every environment variable |
-| [Remote access](remote-access.md) | Reaching it from a phone or another network |
+| [Phone and remote access](remote-access.md) | Using Enio on your computer from your phone, or from another network |
 | [Enio on a phone](phone.md) | The phone app: pairing, approving a plan away from the computer |
 | [Troubleshooting](troubleshooting.md) | When something does not work |
 | [Reference for developers](reference.md) | Every agent, tool, automation step, notification and HTTP path, written from the code |
