@@ -10,9 +10,10 @@
  * notifier a decision somebody wrote down instead of a line somebody added.
  *
  * No tool raises one and no model decides to. Each row is the harness
- * telling the person about work that ran with nobody watching: a
- * notification a model could ask for is an interruption at a time it chose,
- * and what it would say is the judgement call this model size gets wrong.
+ * telling the person about work that ran with nobody watching, or, for an
+ * alarm, at the moment the person named: a notification a model could ask
+ * for is an interruption at a time it chose, and what it would say is the
+ * judgement call this model size gets wrong.
  * A step of an automation that asks for one is a design of its own
  * (DECISIONS.md).
  *
@@ -40,6 +41,12 @@ export const NOTICES: readonly Notice[] = [
     from: "src/tasks.ts",
     when: "An automation that an app owns ran on its schedule. Not for Run now, and not for an automation no app owns.",
     says: "What the run's last step replied, or that it did not work, under the app's name. Written by the harness (runNotice in src/apps/owner.ts).",
+  },
+  {
+    id: "alarm",
+    from: "src/alarms.ts",
+    when: "An alarm or timer of Enio's own came due. One that came due while Enio was not running, or the computer was asleep, is said once as missed.",
+    says: "Alarm or Timer, with its label and its time, written by the harness from the row. The person set the time; no model chose it.",
   },
 ];
 

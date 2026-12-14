@@ -74,6 +74,7 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   recipes: "Scripts: the built-in ones and the ones a person saved.",
   machine: "What is on this computer, job by job.",
   packs: "The app packs and each one's switch.",
+  alarms: "Enio's own alarms and timers: what is set, one set for a moment, Cancel, and Stop for one that is ringing.",
   automation: "Whether scripts marked safe may run without asking.",
   settings: "The desktop control switch.",
   files: "Stored files: a list, a delete, and a picture's bytes for a client with no bridge to the disk.",

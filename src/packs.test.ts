@@ -395,6 +395,33 @@ describe("a name of something the app has is one of the app's own list, or nothi
   });
 });
 
+describe("an alarm is a step of the plan tool's own", () => {
+  test("compiled by the harness to one shell step, with the time written out, and refused when the time is not read", { skip: notMac }, async () => {
+    const plans = await import("./plans.js");
+    const before = plans.listPendingPlans().length;
+    const out = await said(await tool("propose_plan").run({ summary: "Wake me", steps: [{ summary: "Set the alarm", alarm: "Wake up", when: "in 10 minutes" }] } as never));
+    assert.doesNotMatch(out, /Cannot propose/);
+    const plan = plans.listPendingPlans().at(-1)!;
+    assert.equal(plans.listPendingPlans().length, before + 1);
+    assert.equal(plan.steps.length, 1);
+    assert.equal(plan.steps[0]!.kind, "shell");
+    // Nothing of the model's is script text but the label, and that is quoted.
+    assert.match(plan.steps[0]!.script, /^'[^']+' '[^']+index\.js' timer '10 minutes' 'Wake up'$/);
+    assert.equal(plan.steps[0]!.summary, "Timer: 10 minutes, Wake up");
+
+    const refused = await said(await tool("propose_plan").run({ summary: "Wake me", steps: [{ summary: "Set the alarm", alarm: "Wake up", when: "every day at 7" }] } as never));
+    assert.match(refused, /rings once and cannot repeat/);
+    assert.equal(plans.listPendingPlans().length, before + 1, "a refused step stores nothing");
+
+    // A moment, where a length was above: the plan says it holds a date,
+    // so a script saved from it is not offered on another day.
+    await tool("propose_plan").run({ summary: "Alarm", steps: [{ summary: "Set the alarm", alarm: "Call Ana", when: "tomorrow at 7am" }] } as never);
+    const dated = plans.listPendingPlans().at(-1)!;
+    assert.match(dated.steps[0]!.script, / alarm add --at '\d{4}-\d\d-\d\dT07:00' --label 'Call Ana'$/);
+    assert.equal(dated.source, "alarm");
+  });
+});
+
 describe("an app turned off is withheld everywhere", () => {
   const off = () => assert.equal(packs.setPackOn("reminders", false), true);
   const on = () => assert.equal(packs.setPackOn("reminders", true), true);
@@ -426,7 +453,9 @@ describe("an app turned off is withheld everywhere", () => {
     off();
     try {
       // Only its own: the Shortcuts pack is still on, and its step kind stays.
-      assert.deepEqual(Object.keys(step().items.properties).sort(), [...packs.CORE_STEP_KEYS, "shortcut"].sort());
+      // "when" stays too, as the alarm step's: with Reminders on it is the
+      // pack's argument and the alarm step shares it.
+      assert.deepEqual(Object.keys(step().items.properties).sort(), [...packs.CORE_STEP_KEYS, "shortcut", "when"].sort());
       assert.doesNotMatch(step().description, /reminder/i);
       const before = plans.listPendingPlans().length;
       const out = await said(await tool("propose_plan").run({ summary: "Remind", steps: [{ summary: "remind", reminder: "Call Tom", when: "today 5pm" }] } as never));

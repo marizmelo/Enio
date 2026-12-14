@@ -75,6 +75,7 @@ What a holder can reach, by area:
 | **Your [apps](apps.md)** | Read, add, change and delete every row (`GET /apps/<app>/views/<view>`), save a form left waiting, add or remove an app, change an app's fields (`POST /apps/drafts/<id>/approve`). | The newest change to rows can be undone (`POST /apps/<app>/undo`), and a change to an app too (`POST /apps/<app>/undo-change`). A change never rewrites a row. |
 | **A cloud model's key** | Replace or remove it (`POST /cloud/key`), switch on one exported in Enio's environment (`POST /cloud/env`), see which providers hold one (`GET /cloud`, `GET /apps/authors`). | No route ever returns the key. Rotating Enio's key does not rotate the provider's. |
 | **[Photo faces](avatar.md#a-face-from-a-photo)** | List faces, read every picture of one (`GET /avatar/faces/<id>/images/<file>`), add, save again or delete one of yours (`PUT /avatar/faces/<id>`), choose the face Enio wears (`POST /avatar/active`). | Never the face that comes with Enio. |
+| **[Alarms and timers](alarms.md)** | See what is set, set one (`POST /alarms`), cancel one or stop one that is ringing (`POST /alarms/<id>/cancel`). | An alarm rings on the computer Enio runs on, not on the device that set it: a holder can make that computer sound for up to a minute at a time they pick. |
 | **Lessons** | Make a lesson from a reply a cloud model gave, start a check of one, keep or strike one. | A check uses the model on this computer and slows a chat while it runs. None of these sends anything. |
 
 ### What a holder can send to a cloud provider

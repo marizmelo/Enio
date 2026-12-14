@@ -184,6 +184,7 @@ A notification is raised by the harness and by nothing else: no tool raises one 
 |---|---|---|---|
 | `watch` | A watch was checked for the first time, or a later check found something new. | The watch's own report, cut to fit. | `src/heartbeat.ts` |
 | `app-run` | An automation that an app owns ran on its schedule. Not for Run now, and not for an automation no app owns. | What the run's last step replied, or that it did not work, under the app's name. Written by the harness (runNotice in src/apps/owner.ts). | `src/tasks.ts` |
+| `alarm` | An alarm or timer of Enio's own came due. One that came due while Enio was not running, or the computer was asleep, is said once as missed. | Alarm or Timer, with its label and its time, written by the harness from the row. The person set the time; no model chose it. | `src/alarms.ts` |
 
 ## Enio's own apps
 
@@ -259,6 +260,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 |---|---|---|
 | `/accounts` | Connected accounts. | `src/routes/accounts-routes.ts` |
 | `/agents` | The agents, custom agents, and the skills pinned to one. | `src/server.ts` |
+| `/alarms` | Enio's own alarms and timers: what is set, one set for a moment, Cancel, and Stop for one that is ringing. | `src/routes/alarms-routes.ts` |
 | `/apps` | Enio's own apps: rows, forms waiting to be saved, drafts, changes, versions, what an app does by itself. | `src/routes/apps-routes.ts`, `src/routes/computer-apps-routes.ts` |
 | `/assets` | What Enio made, each with the request that made it. | `src/routes/assets-routes.ts` |
 | `/automation` | Whether scripts marked safe may run without asking. | `src/server.ts` |

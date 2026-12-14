@@ -9,6 +9,8 @@ import type { BuiltinTool, JsonSchema, Widget } from "../types.js";
 import { listSavedRecipes, osascriptFailure, proposePlan, runScript, type PlanKind, type SavedRecipe } from "../plans.js";
 import { compileAction as compilePackAction, heldToLists, packChanges, packReadings, readStep, shapeOf, stepForPackTurnedOff, turnedOff } from "../packs.js";
 import { autoRunEnabled, desktopControlStored } from "../automation.js";
+import { alarmStep } from "../alarm-ask.js";
+import { fileURLToPath } from "node:url";
 import { placeNewFile } from "../assets.js";
 import { anyBrowser, browsersNamed, chooseBrowser, defaultBrowser, isBrowser } from "../browsers.js";
 // The person's own message this turn. Kept with the account state because
@@ -1296,6 +1298,17 @@ const proposeTool: BuiltinTool = {
             },
             type_text: { type: "string", description: "Text to type into the app." },
             ...packs.properties,
+            // An alarm of Enio's own (alarm-ask.ts): no app to click
+            // through, so no window to guess at. "when" is the reminder
+            // pack's key when that pack is on, left exactly as it is.
+            alarm: {
+              type: "string",
+              description:
+                'An alarm or timer, e.g. "Wake up". This step sets the alarm itself, with no app and no clicking: use it for every alarm and timer, and say the time in "when".',
+            },
+            ...(packs.properties.when
+              ? {}
+              : { when: { type: "string", description: 'With "alarm": when, in plain words, e.g. "7:30 am", "tomorrow 6am", "in 20 minutes".' } }),
             press: {
               type: "string",
               description: `One key: ${Object.keys(KEY_CODES).join(", ")}.`,
@@ -1355,6 +1368,10 @@ const proposeTool: BuiltinTool = {
     // open step before it will have started the app.
     const opened: string[] = [];
     const openedAs = new Map<string, string>();
+    // A step that holds one date (an alarm for a moment). A script saved
+    // from such a plan must not be offered again for the same words on
+    // another day, which is what a source does for a reminder's plan.
+    let datedAlarm = false;
 
     for (const given of raw) {
       const stepSummary = String(given?.summary ?? "").trim();
@@ -1374,6 +1391,17 @@ const proposeTool: BuiltinTool = {
         typeof given.app === "string" &&
         given.app.trim();
       const s: Record<string, unknown> = bare ? { ...given, open: String(given.app).trim() } : given;
+
+      // An alarm or timer of Enio's own: the time is read by the harness
+      // and the step is the one command that sets it. Ahead of the packs,
+      // which share its "when".
+      if (typeof s?.alarm === "string" && s.alarm.trim()) {
+        const made = alarmStep(s, stepSummary, new Date(), { node: process.execPath, entry: fileURLToPath(new URL("../index.js", import.meta.url)) });
+        if (!made.ok) return made.reason;
+        steps.push({ summary: made.summary, script: made.script, kind: "shell" });
+        datedAlarm ||= made.script.includes(" alarm add --at ");
+        continue;
+      }
 
       // A change an app pack can make (packs.ts): the step carries the
       // action's few values and the script is compiled from them, with
@@ -1513,6 +1541,7 @@ const proposeTool: BuiltinTool = {
       kind: "applescript",
       steps,
       request: turnMessageSaid(),
+      ...(datedAlarm ? { source: "alarm" } : {}),
     });
 
     // The widget is what the user acts on; the text is what the model reads,
@@ -1525,7 +1554,7 @@ const proposeTool: BuiltinTool = {
         `Proposed, not run. The user has been shown this plan and must approve it:\n\n` +
         steps.map((s, i) => `${i + 1}. ${s.summary}`).join("\n") +
         `\n\nDo not try to run it yourself and do not call another tool.`,
-      widget: { type: "plan", id: plan.id, summary, steps, request: plan.request },
+      widget: { type: "plan", id: plan.id, summary, steps, request: plan.request, ...(plan.source ? { source: plan.source } : {}) },
       final: planReply(summary, steps),
     };
   },

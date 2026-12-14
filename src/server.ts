@@ -85,6 +85,7 @@ import {
 import { addServer, readMcpConfig, removeServer, setServerDisabled } from "./mcp-config.js";
 import { scanLibrary } from "./library.js";
 import { startScheduler } from "./tasks.js";
+import { startAlarms } from "./alarms.js";
 import { mcpStatus } from "./tools/mcp.js";
 import {
   backgroundCommands,
@@ -226,6 +227,10 @@ export async function serve(): Promise<void> {
   // through "exit" -- without them a default-handled SIGINT skips the exit
   // event entirely (claimModelServer installs them too, but only for Maple).
   process.on("exit", () => scheduler.stop());
+  // Alarms have a clock of their own (alarms.ts): to the second, where the
+  // scheduler rescans every half minute, and with no lease, because each
+  // alarm is claimed by the row.
+  startAlarms((m) => console.log(m));
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => process.exit(0));
   }

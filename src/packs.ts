@@ -173,7 +173,7 @@ const GRAMMARS = {
 export type GrammarName = keyof typeof GRAMMARS;
 
 /** The keys a plan step already has. A pack's argument may not take one. */
-export const CORE_STEP_KEYS = ["summary", "app", "open", "click", "menu", "type_text", "press", "script", "shell", "python"];
+export const CORE_STEP_KEYS = ["summary", "app", "open", "click", "menu", "type_text", "press", "script", "shell", "python", "alarm"];
 
 const JOBS: JobId[] = ["notes", "calendar", "todos", "mail", "contacts", "files", "browser", "editor", "screen", "shortcuts"];
 

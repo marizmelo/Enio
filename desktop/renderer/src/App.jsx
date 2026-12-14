@@ -69,6 +69,7 @@ import { chatClosedFor, chatMark, rememberChatClosed } from "@/lib/app-chat";
 import { cn } from "@/lib/utils";
 import { AppIcon } from "@/components/AppIcon";
 import { pendingForms } from "@/lib/apps";
+import { liveAlarms } from "@/lib/alarms";
 import { SkillsDialog } from "@/components/SkillsDialog";
 import { onSpeaking, primeSpeech, speak, stopSpeaking, takeFirstClause, takeSentences, warmVoice } from "@/lib/speech";
 import { transcribe as transcribeAudio } from "@/lib/dictation";
@@ -888,6 +889,20 @@ export function App() {
     } catch {
       /* As above. */
     }
+    // An alarm set in this conversation that has not rung yet: its card
+    // went with the live stream, and it is the way to cancel it from here.
+    try {
+      const set = (await liveAlarms(convId)).alarms ?? [];
+      if (set.length > 0) {
+        msgs.push({
+          role: "assistant",
+          content: set.length === 1 ? "This is still set." : "These are still set.",
+          widgets: set.map((a) => ({ type: "alarm", ...a })),
+        });
+      }
+    } catch {
+      /* As above. */
+    }
     return msgs;
   }, []);
 
@@ -1311,6 +1326,9 @@ export function App() {
         turnRunning.current = false;
         setStreaming(false);
         abortRef.current = null;
+        // A reply may have set or cancelled an alarm with no card under
+        // it ("cancel the alarm"): the bell in the top bar looks again.
+        window.dispatchEvent(new CustomEvent("enio:turn-done"));
         direct({ type: "turn-end", error: failed });
       }
     },

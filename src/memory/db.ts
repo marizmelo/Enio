@@ -216,6 +216,21 @@ function migrate(d: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status);
     CREATE INDEX IF NOT EXISTS idx_outbox_session ON outbox(session_id);
 
+    -- Enio's own alarms and timers (alarms.ts). One row rings once: its
+    -- status moves waiting, ringing, rang, or to missed or cancelled, and
+    -- the move out of waiting is what two processes race for.
+    CREATE TABLE IF NOT EXISTS alarms (
+      id          TEXT PRIMARY KEY,
+      at          INTEGER NOT NULL,
+      label       TEXT NOT NULL,
+      timer       INTEGER NOT NULL DEFAULT 0,
+      status      TEXT NOT NULL DEFAULT 'waiting',
+      session_id  TEXT,
+      created_at  INTEGER NOT NULL,
+      settled_at  INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_alarms_status ON alarms(status, at);
+
     CREATE TABLE IF NOT EXISTS saved_recipes (
       name        TEXT PRIMARY KEY,
       summary     TEXT NOT NULL,

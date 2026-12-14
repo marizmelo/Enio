@@ -3,6 +3,7 @@ import { BookOpen, Bot, Brain, Briefcase, CircleHelp, Disc, FolderOpen, Graduati
 import { ModelPicker } from "@/components/ModelPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TipButton } from "@/components/TipButton";
+import { AlarmBell } from "@/components/AlarmBell";
 import { cn } from "@/lib/utils";
 import { openExternal } from "@/lib/outside";
 
@@ -247,6 +248,9 @@ export function StatusBar({
             <ScanFace className="size-4" />
           </TipButton>
         )}
+        {/* What is set, and Stop for one that is ringing. Like the count
+            beside it, drawn only while there is something to show. */}
+        <AlarmBell ready={loaded && phase === "ready"} />
         {/* Only when something is actually running. A process an agent started
             outlives its turn, so the one thing this bar must never do is let
             it run unseen -- but an always-present icon for the empty case

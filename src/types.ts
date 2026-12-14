@@ -72,7 +72,8 @@ export type Widget =
       request?: string | null;
       /** `saved:<name>` for a script the person saved, offered again;
        *  `open` for an app the model went to open unasked; `reminder`
-       *  for one the harness compiled from the request (reminders.ts). */
+       *  for one the harness compiled from the request (reminders.ts);
+       *  `alarm` for one with an alarm step that holds a date. */
       source?: string | null;
     }
   /**
@@ -91,6 +92,12 @@ export type Widget =
       body: string;
       sendingOn: boolean;
     }
+  /**
+   * An alarm or timer of Enio's own (alarms.ts). The card asks the agent
+   * what the row says now, so one drawn an hour ago still tells waiting
+   * from rung, and Cancel acts on the row by id.
+   */
+  | { type: "alarm"; id: string; at: number; label: string; timer: boolean; status: string }
   /**
    * A picture the user should see with their own eyes — a screenshot,
    * primarily. The vision model's text stands alone as always; the widget

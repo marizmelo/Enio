@@ -900,7 +900,11 @@ async function main(): Promise<void> {
       const scheduler = startScheduler((m) =>
         console.log(`\x1b[2m${new Date().toISOString().slice(11, 19)}\x1b[0m ${m}`),
       );
-      const shutdown = () => { scheduler.stop(); backend.stop(); process.exit(0); };
+      // Alarms ring from whichever of this and the window's agent claims
+      // them first (alarms.ts), so one set from a terminal rings headless.
+      const { startAlarms } = await import("./alarms.js");
+      const alarms = startAlarms((m) => console.log(`\x1b[2m${new Date().toISOString().slice(11, 19)}\x1b[0m ${m}`));
+      const shutdown = () => { scheduler.stop(); alarms.stop(); backend.stop(); process.exit(0); };
       process.on("SIGINT", shutdown);
       process.on("SIGTERM", shutdown);
       await new Promise(() => {}); // run until interrupted
@@ -1281,6 +1285,17 @@ async function main(): Promise<void> {
           `  enio train history|rollback|off <agent>`,
       );
       break;
+    }
+
+    case "alarm":
+    case "alarms":
+    case "timer": {
+      // Enio's own alarms, typed: what is set, setting one, cancelling
+      // one. Also what an alarm step of an approved plan runs.
+      const { alarmCommand } = await import("./alarms-cli.js");
+      const code = alarmCommand(command === "timer" ? ["timer", ...rest] : rest);
+      await closeMcp();
+      process.exit(code);
     }
 
     case "lessons": {
@@ -2028,6 +2043,10 @@ enio — a local agent with tools and persistent memory
 
   enio outbox              messages Enio wrote that are waiting for you to send
   enio outbox send|drop|show ID
+
+  enio alarm               alarms and timers that are set
+  enio alarm add "WHEN" [LABEL]    e.g. enio alarm add "7:30 am" Wake up
+  enio timer "10 minutes" [LABEL]  ·  enio alarm cancel ID|all
 
   enio automations         list automations and when they run
   enio automation new NAME --prompt "..." [--agent NAME] [--account WHOSE] [--cron "0 9 * * 1"]

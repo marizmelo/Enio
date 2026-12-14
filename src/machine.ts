@@ -54,7 +54,7 @@ import { mailConfigured } from "./tools/mail.js";
  * nothing yet, and the row says that instead of leaving them out.
  */
 
-export type JobId = "notes" | "calendar" | "todos" | "mail" | "contacts" | "files" | "browser" | "editor" | "screen" | "shortcuts";
+export type JobId = "notes" | "calendar" | "todos" | "alarms" | "mail" | "contacts" | "files" | "browser" | "editor" | "screen" | "shortcuts";
 
 /** Where a thing lives: in Enio itself, in an app on this computer, in an
  *  account connected to Enio, or in the system. */
@@ -108,6 +108,7 @@ const APPS: Record<string, AppDef> = {
   calendar: { id: "calendar-app", name: "Calendar", on: { macos: ["Calendar.app"], linux: ["gnome-calendar", "korganizer"] } },
   mail: { id: "mail-app", name: "Mail", on: { macos: ["Mail.app"], linux: ["thunderbird", "evolution", "geary"] } },
   contacts: { id: "contacts-app", name: "Contacts", on: { macos: ["Contacts.app"], linux: ["gnome-contacts"] } },
+  clock: { id: "clock-app", name: "Clock", on: { macos: ["Clock.app"], linux: ["gnome-clocks", "kclock"] } },
 };
 
 /** Browsers, by the name people call them. Enio opens these and never
@@ -425,6 +426,28 @@ export function machineProfile(f: MachineFacts): MachineProfile {
       }),
     ],
     unsaid: null,
+  });
+
+  // ── Alarms and timers ────────────────────────────────────────────────────
+  // Enio's own (alarms.ts), on every platform and with no grant. The Clock
+  // app is a row so that the page says why Enio does nothing with it: it
+  // takes no command and has no scripting dictionary, and a plan through
+  // its window was never seen to work, so none is claimed.
+  jobs.push({
+    id: "alarms",
+    title: "Alarms and timers",
+    homes: [
+      {
+        id: "enio-alarms",
+        name: "Enio's own alarms",
+        kind: "enio",
+        found: true,
+        can: ["set an alarm or a timer, list what is set, cancel one", "ring on this computer, and only while Enio is running and the computer is awake"],
+        needs: null,
+      },
+      ...appHome(APPS.clock!, f, [], "The Clock app takes no commands from other programs, so Enio does not set alarms in it."),
+    ],
+    unsaid: "An alarm or timer with no place said is Enio's own.",
   });
 
   // ── Mail ─────────────────────────────────────────────────────────────────

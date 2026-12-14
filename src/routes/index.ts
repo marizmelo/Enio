@@ -23,6 +23,7 @@ import { handle as lessons } from "./lessons-routes.js";
 import { handle as automationAuthor } from "./automation-author-routes.js";
 import { handle as learn } from "./learn-routes.js";
 import { handle as data } from "./data-routes.js";
+import { handle as alarms } from "./alarms-routes.js";
 import type { Registry } from "../tools/index.js";
 
 /**
@@ -50,4 +51,4 @@ export interface RouteContext {
 
 type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
 
-export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, files, devices, outbox, plans, teach, learn, lessons, automationAuthor, data];
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, files, devices, outbox, plans, teach, learn, lessons, automationAuthor, data, alarms];

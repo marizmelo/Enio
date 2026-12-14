@@ -74,7 +74,7 @@ const home = (j: Job, id: string) => j.homes.find((h) => h.id === id)!;
 test("a Mac with nothing connected: the apps are found, and what Enio can do with each is what was seen to work", () => {
   const p = machineProfile(mac());
   assert.deepEqual(p.system, { platform: "macos-arm64", label: "macOS (Apple Silicon)", version: "macOS 26.1" });
-  assert.deepEqual(p.jobs.map((j) => j.id), ["notes", "calendar", "todos", "mail", "contacts", "files", "browser", "editor", "screen", "shortcuts"]);
+  assert.deepEqual(p.jobs.map((j) => j.id), ["notes", "calendar", "todos", "alarms", "mail", "contacts", "files", "browser", "editor", "screen", "shortcuts"]);
 
   // Shortcuts is read from its pack: what was seen to work is said plainly,
   // and running one, which nobody has seen, says so.

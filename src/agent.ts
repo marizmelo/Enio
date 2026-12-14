@@ -39,6 +39,8 @@ import { dayMismatch, daysAhead } from "./day-check.js";
 import { personalityView } from "./personality.js";
 import { panelRequest } from "./panels.js";
 import { setupQuestion } from "./setup-help.js";
+import { alarmRequest } from "./alarm-ask.js";
+import { answerAlarm } from "./alarms.js";
 import { NOTE_HOME_LEAD, NOTE_NOT_SAVED_LEAD, NOTE_SYSTEM, NOTE_WROTE_LEAD, RESTORED_LINE, noteAsk, addsTooMuch, homeAnswer, noteAdds, noteFromRequest, noteFromText, noteHomeQuestion, noteRequest, noteSource, noteTitle, withHome, withoutHome } from "./note-home.js";
 import { createNote } from "./notes.js";
 import { draftFlow, flowReply } from "./flow.js";
@@ -1951,6 +1953,8 @@ function harnessTurn(o: {
   args: Record<string, unknown>;
   specialist?: string;
   widget?: Widget;
+  /** Several cards under one reply (the alarms that are set). */
+  widgets?: Widget[];
   panel?: [string, string?];
   /** The app the turn was in, for the reply's label (onApp). */
   app?: { id: string; name: string };
@@ -1961,6 +1965,7 @@ function harnessTurn(o: {
   if (o.app) o.handlers.onApp?.(o.app);
   if (o.panel) o.handlers.onPanel?.(o.panel[0], o.panel[1]);
   if (o.widget) o.handlers.onWidget?.(o.widget);
+  for (const widget of o.widgets ?? []) o.handlers.onWidget?.(widget);
   o.handlers.onContent?.(o.reply);
   logMessage(o.sessionId, "user", o.userInput);
   logMessage(o.sessionId, "assistant", o.reply);
@@ -2480,6 +2485,22 @@ async function runTurnInner(
       const asked = runAsk(userInput, runs, overrides.app ?? null, theirs);
       const owned = asked ? runs.find((a) => a.id === asked.id) : null;
       if (owned) return runAppAsked({ app: owned, userInput, history, registry, sessionId, handlers });
+    }
+  }
+
+  // "Set an alarm for 7:30", "timer for 10 minutes", "cancel the alarm"
+  // (alarm-ask.ts): an alarm of Enio's own, set by the harness from the
+  // person's words with no model asked. Routed to the operator it was a
+  // guess at Calendar's window, twice, and there is no better plan for a
+  // model to write: the Clock app takes no command. Nothing here needs
+  // desktop control, because nothing here touches another app. Ahead of
+  // "open <app>" below, which reads "start a timer" as an app to start.
+  // Not in a step or with nobody there: an alarm is set by somebody.
+  if (!overrides.assembled && !overrides.unattended && (!overrides.specialist || overrides.specialist === "operator") && !(overrides.skills?.length) && !(overrides.files?.length)) {
+    const alarm = alarmRequest(userInput, new Date());
+    if (alarm) {
+      const answer = answerAlarm(alarm, { sessionId });
+      return harnessTurn({ userInput, history, sessionId, handlers, reply: answer.reply, widgets: answer.widgets, name: answer.name, args: answer.args, specialist: "operator" });
     }
   }
 

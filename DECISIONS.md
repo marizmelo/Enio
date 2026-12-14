@@ -12904,3 +12904,98 @@ data folder on purpose (one model server per machine), the workspace and
 the Hugging Face cache are elsewhere, the `enio` command is one link, and
 the two ports are fixed, so whether two Enios may run at once has to be
 decided first.
+
+## Enio's own alarms and timers (December 2026)
+
+The owner sent "Put a alarm for 9.55am for me." and got a plan that opened
+Calendar and stopped at its second step ("Can't get menu bar 1 of process
+Calendar. Invalid index."). The next message, "I think using the alarm app
+is better", got a second plan of the same kind for the Clock app. They
+asked why AppleScript and not a terminal command, whether computer use was
+even considered, and then whether Enio should have a set-alarm API of its
+own, since it is a recurring ask.
+
+**What the trace said.** Neither plan held AppleScript a model wrote. Both
+were `menu`, `type_text` and `click` steps, which is Enio's computer use,
+compiled to AppleScript for the sheet. No reading of the menus ran first:
+the plan was a guess at a window. The reminder grammar did not open on
+"put … alarm", and nothing else knew what an alarm is.
+
+**Why not the Clock app.** On macOS 26 Clock has no scripting dictionary
+(`sdef` fails with -192), no command, and its alarm intents are offered
+only to Shortcuts. The one scriptable route would be a shortcut the person
+makes first and Enio runs by name, which is a setup step for the most
+ordinary request there is, and a plan to approve every time. Calendar and
+Reminders can both hold a time, and neither rings: an event alert and a
+reminder are notifications, and a reminder is already its own request
+with its own grammar.
+
+**Built.** An alarm is a row of Enio's own (`alarms` in memory.db), read
+off the words by a closed grammar (`alarm-ask.ts`) and set by the harness
+with no model round (`answerAlarm`, the turn loop, ahead of routing), in
+the terminal (`enio alarm`, `enio timer`), over HTTP (`/alarms`), and as an
+`alarm` step of `propose_plan` for wording the grammar leaves to the
+model. `enio serve` and `enio daemon` each watch the clock once a second
+and ring it: a sound for up to a minute and one notification.
+
+**Decided, with what was declined.**
+
+- *Set at once, with no approval card.* It is Enio's own data, as a note
+  in Enio's notes is, it changes nothing on the computer, and Cancel is on
+  the card under the reply. A plan to approve for "timer for ten minutes"
+  is the ceremony the owner's message was a complaint about. A model
+  setting one is different: that goes through a plan step, which a person
+  approves, with the time written out on the sheet.
+- *Not a tool.* The operator is at six. A step kind costs one property on
+  `propose_plan`'s schema and nothing on the ceiling, which is how
+  reminders and shortcuts were added.
+- *The time is never the model's arithmetic.* The step carries words
+  ("7:30 am", "in 10 minutes") and the harness reads them, for the reason
+  a reminder's date is built from numbers. A length of time is compiled
+  as a length (`enio timer '10 minutes'`), so approving late does not
+  shorten it; a clock time is compiled as the moment.
+- *An hour with no am or pm is the next time a clock shows it.* A
+  reminder reads "at 5" as 17:00 because reminders are mostly for the
+  working day. An alarm asked for at ten at night "for 7" is the morning.
+  "Wake me" is the morning whatever the hour. The reply always says the
+  day and time that were taken, which is the check.
+- *Rings once.* A repeating alarm made as a single one looks set and
+  fires once (the reminders lesson), so it is refused with a sentence.
+- *Late is missed, not rung.* More than five minutes after its time (Enio
+  was not running, or the computer slept) it is said once in a
+  notification and never rings: an alarm at 7:00 that sounds at 9:40 when
+  the lid opens is a wrong alarm.
+- *Claimed by an UPDATE.* `enio serve` and `enio daemon` can both be up;
+  whichever flips the row from waiting to ringing rings it, so it does
+  not ring twice.
+- *A notification nobody's model chose.* `notices.ts` says no tool raises
+  one and no model decides to. That holds: the person named the moment,
+  and the harness writes the words from the row. A test walks `src/tools`
+  for any way to the store.
+- *Another place named is left alone.* "in the Clock app", "on my phone"
+  are not Enio's alarm and go to the model as before. A miss costs
+  nothing.
+
+**The owner's order (terminal, then AppleScript, then computer use).**
+Agreed, with one rung in front: an action the harness compiles (a
+reminder, a shortcut by name, now an alarm), which is neither written nor
+guessed. This entry builds that rung for alarms and changes no wording:
+`propose_plan` still says to prefer click and menu steps, and the
+operator's role still does not mention a terminal. Rewording either moves
+every operator turn, and the bench for it
+(`scripts/plan-kind-bench.mjs`, the entry "A terminal command before
+AppleScript") is written and unrun. Not tried here either: refusing, at
+propose time, a `menu` or `click` step for an app whose menus were not
+read in the turn, which is a check and would have stopped both plans.
+
+**Not built.** Repeating alarms. Waking a sleeping Mac (`pmset schedule`
+needs an administrator's password). Snooze. Ringing on the phone: a paired
+phone lists and cancels alarms through the same routes, and makes no
+sound. Writing "your alarm rang" into the conversation. A choice of sound.
+An alarm in the Clock app through a shortcut of the person's.
+
+**Not measured.** The `alarm` property on `propose_plan` is one more thing
+every operator turn is shown, and it was not replayed on the model:
+whether the 4B uses it for "ring me at seven", and whether it moved any
+other plan. The grammar's lists are a guess at how people ask, checked
+against sentences written by hand.

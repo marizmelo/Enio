@@ -8,6 +8,7 @@ import { MailWidget } from "@/components/widgets/MailWidget";
 import { ChoiceWidget } from "@/components/widgets/ChoiceWidget";
 import { RecordsWidget } from "@/components/widgets/RecordsWidget";
 import { FormWidget } from "@/components/widgets/FormWidget";
+import { AlarmWidget } from "@/components/widgets/AlarmWidget";
 
 /**
  * Dispatches a widget payload to its renderer.
@@ -29,6 +30,7 @@ const RENDERERS = {
   choice: ChoiceWidget,
   records: RecordsWidget,
   form: FormWidget,
+  alarm: AlarmWidget,
 };
 
 export function Widget({ widget, onOpenFile, sessionId = null }) {

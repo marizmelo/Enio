@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2475 tests, no model server needed — the model is stubbed
+npm test          # 2840 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -835,6 +835,64 @@ the same before anything about it is improved. Only the packs in the
 checkout are loaded: a pack somebody else wrote is a script that runs as
 the person and "reads" on it is a claim, so that door stays shut until the
 saved-script rule is built for it (DECISIONS.md).
+
+**An alarm is Enio's own, read off the words, and a model never names
+the moment.** "Put a alarm for 9.55am for me." became a plan to click
+through Calendar's menus, and then one for the Clock app, which takes no
+command from anything (no scripting dictionary, no CLI; DECISIONS.md,
+"Enio's own alarms and timers"). An alarm or timer is a row of Enio's own
+(`alarms` in memory.db, `src/alarms.ts`), read by a closed grammar
+(`alarmRequest` in `src/alarm-ask.ts`) and set by the harness with no
+model asked, ahead of routing; listed and cancelled the same way; rung by
+a clock in `enio serve` and in `enio daemon`. Nine things not to undo. It
+is set at once, with no approval card: it is Enio's data, as a note in
+Enio's notes is, and the card under the reply has Cancel. Every reply
+that sets one says the day and time that were read and where it rings
+(`RINGS_WHERE`: on this computer, only while Enio is running and the
+computer is awake), because an alarm a person believes in and that does
+not ring is the failure here. What the grammar is not sure of is said to
+be unread and sets nothing: a time it cannot read, one that repeats, one
+already gone today. A request that names another place ("in the Clock
+app", "on my phone"), or that goes on to ask for something else, is left
+to the model as before, and a miss costs nothing; `alarms.test.ts` holds
+both lists, so add the sentence there before widening it. An hour with no
+am or pm is the next time a clock shows it, and "wake me" is the morning,
+which is not the reminder's reading ("at 5" is 17:00) and must not be
+made the same. No tool sets, lists, cancels or rings one, and the
+operator's ceiling did not move: a model reaches an alarm only as an
+`alarm` step of `propose_plan`, which a person approves, and the step
+carries words for the time that the harness reads (`alarmStep`); what
+runs is the harness's own command with the label quoted, a length of time
+kept as a length so a late approval does not shorten it. `alarm` is among
+the plan tool's own step keys (`CORE_STEP_KEYS`), so no pack can take it,
+and `when` is shared with the Reminders pack's argument. It is claimed
+before it rings by one UPDATE (`claimDue`), so two programs watching the
+clock ring it once; one more than five minutes late is said once as
+missed and never rings. The notification is a row of `notices.ts` and is
+still nobody's model's: the person named the moment and the harness
+writes the words. It rings for a minute at most, and Stop is the row
+going from ringing to rang, read between sounds, so every Stop (the bar
+in the window, the card, "stop the alarm", `enio alarm cancel`, the
+route) is the same write. And the bar that says one is ringing does not
+take the keyboard: a person typing a message would stop it with their
+next space. Not in a step of an automation, a run nobody is at, or a turn
+the person sent to another agent by name. Driven on a scratch agent with
+no model behind it, in the bundle in a plain browser at 1280 and 375
+wide: the owner's sentence set it and said tomorrow, a timer rang (the
+sound's player ran, the bar and the card said so), Stop from the bar and from
+the route, two alarms and "cancel the alarm" cancelled neither, one named
+by its time was cancelled, and a conversation opened again showed the
+alarm still set. Not seen: the notification itself, a ring left to run
+its minute, a missed alarm after a real sleep, `enio daemon` and the app
+up together, the Electron window, Linux's sound. Not measured: the
+`alarm` step is one more property every operator turn is shown, and no
+model has been asked with it there; whether the 4B uses it, and whether
+it moved any other plan, is unknown. The wording that sent the first
+request to Calendar's menus (`propose_plan` says to prefer click and
+menu steps; the operator's role never says terminal) is as it was:
+`scripts/plan-kind-bench.mjs` is the measurement, written and unrun. Not
+built: repeating alarms, waking a sleeping computer, snooze, a ring on
+the phone, the ring written into the conversation.
 
 **A name the app already has is copied from the app's list, never
 composed.** Running a shortcut is a step whose one value is the shortcut's
@@ -2407,6 +2465,9 @@ src/
   run-made.ts     "launch the app" in a conversation that made one: the coder's
   note-home.ts    which notes a "write a note" means; what a note may say
   reminders.ts    a reminder read off the request and compiled to a script
+  alarm-ask.ts    an alarm or timer read off the request; the plan step's command
+  alarms.ts       Enio's own alarms: the rows, what the conversation is told, the clock that rings one
+  alarms-cli.ts   enio alarm, enio timer: the person's commands
   day-check.ts    a day's name against a date: the list to copy from, the check
   machine.ts      what is on this computer, job by job, and what Enio can do with each
   llama-runtime.ts  the second runtime Enio starts and stops: llama.cpp's server, for the catalogue entries that say so
@@ -3700,3 +3761,16 @@ for staleness.
   followed, and that was sent as the request. A phrase said back is taken
   off (`without_echo` in `scripts/wake_word.py`). Both were found by
   reading every row `scripts/wake-bench.py` prints, not its count.
+- "Put a alarm for 9.55am for me." was a plan of `menu`, `type_text` and
+  `click` steps in Calendar that stopped at its second step, and the
+  owner read it as AppleScript chosen over a terminal command. No script
+  in it was the model's: those steps are Enio's computer use, compiled to
+  AppleScript for the sheet, and no reading of the app's menus had run
+  first, so the plan was a guess at a window. Read `turn_steps` for the
+  plan's steps before deciding which rung failed. The fix for the alarm
+  was a rung in front of all three (the harness compiles the action, "An
+  alarm is Enio's own", above), which is what a reminder and a shortcut
+  already had. An ordinary request with no home in a tool gets the
+  window-guess, and the card looks right until it runs. Left as it was: a
+  plan may still hold a `menu` or `click` step for an app whose menus
+  were never read that turn.

@@ -43,6 +43,7 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | [Skills](skills.md) | Teaching it know-how, in markdown, with no code |
 | [Accounts](accounts.md) | Google, by a script you paste or by sign-in — an address of Enio's own that you make for it, what Enio may read and change, and no passwords |
 | [Watches](watches.md) | Standing checks that speak up only when something changed |
+| [Alarms and timers](alarms.md) | Enio's own alarms: set in a sentence, rung on this computer |
 | [Meetings](meetings.md) | Record, transcribe and summarize locally — into memory |
 | [Avatar](avatar.md) | A face in the app: install the default, bring your own, what the moods mean |
 | [MCP servers](mcp.md) | Adding third-party tools |

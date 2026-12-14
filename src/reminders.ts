@@ -157,7 +157,16 @@ const UNREAD_WHEN =
  * "tomorrow morning"), and from the front when it leads ("tomorrow, call
  * Tom"). Null when a time is said in a way this does not read.
  */
-export function readWhen(text: string, now: Date): { rest: string; when: When | null } | null {
+export function readWhen(
+  text: string,
+  now: Date,
+): {
+  rest: string;
+  when: When | null;
+  /** The hour as it was said, when one was: an alarm reads a bare hour by
+   *  its own convention (alarm-ask.ts), and needs to know it was bare. */
+  clock?: { minutes: number; bare: boolean; daySaid: boolean };
+} | null {
   let rest = text
     .trim()
     .replace(/[.!\s]+$/, "")
@@ -230,10 +239,12 @@ export function readWhen(text: string, now: Date): { rest: string; when: When | 
     else if (said.weekday) at = on(7);
     else return null;
   }
-  return { rest, when: { at, allDay: false } };
+  // Bare: no am or pm, and no part of the day beside it to say which half.
+  const hour = clocks[0] ? { minutes: clocks[0].minutes!, bare: Boolean(clocks[0].bare && !parts[0]), daySaid: Boolean(said) } : undefined;
+  return { rest, when: { at, allDay: false }, ...(hour ? { clock: hour } : {}) };
 }
 
-const POLITE = String.raw`^\s*(?:(?:hey|ok|okay|hi)[,\s]+)?(?:enio[,:\s]+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?`;
+export const POLITE = String.raw`^\s*(?:(?:hey|ok|okay|hi)[,\s]+)?(?:enio[,:\s]+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?`;
 // "remind me to call Tom at 5pm", "remind me tomorrow to call Tom"
 const REMIND_ME = new RegExp(`${POLITE}remind\\s+me\\s+(?!how\\b|what\\b|why\\b|where\\b|who\\b|which\\b|when\\b|about\\b|of\\b|again\\b)(.+)$`, "is");
 // "set a reminder to call Tom at 5pm", "add a reminder for tomorrow: pay rent", "new reminder: buy stamps"
