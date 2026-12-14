@@ -4,11 +4,58 @@ layout: default
 nav_order: 22
 ---
 
-# Reaching the agent from anywhere
+# Reaching Enio from anywhere
 
-The agent's HTTP endpoint binds to `127.0.0.1:8787`. To use it from your phone or a laptop elsewhere, you need a way through NAT.
+Enio runs on your computer and stays there. From somewhere else you reach it in one of two ways: the [phone app](phone.md), which is Enio's own window on a phone, or any client that speaks the OpenAI API.
 
-## Read this first
+What Enio gives you for that:
+
+- **A key on every request.** Enio answers only requests that carry its key, even from this computer.
+- **A key for each phone.** Pairing makes a key for one device, shown once as a QR code, and removing the device stops it at once.
+- **An address filled in for you.** When Tailscale is set up, the pairing form suggests this computer's private `https://` address.
+- **Enio kept running.** With the window closed, Enio stays up, opens at login and keeps the Mac awake (Settings, Remote access).
+- **Nothing on the open internet.** Enio listens on this computer only (`127.0.0.1:8787`). The way in is [Tailscale](https://tailscale.com), which lets only your own devices through.
+
+## Set it up
+
+Install Tailscale on the computer and on each device you will use, and sign in to the same Tailscale account on all of them. Tailscale has apps for macOS, iPhone, Android, Windows and Linux.
+
+In Tailscale's admin console, on the DNS page, turn on MagicDNS and HTTPS certificates. Then, on the computer:
+
+```sh
+tailscale serve --bg 8787
+tailscale serve status            # shows the https://your-mac.your-tailnet.ts.net address
+tailscale serve reset             # turns it off again
+```
+
+Tailscale passes requests from your own devices to Enio; Enio itself keeps listening on this computer only.
+
+**From a phone:** pair it in the Mac app, under Settings, Remote access. [Enio on a phone](phone.md) has every step.
+
+**From another client:** point it at `https://your-mac.your-tailnet.ts.net/v1` with Enio's key (below).
+
+**On your own network only**, with no Tailscale, have Enio listen beyond this computer: `ENIO_AGENT_HOST=0.0.0.0 enio serve`, then use `http://<computer's address>:8787/v1`. Anyone on that network can then reach the port, and the key is all that stands in front of it. A phone refuses plain `http://` to another device, so the phone app needs the Tailscale address.
+
+## Client configuration
+
+Any OpenAI-compatible client:
+
+| | |
+|---|---|
+| Base URL | `https://your-mac.your-tailnet.ts.net/v1` |
+| API key | output of `enio token` |
+| Model | `enio` |
+
+```sh
+curl https://your-mac.your-tailnet.ts.net/v1/chat/completions \
+  -H "Authorization: Bearer $(enio token)" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"enio","messages":[{"role":"user","content":"hello"}]}'
+```
+
+---
+
+## What the key can do
 
 The `coder` agent has `run_command`. Anyone who can reach this endpoint **with the API key** can run shell commands as your user on the machine. Treat the key like an SSH private key.
 
@@ -67,97 +114,12 @@ It does not include a shell. The desktop window has a [terminal](projects.md#a-t
 
 ---
 
-## How this problem is normally solved
-
-Your mini sits behind NAT with no publicly reachable address. Chrome Remote Desktop and similar tools use **WebRTC**:
-
-- **STUN** tells each peer what its address looks like from the outside. Both then transmit at once, punching a hole through both NATs — each side's outbound packet makes its router accept the other's inbound. Succeeds maybe 80–90% of the time.
-- **TURN** relays traffic when that fails. Symmetric NAT and carrier-grade NAT assign a different port per destination, so the discovered mapping is useless to anyone else. A relay always works; it costs bandwidth and latency.
-- **ICE** gathers every candidate path and picks the best one that connects.
-
-There is always a cloud rendezvous server in the middle — before a peer-to-peer link exists, the two machines need somewhere to exchange candidates. "Works on any network" means a reliable third party plus fallbacks, not serverless magic.
-
-You don't need to build any of that. Two options below do it for you.
-
----
-
-## Option A — Tailscale (recommended)
-
-WireGuard mesh with the same NAT-traversal ideas underneath: its coordination server for signaling, DERP relays as the TURN equivalent. Only your own devices can reach the mini, which means a compromised key alone isn't enough.
-
-```sh
-brew install --cask tailscale     # on the mini
-tailscale up
-tailscale ip -4                   # e.g. 100.x.y.z
-```
-
-Install Tailscale on your phone and sign in with the same account. There are two ways to let it in.
-
-**With HTTPS, the agent still on loopback.** This is the one the [phone app](phone.md) needs, since a phone refuses plain `http://` to another device. In Tailscale's admin console, on the DNS page, turn on MagicDNS and HTTPS certificates, then:
-
-```sh
-tailscale serve --bg 8787
-tailscale serve status            # shows the https://your-mini.your-tailnet.ts.net address
-tailscale serve reset             # turns it off again
-```
-
-Tailscale passes requests from your own devices to `127.0.0.1:8787`; the agent's bind address does not change, and nothing is exposed on your LAN. Point a client at `https://your-mini.your-tailnet.ts.net/v1`.
-
-**Without HTTPS**, for a client that takes plain `http://`, bind the agent to the tailnet interface:
-
-```sh
-ENIO_AGENT_HOST=0.0.0.0 enio serve
-```
-
-Point your client at `http://100.x.y.z:8787/v1` with the API key. With MagicDNS enabled it's `http://your-mini:8787/v1`.
-
-Binding to `0.0.0.0` also exposes the port on your local LAN. If that matters, use Tailscale's ACLs to restrict which devices can reach it, or bind to the tailnet IP specifically: `ENIO_AGENT_HOST=100.x.y.z`.
-
-## Option B — Cloudflare Tunnel
-
-Different mechanism entirely: no hole punching. A daemon on the mini opens a persistent *outbound* connection to Cloudflare's edge and holds it open; inbound requests arrive at Cloudflare and ride back down it. Outbound is always allowed, so this works behind any NAT with no port opened. You need a domain on Cloudflare.
-
-```sh
-brew install cloudflared
-cloudflared tunnel login
-cloudflared tunnel create maple
-cloudflared tunnel route dns maple maple.yourdomain.com
-cloudflared tunnel run --url http://127.0.0.1:8787 maple
-```
-
-The agent stays on loopback — `cloudflared` reaches it locally. Your client uses `https://maple.yourdomain.com/v1`, with TLS terminated by Cloudflare.
-
-**Add Cloudflare Access on top.** Without it the URL is publicly reachable and the API key is the only thing standing between the internet and shell execution. Access puts SSO in front, so an attacker needs to defeat both. Zero Trust → Access → Applications → self-hosted, pointing at that hostname.
-
-## Option C — don't tunnel
-
-If you only need it on your own LAN, `ENIO_AGENT_HOST=0.0.0.0` plus the API key is enough, and there's no third party involved at all.
-
----
-
-## Client configuration
-
-Any OpenAI-compatible client:
-
-| | |
-|---|---|
-| Base URL | `http://100.x.y.z:8787/v1` or `https://maple.yourdomain.com/v1` |
-| API key | output of `enio token` |
-| Model | `enio` |
-
-```sh
-curl https://maple.yourdomain.com/v1/chat/completions \
-  -H "Authorization: Bearer $(enio token)" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"enio","messages":[{"role":"user","content":"hello"}]}'
-```
-
 ## If something breaks
 
 **401 on every request** — the key is wrong or missing. `enio token` prints the current one; it changes if you ever ran `--rotate` or deleted the data directory.
 
-**Connection refused through the tunnel** — the agent is probably still on `127.0.0.1` while the tunnel points elsewhere. Cloudflare wants loopback (correct); Tailscale needs `ENIO_AGENT_HOST` set.
+**The address does not answer** — check `tailscale serve status` on the computer, that the device is signed in to the same Tailscale account, and that Enio is running (`curl -s localhost:8787/ping` on the computer).
 
-**Works on wifi, fails on cellular** — carrier-grade NAT defeating hole punching. Tailscale falls back to DERP relays automatically; if it doesn't, check `tailscale netcheck`.
+**Works on wifi, fails on cellular** — Tailscale falls back to its relays on its own; `tailscale netcheck` says what it found.
 
-**Streaming stalls mid-response** — a proxy buffering SSE. Cloudflare handles `text/event-stream` correctly by default; a proxy in between may not.
+**Streaming stalls mid-response** — something between the client and Enio is holding the stream back. Try the address from the computer itself to tell which side it is.

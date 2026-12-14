@@ -78,7 +78,7 @@ Enio cannot unlock the Mac, and after a restart it does not run until somebody l
 
 In the Mac app: **Settings**, **Remote access**, and **Remove** the phone. Its key stops working at once.
 
-A phone's key can do nearly everything Enio's own key can: see [what the key can do](remote-access.md#read-this-first). The one thing it cannot do is pair or remove devices. If somebody else may have used the phone while it was paired, also run `enio token --rotate` on the computer and restart Enio.
+A phone's key can do nearly everything Enio's own key can: see [what the key can do](remote-access.md#what-the-key-can-do). The one thing it cannot do is pair or remove devices. If somebody else may have used the phone while it was paired, also run `enio token --rotate` on the computer and restart Enio.
 
 **Forget this computer**, in the phone's Settings, removes the key from the phone only.
 

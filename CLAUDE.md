@@ -76,8 +76,8 @@ It also ends with genuinely open questions. Those are open, not rhetorical —
 treat them as unknowns rather than inheriting them as settled.
 
 **`docs/remote-access.md`** covers reaching the HTTP endpoint from outside the
-machine: Tailscale and Cloudflare Tunnel setups, why NAT traversal works the way
-it does, and the bearer-token auth. Relevant to code changes in one respect —
+machine: what Enio provides for it, the Tailscale setup, and the bearer-token
+auth. It describes Enio's way in, not the alternatives to it. Relevant to code changes in one respect —
 anything touching `src/server.ts` or auth should keep it accurate, since the
 security model is documented there rather than here.
 
