@@ -1,0 +1,6 @@
+// Read by the theme before its own variables, which are all !default.
+// The theme caps the text column at 50rem and centres the whole layout, so a
+// wide screen was mostly margin; 72rem lets tables and the figures of
+// how-it-fits.md have the room, and the column still stops before a line
+// gets too long to read across.
+$content-width: 72rem;

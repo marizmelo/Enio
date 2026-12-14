@@ -25,7 +25,11 @@ aux_links:
   "Source on GitHub":
     - "https://github.com/marizmelo/Enio"
 
-color_scheme: dark
+color_scheme: enio
+
+# The mark beside the title is drawn by _includes/title.html, at the size the
+# landing page uses; the theme's own logo setting would replace the name.
+favicon_ico: "/assets/icon.png"
 
 # Nothing here is a Jekyll page.
 exclude:

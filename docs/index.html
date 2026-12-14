@@ -1,0 +1,428 @@
+---
+# The landing page. It is its own HTML and not a just-the-docs page: no
+# title, so the theme leaves it out of the sidebar, and no layout, so Jekyll
+# writes it as it is. Links are relative rather than Liquid so the file can
+# be opened from any static server and look the same as on Pages.
+# The documentation's home is docs/README.md, at /docs/.
+# The screenshots in assets/screens are the real window on made-up data:
+# its bundle served to a browser, paired with a scratch agent whose model
+# was a stand-in that plays fixed replies. Nothing in them is anybody's.
+layout: null
+permalink: /
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enio — a local AI agent that does things on your computer</title>
+<meta name="description" content="Enio runs a model on your own machine and gives it tools, memory and, on a Mac, the ability to act in your apps. No account, no API key. Nothing leaves your computer unless you ask.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="assets/icon.png">
+<meta property="og:title" content="Enio">
+<meta property="og:description" content="A local AI agent that does things on your computer. Nothing leaves your machine unless you ask.">
+<meta property="og:image" content="assets/screens/coder.png">
+<style>
+  /* Nothing on this page is fetched from anywhere else: no web fonts, no
+     scripts from a CDN, no analytics. A page about a local agent that phoned
+     home on load would say the opposite of what it says.
+     Black and white, like the logo and the app itself. */
+  :root {
+    --bg: #ffffff;
+    --bg-soft: #f6f6f4;
+    --bg-code: #f3f3f1;
+    --line: #e7e7e4;
+    --line-strong: #d6d6d2;
+    --text: #111111;
+    --muted: #5c5f66;
+    --faint: #8b8e95;
+    --ok: #12a150;
+    --radius: 14px;
+    --max: 1160px;
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  img { display: block; max-width: 100%; height: auto; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 6px; }
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
+
+  /* Header */
+  header.top {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(255,255,255,0.86);
+    backdrop-filter: saturate(160%) blur(10px);
+    -webkit-backdrop-filter: saturate(160%) blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  header.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 650; font-size: 17px; }
+  .brand img { height: 28px; width: auto; }
+  nav.links { display: flex; gap: 2px; }
+  nav.links a { text-decoration: none; color: var(--muted); font-size: 14px; padding: 6px 12px; border-radius: 8px; }
+  nav.links a:hover { color: var(--text); background: var(--bg-soft); }
+
+  /* Hero */
+  .hero { padding: 80px 0 0; text-align: center; overflow-x: clip; }
+  .hero .mark { width: 64px; height: auto; margin: 0 auto 28px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted);
+    border: 1px solid var(--line-strong); border-radius: 999px; padding: 4px 12px 4px 10px; background: var(--bg);
+  }
+  .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  h1 { font-size: clamp(38px, 6vw, 68px); line-height: 1.04; letter-spacing: -0.03em; margin: 20px auto 20px; font-weight: 680; max-width: 14em; }
+  .lede { font-size: 19px; color: var(--muted); max-width: 36em; margin: 0 auto 32px; }
+  .lede strong { color: var(--text); font-weight: 550; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 560; font-size: 15px;
+    padding: 11px 20px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--text);
+    transition: border-color .15s, background .15s;
+  }
+  .btn:hover { border-color: var(--faint); }
+  .btn.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  .btn.primary:hover { background: #2a2a2a; }
+  .btn svg { width: 16px; height: 16px; }
+
+  /* A screenshot in a window frame. */
+  .window {
+    border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--bg);
+    box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 24px 60px -24px rgba(0,0,0,.22);
+  }
+  .window .bar { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; background: var(--bg-soft); border-bottom: 1px solid var(--line); }
+  .window .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line-strong); display: block; }
+  .hero-shot { margin: 56px auto 0; max-width: 1040px; position: relative; }
+  .hero-shot::before {
+    /* The floor the window stands on, so the hero ends on the shot. */
+    content: ""; position: absolute; left: -100vw; right: -100vw; top: 45%; bottom: -1px;
+    background: var(--bg-soft); border-top: 1px solid var(--line); z-index: -1;
+  }
+  .hero-floor { background: var(--bg-soft); height: 72px; border-bottom: 1px solid var(--line); }
+
+  /* Sections */
+  section { padding: 88px 0; border-top: 1px solid var(--line); }
+  section.soft { background: var(--bg-soft); }
+  .kicker { font: 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin: 0 0 12px; }
+  h2 { font-size: clamp(28px, 3.6vw, 42px); line-height: 1.12; letter-spacing: -0.025em; margin: 0 0 16px; font-weight: 660; }
+  .sub { color: var(--muted); max-width: 40em; margin: 0 0 44px; font-size: 17px; }
+
+  /* A screenshot beside its text. */
+  .split { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 56px; align-items: center; }
+  .split.flip { grid-template-columns: 1.15fr 0.85fr; }
+  .split.flip > .copy { order: 2; }
+  .split > * { min-width: 0; }
+  .split .sub { margin-bottom: 24px; }
+  .points { list-style: none; margin: 0; padding: 0; }
+  .points li { padding: 12px 0 12px 28px; border-top: 1px solid var(--line); position: relative; color: var(--muted); font-size: 15.5px; }
+  .points li::before { content: ""; position: absolute; left: 2px; top: 20px; width: 12px; height: 7px; border-left: 2px solid var(--text); border-bottom: 2px solid var(--text); transform: rotate(-45deg); }
+  .points li strong { color: var(--text); font-weight: 600; }
+
+  /* Principles */
+  .principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .principle { padding: 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+  .principle h3 { margin: 0 0 10px; font-size: 18px; letter-spacing: -0.01em; }
+  .principle p { margin: 0; color: var(--muted); font-size: 15px; }
+  .principle .n { font: 12px var(--mono); color: var(--faint); display: block; margin-bottom: 18px; }
+
+  /* Features */
+  .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .feature { background: var(--bg); padding: 26px 24px 28px; text-decoration: none; display: flex; flex-direction: column; gap: 8px; transition: background .15s; }
+  .feature:hover { background: var(--bg-soft); }
+  .feature h3 { margin: 0; font-size: 16px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .feature h3::after { content: "→"; color: var(--faint); font-weight: 400; transition: transform .15s, color .15s; }
+  .feature:hover h3::after { color: var(--text); transform: translateX(3px); }
+  .feature p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+
+  /* Install */
+  .install { display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px; align-items: start; }
+  .install > div { min-width: 0; }
+  .install ul { margin: 0; padding: 0; list-style: none; color: var(--muted); }
+  .install li { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .install li strong { color: var(--text); font-weight: 600; }
+  .code { position: relative; background: #111; color: #f1f1f1; border-radius: var(--radius); min-width: 0; }
+  .code pre { margin: 0; padding: 48px 22px 22px; font: 14px/1.8 var(--mono); overflow-x: auto; }
+  .code .c { color: #8b8e95; }
+  .copy-btn {
+    position: absolute; top: 12px; right: 12px; font: 12px var(--sans); color: #d6d6d2; background: #222;
+    border: 1px solid #333; border-radius: 8px; padding: 5px 10px; cursor: pointer;
+  }
+  .copy-btn:hover { color: #fff; }
+  .after { margin: 16px 0 0; color: var(--muted); font-size: 14.5px; }
+  .after code { font-family: var(--mono); font-size: 13px; color: var(--text); background: var(--bg-code); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; }
+
+  /* Docs strip */
+  .docs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .doc { border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 22px 24px; text-decoration: none; background: var(--bg); transition: border-color .15s; }
+  .doc:hover { border-color: var(--faint); }
+  .doc strong { display: block; margin-bottom: 6px; }
+  .doc span { color: var(--muted); font-size: 14.5px; }
+
+  footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--faint); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+  footer .who { display: flex; align-items: center; gap: 10px; }
+  footer .who img { height: 22px; width: auto; }
+  footer a { color: var(--muted); text-decoration: none; }
+  footer a:hover { color: var(--text); }
+  footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
+
+  @media (max-width: 960px) {
+    .split, .split.flip { grid-template-columns: 1fr; gap: 36px; }
+    .split.flip > .copy { order: 0; }
+    .features { grid-template-columns: repeat(2, 1fr); }
+    .install { grid-template-columns: 1fr; gap: 32px; }
+  }
+  @media (max-width: 720px) {
+    .principles, .docs { grid-template-columns: 1fr; }
+    nav.links a.hide-sm { display: none; }
+    .hero { padding-top: 56px; }
+    .hero .mark { width: 52px; margin-bottom: 22px; }
+    section { padding: 64px 0; }
+    .hero-floor { height: 48px; }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 0 18px; }
+    .features { grid-template-columns: 1fr; }
+    .lede { font-size: 17px; }
+    .code pre { font-size: 12.5px; padding: 46px 16px 18px; }
+    .window .bar { height: 26px; }
+    .window .bar i { width: 8px; height: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Enio home">
+      <img src="assets/enio-logo.svg" alt="">
+      <span>Enio</span>
+    </a>
+    <nav class="links" aria-label="Site">
+      <a href="docs/">Docs</a>
+      <a class="hide-sm" href="how-it-fits.html">How it fits</a>
+      <a href="https://github.com/marizmelo/Enio">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <img class="mark" src="assets/enio-logo.svg" alt="Enio">
+      <span class="eyebrow"><span class="dot"></span>Runs on your own machine</span>
+      <h1>A local AI agent that does things on your computer.</h1>
+      <p class="lede">Enio runs a model on your machine and gives it tools, memory that lasts across conversations and, on a Mac, a way to act in your apps. <strong>No account. No API key. Nothing leaves your computer unless you ask.</strong></p>
+      <div class="ctas">
+        <a class="btn primary" href="getting-started.html">Get started</a>
+        <a class="btn" href="https://github.com/marizmelo/Enio">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          View on GitHub
+        </a>
+      </div>
+      <div class="hero-shot">
+        <div class="window">
+          <div class="bar"><i></i><i></i><i></i></div>
+          <img src="assets/screens/home.png" width="1600" height="900" alt="The Enio window: a message box, and tiles for what it can do — chat, web search, code, control my computer, my library, build an automation, notes, apps.">
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="hero-floor"></div>
+
+  <section id="does">
+    <div class="wrap split">
+      <div class="copy">
+        <p class="kicker">It does the work</p>
+        <h2>Ask in plain words. It picks the agent and the tools.</h2>
+        <p class="sub">A router hands each request to one agent with a handful of tools, and you see which ran.</p>
+        <ul class="points">
+          <li><strong>Small, focused agents.</strong> The coder edits files, the researcher reads the web, the operator works your Mac.</li>
+          <li><strong>Every tool call is shown</strong> above the reply, so you know what it read and what it changed.</li>
+          <li><strong>What it made is kept</strong>, dated, with the request that made it.</li>
+        </ul>
+      </div>
+      <div class="window">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img src="assets/screens/coder.png" width="1600" height="800" alt="A conversation: asked to fix a typo in notes.md, the coder agent searches for the file, edits it, and replies that it fixed 'recieve' to 'receive'.">
+      </div>
+    </div>
+  </section>
+
+  <section id="approve" class="soft">
+    <div class="wrap split flip">
+      <div class="copy">
+        <p class="kicker">You stay in charge</p>
+        <h2>Nothing irreversible happens without you.</h2>
+        <p class="sub">Anything that changes your computer is written down as a plan first. You read the exact commands, test a step, change it, then run it.</p>
+        <ul class="points">
+          <li><strong>The model proposes; you approve.</strong> The only way from “composed” to “ran” goes through you.</li>
+          <li><strong>Enio writes an email; you send it.</strong> It has no way to send one by itself.</li>
+          <li><strong>Save a plan that worked</strong> as a script, and next time it is picked rather than rewritten.</li>
+        </ul>
+      </div>
+      <div class="window">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img src="assets/screens/plan-review.png" width="1600" height="914" alt="The approval sheet for a two-step plan: make a Receipts folder, then move December's receipt PDFs into it. Each step shows its shell command and a Test this step button, with Run all steps, Save as script, Try again and Discard below.">
+      </div>
+    </div>
+  </section>
+
+  <section id="avatar">
+    <div class="wrap split">
+      <div class="copy">
+        <p class="kicker">A face to talk to</p>
+        <h2>Give Enio a face, and talk to it.</h2>
+        <p class="sub">Turn on the avatar and Enio answers aloud, with a face that mouths the words. Press Talk and have a spoken conversation, hands free.</p>
+        <ul class="points">
+          <li><strong>It listens and reacts.</strong> It looks at you while you talk, glances down while it works, and wears a mood the harness picked, never one the model claimed.</li>
+          <li><strong>A face from a photo.</strong> Enio comes with one, ready to go. Make your own from a few pictures, or wear a 3D head instead.</li>
+          <li><strong>Nothing leaves the machine.</strong> Your photos and your voice stay on your computer.</li>
+        </ul>
+        <p class="after"><a href="avatar.html">More about the avatar</a></p>
+      </div>
+      <div class="window">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img src="assets/screens/avatar.png" width="1600" height="906" alt="The Enio window with the avatar open: a conversation on the left, where Enio says what it can help with, and on the right a side panel with Enio's face, a photograph of a young man on a blue background.">
+      </div>
+    </div>
+  </section>
+
+  <section id="principles" class="soft">
+    <div class="wrap">
+      <p class="kicker">How it is built</p>
+      <h2>Made to work on a small model.</h2>
+      <p class="sub">Enio is built to run well on a few billion parameters, not a few hundred. Nearly every design choice follows from that.</p>
+      <div class="principles">
+        <div class="principle">
+          <span class="n">01</span>
+          <h3>Choosing, not inventing</h3>
+          <p>A small model is far better at picking from a short list than at writing freely. A router picks an agent, each agent holds a handful of tools, and clicks are names read from the accessibility tree.</p>
+        </div>
+        <div class="principle">
+          <span class="n">02</span>
+          <h3>Memory you can rebuild</h3>
+          <p>Raw transcripts are the source of truth. What Enio remembers is derived from them, so it can be rebuilt from scratch by a better model later.</p>
+        </div>
+        <div class="principle">
+          <span class="n">03</span>
+          <h3>It degrades rather than fails</h3>
+          <p>No vision model, it reads with OCR. No embeddings, it matches words. A tool that cannot work is left out rather than offered, so the model never wastes a turn on a dead end.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <p class="kicker">What it does</p>
+      <h2>An assistant that keeps working after the chat.</h2>
+      <p class="sub">Each of these has its own page in the documentation.</p>
+      <div class="features">
+        <a class="feature" href="memory.html">
+          <h3>Remembers you</h3>
+          <p>Facts, preferences and answers you liked, from ordinary conversation. Transcripts stay the source of truth.</p>
+        </a>
+        <a class="feature" href="mac-control.html">
+          <h3>Uses your computer</h3>
+          <p>Opens apps, reads Mail, Calendar and Notes, and proposes plans you read and approve before they run.</p>
+        </a>
+        <a class="feature" href="library.html">
+          <h3>Keeps your documents</h3>
+          <p>Drop files in a folder and they become searchable in chat, by meaning and by exact term, with the file cited.</p>
+        </a>
+        <a class="feature" href="browsing.html">
+          <h3>Reads the web</h3>
+          <p>Search, fetch, and a real browser session that follows links across a site.</p>
+        </a>
+        <a class="feature" href="pipelines.html">
+          <h3>Runs on schedule</h3>
+          <p>Automations that repeat, and watches that speak up only when something changed.</p>
+        </a>
+        <a class="feature" href="skills.html">
+          <h3>Learns your know-how</h3>
+          <p>Skills are markdown, not code: they tell Enio how <em>you</em> want a thing done.</p>
+        </a>
+        <a class="feature" href="projects.html">
+          <h3>Works in projects</h3>
+          <p>Attach the folders a piece of work is about, with standing instructions every conversation carries.</p>
+        </a>
+        <a class="feature" href="models.html">
+          <h3>Runs the model you choose</h3>
+          <p>Switch models from the status bar without losing the conversation. The context budget follows the model.</p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="soft">
+    <div class="wrap install">
+      <div>
+        <p class="kicker">Install</p>
+        <h2>Three commands.</h2>
+        <ul>
+          <li><strong>Needs</strong> Node.js 22+ and git.</li>
+          <li><strong>On Apple Silicon</strong> the installer sets up a local model for you.</li>
+          <li><strong>Everywhere else</strong> it points at Ollama.</li>
+          <li><strong>About 2.5GB</strong> by default. If a download stops, run it again and it resumes.</li>
+        </ul>
+      </div>
+      <div>
+        <div class="code">
+          <button class="copy-btn" type="button" data-copy="git clone https://github.com/marizmelo/Enio enio&#10;cd enio&#10;bash install.sh">Copy</button>
+<pre><span class="c"># On a new Mac, first: xcode-select --install</span>
+git clone https://github.com/marizmelo/Enio enio
+cd enio
+bash install.sh</pre>
+        </div>
+        <p class="after">Then <code>enio start</code> for the terminal, or <code>npm run desktop</code> for the app. <a href="getting-started.html">Getting started</a> covers permissions and the first conversation.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="read">
+    <div class="wrap">
+      <p class="kicker">Documentation</p>
+      <h2>Where to go next.</h2>
+      <p class="sub">Everything is written down, including what was considered and turned away.</p>
+      <div class="docs">
+        <a class="doc" href="getting-started.html"><strong>Getting started</strong><span>Install it, run it, grant the permissions.</span></a>
+        <a class="doc" href="how-it-fits.html"><strong>How Enio fits together</strong><span>One request from start to finish, and every feature with how to reach it.</span></a>
+        <a class="doc" href="docs/"><strong>All documentation</strong><span>Every page, from chatting to remote access.</span></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="who"><img src="assets/enio-logo.svg" alt="">Enio · This page loads nothing from anywhere else.</span>
+    <nav aria-label="Footer">
+      <a href="docs/">Docs</a>
+      <a href="troubleshooting.html">Troubleshooting</a>
+      <a href="reference.html">Reference</a>
+      <a href="https://github.com/marizmelo/Enio">GitHub</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  // The one script: Copy on the install block. The text is in the button's
+  // own attribute, so what is copied is what is shown, comment left out.
+  document.querySelectorAll(".copy-btn").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select and copy";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 1600);
+    });
+  });
+</script>
+</body>
+</html>
