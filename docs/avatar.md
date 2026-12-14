@@ -12,6 +12,10 @@ wears a mood the harness picked — never one the model claimed. It is a
 photograph bent live, or a 3D head; a new install has the first, a face
 called Enio, with nothing to set up.
 
+<img src="assets/screens/avatar.png" style="border: 1px solid #e7e7e4; border-radius: 8px" alt="The Enio window with the avatar open as a side panel: the conversation on the left, and on the right the face called Enio, a photograph on a blue background.">
+
+*The face called Enio in the side panel, beside the conversation.*
+
 It adds no new mechanics. The voice loop, the sentence-by-sentence speech
 and the turn stream are what they were; the face is one more thing reading
 them. Everything it shows comes from events the window already receives.

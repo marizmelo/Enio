@@ -34,3 +34,7 @@ ui/dist/
 face-builder/dist/
 face-builder/samples/
 __pycache__/
+
+# A local `jekyll serve` of docs/ (the Pages site) leaves these behind.
+docs/.jekyll-cache/
+docs/_site/
