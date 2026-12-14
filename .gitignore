@@ -41,3 +41,6 @@ mobile/www/
 # A local `jekyll serve` of docs/ (the Pages site) leaves these behind.
 docs/.jekyll-cache/
 docs/_site/
+
+# Local tool settings: preview servers and the like, written for one machine
+.claude/
