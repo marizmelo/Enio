@@ -195,6 +195,8 @@ and its **Speak** box says a line in Enio's own voice, with the lips timed
 as they are in Enio. Without the voice add-on it offers the computer's
 voices instead, which try the mouth and are not what Enio sounds like.
 
+![The face builder: Enio's face on a blue stage at the left; at the right the Try it tab, with sliders for eyes closed, mouth open, smile, brows, where the eyes look, turn, nod and tilt, and the face's name with Save as new face under them.](images/face-builder.png)
+
 **Saving again.** Open a face you made in the builder, change anything
 about it (the portrait, a point, a setting under **In Enio**, its name) and
 press **Save**: the face itself is saved, and if it is the one Enio wears,
