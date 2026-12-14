@@ -40,6 +40,7 @@
       "appearance.js",
       "terminal.js",
       "terminal-watch.js",
+      "background.js",
       "renderer/**/*"
     ],
     "mac": {
