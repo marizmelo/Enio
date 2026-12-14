@@ -4,9 +4,9 @@ layout: default
 nav_order: 22
 ---
 
-# Remote access
+# Reaching Enio from anywhere
 
-Enio runs on your computer, and you can use it from your phone. Away from home, the [phone app](phone.md) is Enio's own window on your phone: you chat with the Enio on your computer, approve what it would do there, and see the result, while the work and your data stay on the computer. Any client that speaks the OpenAI API can reach it the same way.
+Enio runs on your computer and stays there. From somewhere else you reach it in one of two ways: the [phone app](phone.md), which is Enio's own window on a phone, or any client that speaks the OpenAI API.
 
 What Enio gives you for that:
 
