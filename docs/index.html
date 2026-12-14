@@ -190,6 +190,21 @@ permalink: /
     .window .bar { height: 26px; }
     .window .bar i { width: 8px; height: 8px; }
   }
+  /* The avatar section: Enio's own face large, four others it can wear beside it. */
+  .faces { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, auto); gap: 12px; }
+  .face { position: relative; margin: 0; border-radius: 16px; overflow: hidden; aspect-ratio: 1; box-shadow: 0 1px 2px rgba(17,17,17,.06), 0 10px 30px -12px rgba(17,17,17,.25); }
+  .face img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+  .face:hover img { transform: scale(1.04); }
+  .face.main { grid-column: 1 / span 2; grid-row: 1 / span 2; border-radius: 20px; }
+  .face .said { position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 10px 14px; border-radius: 14px 14px 14px 4px; background: rgba(255,255,255,.95); color: var(--text); font-size: 14px; line-height: 1.4; box-shadow: 0 6px 18px -8px rgba(17,17,17,.35); }
+  @media (max-width: 520px) {
+    /* Too narrow for the bubble over a half-width face: Enio takes the
+       row, the others line up under it. */
+    .faces { gap: 8px; }
+    .face.main { grid-column: 1 / -1; grid-row: auto; }
+    .face, .face.main { border-radius: 12px; }
+    .face .said { left: 8px; right: 8px; bottom: 8px; padding: 7px 10px; font-size: 12px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -279,14 +294,20 @@ permalink: /
         <p class="sub">Turn on the avatar and Enio answers aloud, with a face that mouths the words. Press Talk and have a spoken conversation, hands free.</p>
         <ul class="points">
           <li><strong>It listens and reacts.</strong> It looks at you while you talk, glances down while it works, and wears a mood the harness picked, never one the model claimed.</li>
-          <li><strong>A face from a photo.</strong> Enio comes with one, ready to go. Make your own from a few pictures, or wear a 3D head instead.</li>
-          <li><strong>Nothing leaves the machine.</strong> Your photos and your voice stay on your computer.</li>
+          <li><strong>Any face you like.</strong> Enio comes with its own, ready to go. Make another from a few photos, have an image model draw one from a few words, or wear a 3D head instead.</li>
+          <li><strong>Your face stays yours.</strong> Photos and your voice stay on your computer. A picture is sent to an image model only when you press Generate.</li>
         </ul>
         <p class="after"><a href="avatar.html">More about the avatar</a></p>
       </div>
-      <div class="window">
-        <div class="bar"><i></i><i></i><i></i></div>
-        <img src="assets/screens/avatar.png" width="1600" height="906" alt="The Enio window with the avatar open: a conversation on the left, where Enio says what it can help with, and on the right a side panel with Enio's face, a photograph of a young man on a blue background.">
+      <div class="faces" aria-label="Faces Enio can wear">
+        <figure class="face main">
+          <img src="assets/faces/enio.jpg" width="640" height="640" alt="Enio's own face: a young man with dark hair on a light blue background.">
+          <span class="said">Good morning! What would you like to start with?</span>
+        </figure>
+        <figure class="face"><img src="assets/faces/santa.jpg" width="640" height="640" loading="lazy" alt="A face with a white beard, round glasses and a red Santa hat, on dark green."></figure>
+        <figure class="face"><img src="assets/faces/purple.jpg" width="640" height="640" loading="lazy" alt="A young man with black hair, on purple."></figure>
+        <figure class="face"><img src="assets/faces/yellow.jpg" width="640" height="640" loading="lazy" alt="A young woman with dark hair pulled back, on yellow."></figure>
+        <figure class="face"><img src="assets/faces/green.jpg" width="640" height="640" loading="lazy" alt="A man with short curly hair and a beard, on sage green."></figure>
       </div>
     </div>
   </section>
