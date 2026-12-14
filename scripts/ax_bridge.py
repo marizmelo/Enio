@@ -34,6 +34,7 @@ Usage:
     ax_bridge.py tree    <app> [--depth N]
     ax_bridge.py press   <app> <element name>
     ax_bridge.py settext <app> <text> [--field <element name>]
+    ax_bridge.py locked
 """
 
 import json
@@ -370,7 +371,36 @@ def enable_manual_accessibility(app):
         time.sleep(0.25)
 
 
+def do_locked():
+    """Whether anything can be seen or pressed on this screen right now.
+
+    Enio can be asked for something while nobody is at the computer (from a
+    phone). A locked screen then looks like a failure of whatever was tried:
+    a screenshot of the lock screen read out as the desktop, a click that
+    finds no window. This is the fact that tells those apart from a real
+    failure, read from the session's own account of itself. It asks nothing
+    of any app and needs no permission.
+
+    Locked is the screen locked, or this login not being the one on the
+    display (fast user switching), or no session at all.
+    """
+    try:
+        import Quartz
+        session = Quartz.CGSessionCopyCurrentDictionary()
+    except Exception as err:  # pragma: no cover - reported, never raised
+        fail(f"could not read the session: {err}")
+    if session is None:
+        print(json.dumps({"ok": True, "locked": True}))
+        return 0
+    locked = bool(session.get("CGSSessionScreenIsLocked", False))
+    on_console = bool(session.get("kCGSSessionOnConsoleKey", True))
+    print(json.dumps({"ok": True, "locked": locked or not on_console}))
+    return 0
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == "locked":
+        return do_locked()
     if len(argv) < 3:
         fail("usage: ax_bridge.py tree|press|settext <app> [value] [--field name]")
 

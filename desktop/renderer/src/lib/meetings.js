@@ -6,15 +6,15 @@
  * request, so state is a GET, not a stream.
  */
 
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "./host.js";
 
 async function authHeaders(extra = {}) {
-  const token = await window.maple?.getToken();
+  const token = await agentToken();
   return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...extra };
 }
 
 async function call(path, init = {}) {
-  const res = await fetch(`${AGENT_BASE}${path}`, init);
+  const res = await fetch(`${agentBase()}${path}`, init);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body?.error?.message ?? `${path} returned ${res.status}`);
   return body;

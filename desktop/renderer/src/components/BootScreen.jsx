@@ -1,8 +1,43 @@
 import { useEffect, useState } from "react";
 import { Loader2, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { hasBridge, unpair } from "@/lib/host";
 // The same file the app icon and launcher use, so boot cannot disagree with
 // the rest of the app about what the mark looks like.
 import logo from "../../../assets/enio-logo.svg";
+
+/**
+ * What to do about it away from the computer. "Quit and reopen Enio" is
+ * advice for the Mac app, which started the agent; a phone started nothing
+ * and can only wait for the computer or be paired with another. Without
+ * the second, a phone paired with an Enio that has gone for good was a
+ * screen with no way off it but a gear in a row that scrolls sideways.
+ */
+function Away() {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <p className="max-w-sm text-xs text-muted-foreground">
+        Enio may be closed on the computer, or this device may be off its private network. This is tried again
+        every few seconds.
+      </p>
+      {asking ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button size="sm" variant="outline" autoFocus onClick={() => setAsking(false)}>
+            Keep
+          </Button>
+          <Button size="sm" variant="destructive" onClick={() => unpair()}>
+            Forget this computer
+          </Button>
+        </div>
+      ) : (
+        <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+          Pair with another computer…
+        </Button>
+      )}
+    </>
+  );
+}
 
 /**
  * What the window shows while the backends come up.
@@ -38,10 +73,14 @@ export function BootScreen({ status }) {
             <TriangleAlert className="size-4" /> Could not start
           </p>
           <p className="max-w-sm text-sm text-muted-foreground">{status.message}</p>
-          <p className="max-w-sm text-xs text-muted-foreground">
-            Quit and reopen Enio to try again. If it keeps failing, run{" "}
-            <code className="rounded bg-muted px-1">enio up</code> in a terminal to see why.
-          </p>
+          {hasBridge() ? (
+            <p className="max-w-sm text-xs text-muted-foreground">
+              Quit and reopen Enio to try again. If it keeps failing, run{" "}
+              <code className="rounded bg-muted px-1">enio up</code> in a terminal to see why.
+            </p>
+          ) : (
+            <Away />
+          )}
         </>
       ) : (
         <>

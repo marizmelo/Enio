@@ -1,10 +1,10 @@
 /** The Memory dialog's transport: what memory holds, and the ways to prune it. */
 
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "./host.js";
 
 async function call(path, init = {}) {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}${path}`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",

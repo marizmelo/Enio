@@ -34,3 +34,6 @@ ui/dist/
 face-builder/dist/
 face-builder/samples/
 __pycache__/
+
+# The phone app: the built page (the sources are desktop/renderer/src)
+mobile/www/

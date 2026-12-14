@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { FileText, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isImageName } from "@/lib/capabilities";
+import { readPreview, releasePreview } from "@/lib/previews";
 
 /**
  * A thumbnail for a workspace image, or null while it loads or if it cannot be
- * previewed. Reads through the preload bridge because the renderer is
- * sandboxed and has no filesystem of its own.
+ * previewed. Read through the preload bridge in the Mac app, because the
+ * renderer is sandboxed and has no filesystem of its own, and from the agent
+ * where there is no bridge (lib/previews.js).
  */
 export function useThumbnail(name) {
   const [src, setSrc] = useState(null);
@@ -17,13 +19,19 @@ export function useThumbnail(name) {
       return;
     }
     let live = true;
-    window.maple?.readAttachment(name).then((url) => {
-      if (live) setSrc(url ?? null);
+    let held = null;
+    readPreview(name).then((url) => {
+      // Arrived after this chip was replaced: let go of it, or its bytes
+      // are held for as long as the page is open.
+      if (!live) return releasePreview(url);
+      held = url ?? null;
+      setSrc(held);
     });
     // Nulled on unmount so a slow read cannot paint a thumbnail onto whatever
     // replaced this chip.
     return () => {
       live = false;
+      releasePreview(held);
     };
   }, [name]);
 

@@ -51,6 +51,16 @@ The same holder can have a cloud provider work out a change to an app you alread
 
 And it includes changing an app you already have: adding, renaming or removing its fields. The change is made on a working copy and applied by one request that names the review it answers (`POST /apps/drafts/<id>/approve`); the review is one the same holder can ask for. A change never rewrites a row, the app as it was is kept in its folder, and the last change can be undone the same way (`POST /apps/<app>/undo-change`, then the approve), but here too nothing asks first.
 
+And it includes the computer itself. Whoever holds the key can approve a plan Enio proposed (`POST /plans/<id>/approve`), which runs its steps on the computer, and can turn desktop control on (`POST /settings/desktop`). No route writes a plan: one comes from a turn, and the same holder can send the message that starts the turn. They can also read a picture in the workspace (`GET /files/preview?name=…`), which is how a screenshot reaches the [phone app](phone.md): pictures only, inside the workspace only, 20 MB at most.
+
+### A key for each device
+
+The phone app does not hold Enio's own key. Pairing a phone (Settings, Remote access, in the Mac app) makes a key for that one device, shown once as a QR code; Enio keeps a fingerprint of it in `devices.json` in its data folder, with the device's name and when it was last seen. Removing the device there stops its key at once, and no other device has to be paired again.
+
+A device's key is taken everywhere Enio's own key is, with one exception: `/devices`. Only Enio's own key can list, pair or remove devices, or set the address a pairing code carries, so a stolen phone cannot make itself a second key or lock the others out.
+
+That exception is a guard and not a wall. A device's key still reaches the coder's commands, which run as you and can read Enio's data folder. So a phone that was lost while locked is dealt with by removing it. A phone that somebody else may have used is dealt with by removing it and rotating Enio's own key as well: `enio token --rotate`, then restart Enio.
+
 It does not include a shell. The desktop window has a [terminal](projects.md#a-terminal-in-the-window), and its shells belong to the window: no route starts one, types into one or reads one, so the key reaches the coder's allowlisted commands and nothing wider.
 
 `/ping` is the one unauthenticated route. It returns `{"ok":true}` and nothing else — no tool count, no model, no version — so clients can check liveness before they have a key.
@@ -81,7 +91,19 @@ tailscale up
 tailscale ip -4                   # e.g. 100.x.y.z
 ```
 
-Install Tailscale on your phone, sign in with the same account, then bind the agent to the tailnet interface:
+Install Tailscale on your phone and sign in with the same account. There are two ways to let it in.
+
+**With HTTPS, the agent still on loopback.** This is the one the [phone app](phone.md) needs, since a phone refuses plain `http://` to another device. In Tailscale's admin console, on the DNS page, turn on MagicDNS and HTTPS certificates, then:
+
+```sh
+tailscale serve --bg 8787
+tailscale serve status            # shows the https://your-mini.your-tailnet.ts.net address
+tailscale serve reset             # turns it off again
+```
+
+Tailscale passes requests from your own devices to `127.0.0.1:8787`; the agent's bind address does not change, and nothing is exposed on your LAN. Point a client at `https://your-mini.your-tailnet.ts.net/v1`.
+
+**Without HTTPS**, for a client that takes plain `http://`, bind the agent to the tailnet interface:
 
 ```sh
 ENIO_AGENT_HOST=0.0.0.0 enio serve

@@ -320,7 +320,13 @@ export const AvatarPane = forwardRef(function AvatarPane(
         )}
       </div>
       {phase === "ready" && !speakReplies && !voice?.state && (
-        <p className="pointer-events-none absolute inset-x-0 bottom-11 text-center text-[10px] text-muted-foreground">
+        <p
+          className={cn(
+            "pointer-events-none absolute inset-x-0 text-center text-[10px] text-muted-foreground",
+            // The panel has the way-to-talk switch under its button; the thumbnail keeps one row.
+            mode === "panel" && voice?.mode ? "bottom-20" : "bottom-11",
+          )}
+        >
           Turn on Read replies aloud to hear it
         </p>
       )}

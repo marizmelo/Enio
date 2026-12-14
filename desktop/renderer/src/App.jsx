@@ -7,6 +7,7 @@ import { Message } from "@/components/Message";
 import { Composer } from "@/components/Composer";
 import { EmptyState } from "@/components/EmptyState";
 import { cloudOnNextSend, streamTurn } from "@/lib/agent";
+import { watchAgent } from "@/lib/agent-status";
 import { CLOUD_CHANGED, fetchCloud } from "@/lib/cloud";
 import { askFromConversation, fetchHandoffs } from "@/lib/handoffs";
 import { AskedLocal } from "@/components/AskedLocal";
@@ -74,6 +75,19 @@ import { transcribe as transcribeAudio } from "@/lib/dictation";
 import { startUtteranceRecorder } from "@/lib/utterance-recorder";
 import { createVoiceLoop } from "@/lib/voice-loop";
 import { setVoiceLevel } from "@/lib/voice-meter";
+import {
+  checkStop,
+  checkWake,
+  choiceFrom,
+  holdFor,
+  readStopSetting,
+  readWakeChoice,
+  wakeChime,
+  wakeWanted,
+  writeStopSetting,
+  writeWakeChoice,
+} from "@/lib/wake-word";
+import { outputContext } from "@/lib/audio-out";
 import { AvatarPane } from "@/components/AvatarPane";
 import { createAvatarDirector } from "@/lib/avatar-director";
 import { avatarCapability, invalidateAvatarModel } from "@/lib/avatar-assets";
@@ -106,19 +120,38 @@ export function App() {
   // Off by default, deliberately. An assistant that starts talking without
   // being asked is startling in a way a silent one never is.
   const [speakReplies, setSpeakReplies] = useState(false);
+  // What a turn reads to decide whether its reply is spoken. A ref beside
+  // the state because a wake sets it and sends in the same breath: "Hey
+  // Enio, what time is it?" is on its way to the agent before React has
+  // drawn the switch as on, and a send that read the state would answer the
+  // first thing anyone says to it in silence.
+  const speakRepliesRef = useRef(false);
+  speakRepliesRef.current = speakReplies;
   // Whether the speaker is busy, from the player itself: read-aloud under a
   // message, spoken replies and the voice loop all go through it, so this is
   // the one truth a stop control can trust.
   const [speaking, setSpeaking] = useState(false);
   useEffect(() => onSpeaking(setSpeaking), []);
+  const speakingRef = useRef(false);
+  speakingRef.current = speaking;
+  // Esc is "stop", and means what saying it means. It used to stop the
+  // sentence being read and nothing else: the reply went on arriving, the
+  // next sentence was read, and to the person the key had done nothing.
+  // The listener stays up for the life of the window and reads refs,
+  // because the moment that matters most is before a word has been spoken.
+  const stopNowRef = useRef(() => false);
   useEffect(() => {
-    if (!speaking) return undefined;
     const onKey = (e) => {
-      if (e.key === "Escape") stopSpeaking();
+      if (e.key !== "Escape" || e.repeat || e.defaultPrevented) return;
+      // A dialog or a menu that is open is what the key is for, and in the
+      // terminal it is a key typed to a program.
+      if (e.target?.closest?.(".xterm")) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      stopNowRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [speaking]);
+  }, []);
   // Voice conversation mode: the loop object lives in a ref (it is not
   // render state), the pill shows voiceState, and sendRef/streamingRef let
   // the loop call the CURRENT send — a useCallback over messages — without
@@ -127,6 +160,24 @@ export function App() {
   // The microphone is open and sending nothing (utterance-recorder.js).
   const [voiceDead, setVoiceDead] = useState(false);
   const voiceLoopRef = useRef(null);
+  // The wake word: say "Hello Enio" and the conversation opens. On means
+  // the microphone is open, so it follows an act of the person's: the face
+  // shown, or the switch in Settings. The loop then rests "armed" where it
+  // would otherwise not exist. wakeLoopRef says which kind of loop is live.
+  // What the person chose is three-valued (wake-word.js): always, never,
+  // or, with nothing chosen, while the face is shown. wakeOn is derived
+  // from it further down, where the face is known.
+  const [wakeChoice, setWakeChoice] = useState(() => readWakeChoice());
+  const wakeLoopRef = useRef(false);
+  // Say "stop" while Enio answers. On unless turned off; read from a ref
+  // where a loop is built.
+  const [stopByVoice, setStopByVoice] = useState(() => readStopSetting());
+  // A message is being dictated: that speech is for the message box.
+  const [dictating, setDictating] = useState(false);
+  // Read-aloud is forced on for a conversation and put back after it. Kept
+  // as a flag so a wake and a sleep can each be told twice without the
+  // second one overwriting what the person had chosen.
+  const speechForcedRef = useRef(false);
   const sendRef = useRef(null);
   const streamingRef = useRef(false);
   const speakPromiseRef = useRef(Promise.resolve());
@@ -178,14 +229,38 @@ export function App() {
   // below (stable useCallbacks) can capture their first-render instance and
   // still tear down whatever loop exists at call time. A no-op when the
   // mode is off — it must not clobber speakReplies then.
-  const teardownVoice = () => {
+  const forceSpeech = () => {
+    if (speechForcedRef.current) return;
+    speechForcedRef.current = true;
+    prevSpeakRepliesRef.current = speakRepliesRef.current;
+    speakRepliesRef.current = true;
+    setSpeakReplies(true);
+    warmVoice(); // Kokoro's cold load is ~4.5s; pay it now, not mid-reply
+    primeSpeech(15000);
+  };
+  const releaseSpeech = () => {
+    if (!speechForcedRef.current) return;
+    speechForcedRef.current = false;
+    setSpeakReplies(prevSpeakRepliesRef.current);
+  };
+  /** Close the microphone: the loop is gone, wake word or not. */
+  const stopVoice = () => {
     if (!voiceLoopRef.current) return;
     voiceLoopRef.current.stop();
     voiceLoopRef.current = null;
+    wakeLoopRef.current = false;
     setVoiceState(null);
     setVoiceDead(false);
     setVoiceLevel(0);
-    setSpeakReplies(prevSpeakRepliesRef.current);
+    releaseSpeech();
+  };
+  /** End the conversation. With the wake word on that is back to waiting
+   *  for it, with the microphone still open because the person's setting
+   *  says so; without, the microphone closes. */
+  const teardownVoice = () => {
+    if (!voiceLoopRef.current) return;
+    if (wakeLoopRef.current) voiceLoopRef.current.sleep();
+    else stopVoice();
   };
   const teardownVoiceRef = useRef(teardownVoice);
   teardownVoiceRef.current = teardownVoice;
@@ -243,6 +318,10 @@ export function App() {
   // conversation does not reopen it. rev bumps when the agent rewrites the
   // pinned path, so the panel knows to reload.
   const [canvas, setCanvas] = useState(null); // {path, openedBy, rev}
+  // A file a reply made, opened beside the conversation. The canvas reads
+  // and saves through the computer's own bridge, so with none (the phone
+  // app) a file's name in a reply is a name and not a door to an empty panel.
+  const openArtifact = window.maple ? (path) => setCanvas({ path, openedBy: "user", rev: 1 }) : undefined;
   // One of the person's own apps, entered: its window takes the left of
   // the screen and the conversation becomes its column. Entering is a
   // person's act, like opening a project, and like the canvas it is this
@@ -332,10 +411,9 @@ export function App() {
   // The pull matters because the main process may finish starting the backends
   // before this window has loaded, and those pushes would be lost.
   useEffect(() => {
-    if (!window.maple) {
-      setStatus({ phase: "failed", message: "Preload bridge unavailable." });
-      return;
-    }
+    // No main process to say (the phone app, a browser): the page asks the
+    // Enio it was paired with whether it is there.
+    if (!window.maple) return watchAgent(setStatus);
     const unsubscribe = window.maple.onStatus(setStatus);
     window.maple.getStatus().then((s) => s && setStatus(s));
     return unsubscribe;
@@ -1059,7 +1137,7 @@ export function App() {
       let spoke = false;
       // A reply that will be read aloud is coming. The output takes a
       // moment to wake, and the model takes longer than that to answer.
-      if (speakReplies) primeSpeech(15000);
+      if (speakRepliesRef.current) primeSpeech(15000);
       const notices = [];
       let withdrawn = null;
       let basis = null;
@@ -1170,7 +1248,7 @@ export function App() {
             // Spoken sentence by sentence as it arrives, so the first words are
             // audible about a second after they appear rather than after the
             // whole answer has finished streaming.
-            if (speakReplies) {
+            if (speakRepliesRef.current) {
               unspoken += event.text;
               let { ready, rest } = takeSentences(unspoken);
               // Nothing said yet and no sentence finished: start on the
@@ -1209,7 +1287,7 @@ export function App() {
 
         // Whatever is left over: a final clause with no full stop, or a reply
         // short enough that no sentence ever completed mid-stream.
-        if (speakReplies && unspoken.trim()) speakPromiseRef.current = speak(unspoken);
+        if (speakRepliesRef.current && unspoken.trim()) speakPromiseRef.current = speak(unspoken);
       } catch (err) {
         if (err?.name === "AbortError") {
           // Keep whatever streamed in as the final turn, so the conversation
@@ -1374,28 +1452,42 @@ export function App() {
 
   // A turn the loop did NOT start (the user typed) must hold the mic: with
   // speech forced on, the reply will be spoken, and half-duplex means the
-  // recorder cannot be listening while that happens.
+  // recorder cannot be listening while that happens. Waiting for the wake
+  // word it is held for more: anything read aloud, a dictation, a meeting
+  // (holdFor has why each).
+  const meetingRecording = meeting?.status === "recording";
   useEffect(() => {
-    voiceLoopRef.current?.setHeld(streaming && !loopTurnRef.current);
-  }, [streaming]);
+    // Held two ways (holdFor): Enio is making the sound, and the stop word
+    // may still be listened for; or the room's speech is for a dictation or
+    // a meeting, and the microphone is muted.
+    const { held, mute } = holdFor({
+      replying: streaming && !loopTurnRef.current,
+      speaking,
+      dictating,
+      meeting: meetingRecording,
+      armed: voiceState === "armed",
+    });
+    voiceLoopRef.current?.setHeld(held, { mute });
+  }, [streaming, speaking, dictating, meetingRecording, voiceState]);
   useEffect(() => {
-    direct({ type: "voice", state: voiceState });
+    // Waiting for the wake word is not a conversation: the face does not
+    // lean in for a room it is not talking to.
+    direct({ type: "voice", state: voiceState === "armed" ? null : voiceState });
   }, [voiceState, direct]);
 
-  const enterVoiceMode = useCallback(async () => {
-    if (voiceLoopRef.current) return;
-    warmVoice(); // Kokoro's cold load is ~4.5s; pay it now, not mid-reply
-    primeSpeech(15000);
-    prevSpeakRepliesRef.current = speakReplies;
-    setSpeakReplies(true);
+  /** Build a loop and open the microphone. With `withWake` it rests armed;
+   *  false when the microphone was refused and no mode opened. */
+  const openVoiceLoop = async ({ withWake }) => {
     const loop = createVoiceLoop({
-      // The recorder's level hook, unused until the face existed: it looks at
-      // you while you speak. Wrapped here rather than changed in the loop,
-      // whose contract passes only onUtterance.
+      // The recorder's level hook: the loop needs it to know somebody is
+      // mid-sentence, and the face looks at you while you speak.
       startRecorder: (opts) =>
         startUtteranceRecorder({
           ...opts,
-          onLevel: (on) => direct({ type: "user-level", speaking: on }),
+          onLevel: (on) => {
+            opts.onLevel?.(on);
+            if (loop.state !== "armed") direct({ type: "user-level", speaking: on });
+          },
           // The level goes to the talk control without passing through
           // React; "nothing is arriving" is rare and does.
           onMeter: setVoiceLevel,
@@ -1418,25 +1510,138 @@ export function App() {
         abortRef.current?.abort();
         stopSpeaking();
       },
+      // "Stop", said while Enio answers. Asked of the agent's scorer, so it
+      // needs what the wake word needs; without it the microphone is closed
+      // while Enio answers, as it always was.
+      barge:
+        stopByVoice && capabilities.voice?.wake
+          ? {
+              check: async (wav) => {
+                const found = await checkStop(wav);
+                if (found.score !== null) console.debug(`[stop] ${found.stop ? "stopped" : "no"} score=${found.score}`);
+                return found;
+              },
+            }
+          : null,
       onState: setVoiceState,
       // Never swallowed: a transcription that 500s or a microphone that
       // disappears leaves the pill cycling back to "listening" with no sign
       // anything went wrong, which reads as enio ignoring you.
       onError: (err) => setAttachError(`Voice: ${String(err?.message ?? err)}`),
+      wake: withWake
+        ? {
+            check: async (wav) => {
+              const found = await checkWake(wav);
+              // The one way to see why "Hey Enio" did or did not land: the
+              // score beside the floor it is held to (docs/chatting.md).
+              if (found.score !== null) console.debug(`[wake] ${found.woke ? "woke" : "no"} score=${found.score}`);
+              return found;
+            },
+            acknowledge: () => wakeChime(outputContext()),
+            onWake: forceSpeech,
+            onSleep: releaseSpeech,
+          }
+        : null,
     });
     voiceLoopRef.current = loop;
+    wakeLoopRef.current = withWake;
     await loop.start();
     setVoiceDead(false);
-    if (loop.state === "idle") {
-      // getUserMedia refused — mode never opened.
+    if (loop.state !== "idle") return true;
+    // getUserMedia refused — mode never opened.
+    if (voiceLoopRef.current === loop) {
       voiceLoopRef.current = null;
+      wakeLoopRef.current = false;
       setVoiceState(null);
-      setSpeakReplies(prevSpeakRepliesRef.current);
     }
-  }, [speakReplies]);
+    return false;
+  };
+
+  const enterVoiceMode = async () => {
+    if (voiceLoopRef.current) return;
+    forceSpeech();
+    if (!(await openVoiceLoop({ withWake: false }))) releaseSpeech();
+  };
+
+  /** The one control a conversation has: start it, or end it. Waiting for
+   *  the wake word, the press is the wake word. */
+  const toggleVoice = () => {
+    const loop = voiceLoopRef.current;
+    if (!loop) return enterVoiceMode();
+    if (loop.state === "armed") return loop.wakeNow();
+    return teardownVoiceRef.current();
+  };
+
+  /**
+   * Esc, and the same thing said aloud: stop what Enio is doing with its
+   * voice. In a conversation that is the pill's interrupt. A reply being
+   * read as it is written ends with its reading (the Stop button, and the
+   * speech with it), because a key that silenced one sentence while the
+   * next was on its way read as a key that did nothing. With only something
+   * being read aloud, the reading stops. A reply nobody is reading aloud is
+   * left to the Stop button, as it was.
+   */
+  stopNowRef.current = () => {
+    const loop = voiceLoopRef.current;
+    if (loop && ["thinking", "speaking", "transcribing"].includes(loop.state)) {
+      loop.interrupt();
+      return true;
+    }
+    if (streamingRef.current && speakRepliesRef.current) {
+      abortRef.current?.abort();
+      stopSpeaking();
+      return true;
+    }
+    if (speakingRef.current) {
+      stopSpeaking();
+      return true;
+    }
+    return false;
+  };
 
   // Null when the agent predates the face: no button, no card.
   const avatarCap = avatarCapability(capabilities);
+  const faceShown = avatarMode !== "off" && Boolean(avatarCap);
+  // The wake word needs the transcriber's weights to score with and a voice
+  // to answer in. False for an agent that predates it: no switch is drawn.
+  const wakeAvailable = Boolean(capabilities.voice?.wake && capabilities.voice?.speech);
+  const wakeOn = wakeWanted(wakeChoice, faceShown);
+  /** The person's switch, in Settings or on the face. A conversation that
+   *  is open ends first when the microphone's standing changes, so the loop
+   *  that follows is the kind the switch now says. */
+  const changeWake = (where, on) => {
+    const next = choiceFrom(where, on, wakeChoice);
+    if (wakeWanted(next, faceShown) !== wakeOn) stopVoice();
+    writeWakeChoice(next);
+    setWakeChoice(next);
+  };
+  const changeStop = (on) => {
+    // A loop is built with or without it: the next one has the new answer.
+    stopVoice();
+    writeStopSetting(on);
+    setStopByVoice(on);
+  };
+  // Armed whenever the wake word is wanted and Enio is up, from launch:
+  // the person turned it on, or turned on the face with nothing chosen.
+  // Never from anything else. `resting` is in the list so that a
+  // conversation begun by hand before it was wanted is followed by armed
+  // when it ends.
+  const resting = voiceState === null;
+  useEffect(() => {
+    if (!wakeOn || !wakeAvailable || !backendReady) {
+      if (!wakeOn && wakeLoopRef.current) stopVoice();
+      return;
+    }
+    if (voiceLoopRef.current) return;
+    warmVoice();
+    void openVoiceLoop({ withWake: true }).then((opened) => {
+      // The microphone was refused. A switch that reads on over a closed
+      // microphone is the one thing it must not say, and "off" is written
+      // so the face does not ask for it again at every launch.
+      if (!opened) changeWake("settings", false);
+    });
+  }, [wakeOn, wakeAvailable, backendReady, resting, stopByVoice]);
+
   // The conversation's control, handed to the face (AvatarTalk). It needs
   // both halves of the voice stack: something to hear with and something to
   // speak with.
@@ -1444,8 +1649,13 @@ export function App() {
     available: Boolean(capabilities.voice?.transcription && capabilities.voice?.speech),
     state: voiceState,
     dead: voiceDead,
-    onToggle: () => (voiceLoopRef.current ? teardownVoiceRef.current() : enterVoiceMode()),
+    onToggle: toggleVoice,
     onInterrupt: () => voiceLoopRef.current?.interrupt(),
+    // The two ways to talk to the face, switched on the face: it waits for
+    // the phrase, or it waits for a press. Null where there is no scorer.
+    mode: wakeAvailable ? (wakeOn ? "wake" : "talk") : null,
+    onMode: (mode) => changeWake("face", mode === "wake"),
+    stopByVoice: stopByVoice && Boolean(capabilities.voice?.wake),
   };
   // Hiding the face ends the conversation: its control goes with it, and a
   // microphone left open behind a window with no way to close it is the
@@ -1580,7 +1790,7 @@ export function App() {
     <TooltipProvider delayDuration={300}>
     {/* The insets are zero in the desktop window. On a phone they keep the
         composer off the home bar and the edges out from under a notch. */}
-    <div className="flex h-dvh flex-col bg-background pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+    <div className="flex h-dvh flex-col bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <StatusBar
         {...status}
         loaded={loaded}
@@ -1705,6 +1915,15 @@ export function App() {
         // Desktop control turned off on the This computer page: the tools
         // went with it, and the tiles follow.
         onChanged={() => fetchCapabilities().then(setCapabilities)}
+        wake={
+          wakeAvailable
+            ? {
+                on: wakeOn,
+                onChange: (on) => changeWake("settings", on),
+                stop: { on: stopByVoice, onChange: changeStop },
+              }
+            : null
+        }
       />
       <ConnectionsDialog
         open={connectionsOpen}
@@ -1924,7 +2143,7 @@ export function App() {
                   onOpenFile={(names, index) =>
                     setViewing({ files: names.map((path) => ({ path })), index })
                   }
-                  onOpenArtifact={(path) => setCanvas({ path, openedBy: "user", rev: 1 })}
+                  onOpenArtifact={openArtifact}
                   onOpenPanel={openPanel}
                   onAskBigger={askBigger}
                   askable={askable}
@@ -1934,7 +2153,7 @@ export function App() {
                   onCloudSetup={() => openPanel("connections", "cloud")}
                   upgrade={upgrade}
                   onTryUpgrade={tryUpgrade}
-                  speakDisabled={!!voiceState}
+                  speakDisabled={!!voiceState && voiceState !== "armed"}
                 />
                 {/* The line under history. Without it a resumed transcript is
                     pixel-identical to a live reply, and a tail that happens to
@@ -1959,7 +2178,7 @@ export function App() {
                     {a.agent.name} was not asked: {a.failed}
                   </p>
                 ) : (
-                  <AskedLocal key={a.run.id} asked={a} onOpenArtifact={(path) => setCanvas({ path, openedBy: "user", rev: 1 })} />
+                  <AskedLocal key={a.run.id} asked={a} onOpenArtifact={openArtifact} />
                 ),
               )}
             {conversationId && backendReady && <LearnCard sessionId={conversationId} tick={messages.length} streaming={streaming} />}
@@ -2074,11 +2293,16 @@ export function App() {
         disabled={!backendReady}
         streaming={streaming}
         capabilities={capabilities}
-        onInstallVoice={async () => {
-          const result = await window.maple?.installVoice?.();
-          if (result?.ok) fetchCapabilities().then(setCapabilities);
-          return !!result?.ok;
-        }}
+        // Setting voice up is an install on the computer, started from it.
+        onInstallVoice={
+          window.maple?.installVoice
+            ? async () => {
+                const result = await window.maple.installVoice();
+                if (result?.ok) fetchCapabilities().then(setCapabilities);
+                return !!result?.ok;
+              }
+            : undefined
+        }
         sessionFiles={sessionFiles}
         conversationId={conversationId}
         conversationAttachments={convAttachments}
@@ -2111,7 +2335,13 @@ export function App() {
         // and the message box keeps only what belongs to a prompt: dictate
         // and send. Without one, this is still the only way in.
         voiceInAvatar={Boolean(avatarCap)}
-        onToggleVoice={() => (voiceLoopRef.current ? teardownVoiceRef.current() : enterVoiceMode())}
+        // Where the conversation's state is drawn: on the face while there
+        // is one on screen, here otherwise. An open microphone is never
+        // without something on screen that says so and ends it.
+        voiceOnFace={avatarMode !== "off" && Boolean(avatarCap)}
+        voiceDead={voiceDead}
+        onDictating={setDictating}
+        onToggleVoice={toggleVoice}
         onVoiceInterrupt={() => voiceLoopRef.current?.interrupt()}
       />
       </>

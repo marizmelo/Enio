@@ -99,7 +99,7 @@ import {
   listConversationAttachments,
   setConversationSession,
 } from "./conversation-attachments.js";
-import { ensureToken, isAuthorized } from "./auth.js";
+import { ensureToken, whoAsks } from "./auth.js";
 import {
   activeProject,
   attachPath,
@@ -128,7 +128,7 @@ import { agentsView } from "./agents-view.js";
 import { saveCustomAgent, deleteCustomAgent, setAgentSkills } from "./custom-agents.js";
 import { callDetail, callStatus } from "./tool-detail.js";
 import { loadSkills } from "./skills.js";
-import { synthesize, transcribeWav, warmVoice, whisperInstalled } from "./voice.js";
+import { synthesize, transcribeWav, wakeCheckWav, warmVoice, whisperInstalled } from "./voice.js";
 import { appsStatus } from "./computer-apps.js";
 import { appById, installedApps } from "./apps/manifest.js";
 import { putAwayForm, waitingFormsHolding } from "./apps/records.js";
@@ -264,6 +264,10 @@ export async function serve(): Promise<void> {
   });
 }
 
+// The most audio a wake check reads: the recorder's thirty-second cap at
+// 16 kHz mono is 960 KB, and this leaves room for a header and a margin.
+const WAKE_BODY_LIMIT = 2 * 1024 * 1024;
+
 const DIM = "\x1b[2m";
 const YELLOW = "\x1b[33m";
 const RESET = "\x1b[0m";
@@ -349,7 +353,11 @@ async function handle(
     return;
   }
 
-  if (!isAuthorized(req, token)) {
+  // The main key, or the key of a device that was paired (auth.ts). Which
+  // of the two matters to one group of routes only: a device cannot pair
+  // or remove a device.
+  const caller = whoAsks(req, token);
+  if (!caller) {
     res.setHeader("WWW-Authenticate", 'Bearer realm="enio"');
     sendJson(res, 401, {
       error: {
@@ -507,7 +515,15 @@ async function handle(
       // than offering one that returns 503 when pressed.
       // timings says whether the speech route can also hand back per-phoneme
       // timing; false until it can, so the face knows it is estimating.
-      voice: { transcription: whisperInstalled(), speech: config.ttsEngine !== "off", timings: false },
+      voice: {
+        transcription: whisperInstalled(),
+        speech: config.ttsEngine !== "off",
+        timings: false,
+        // The wake word is scored by the transcriber's own weights, so it is
+        // there exactly when that is. Said apart so a window can tell an
+        // agent that has it from one that predates it.
+        wake: whisperInstalled(),
+      },
       // Whether there is a face to show, and whose body form it has. Absent
       // on older servers, which is how a newer window knows not to offer it.
       // kind says which face is shown: the 3D head, or one made from
@@ -609,6 +625,60 @@ async function handle(
   }
 
   /**
+   * The wake word. One utterance in, and whether it began with "Hey Enio".
+   *
+   * A route of its own and not a flag on transcription: the answer is a
+   * yes or a no from a closed list, and a caller that got a transcript back
+   * would start matching words in it, which is the thing wake_word.py was
+   * written not to do. The window sends an utterance here only while a
+   * person has the wake word turned on, and nothing of the agent's calls it.
+   *
+   * Nothing is kept: the clip lives for one check, as a dictation does.
+   *
+   * With ?for=stop the utterance was heard while Enio was answering, and
+   * the answer also says whether it began with "stop". That is the same
+   * closed list one word longer, asked by the window for the same reason
+   * and by nothing else; what was said after the word is never read.
+   */
+  if (req.method === "POST" && url.pathname === "/v1/audio/wake") {
+    if (!whisperInstalled()) {
+      sendJson(res, 503, {
+        error: { message: "Speech recognition is not installed. Run: enio voice --install" },
+      });
+      return;
+    }
+
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      // An utterance is thirty seconds at most (the recorder's cap), which
+      // is under a megabyte at 16 kHz. This route is asked all day.
+      if (size > WAKE_BODY_LIMIT) {
+        sendJson(res, 413, { error: { message: "Too much audio for a wake check." } });
+        return;
+      }
+      chunks.push(chunk as Buffer);
+    }
+    const audio = Buffer.concat(chunks);
+    if (audio.length < 44) {
+      sendJson(res, 400, { error: { message: "No audio received." } });
+      return;
+    }
+
+    const file = join(tmpdir(), `enio-wake-${randomUUID()}.wav`);
+    try {
+      await writeFile(file, audio);
+      const answer = await wakeCheckWav(file, { stop: url.searchParams.get("for") === "stop" });
+      // A check that could not be made is "did not wake", said with why.
+      sendJson(res, 200, answer);
+    } finally {
+      await rm(file, { force: true }).catch(() => {});
+    }
+    return;
+  }
+
+  /**
    * Speech. Text in, WAV out.
    *
    * Synthesised here rather than in the desktop app so every client gets the
@@ -625,7 +695,7 @@ async function handle(
    */
   // Feature routes, one module each — see src/routes/index.ts.
   for (const handleFeature of FEATURE_ROUTES) {
-    if (await handleFeature(req, res, url, { rebuildRegistry, registry: () => registry, turnRunning: () => turnsInFlight > 0 })) return;
+    if (await handleFeature(req, res, url, { rebuildRegistry, registry: () => registry, turnRunning: () => turnsInFlight > 0, caller: caller.kind })) return;
   }
   if (req.method === "POST" && url.pathname === "/v1/audio/warm") {
     void warmVoice();
@@ -1030,6 +1100,9 @@ async function handle(
    * which needs no endpoint, and saving one out is the desktop's own save
    * dialog -- routing a copy of the bytes through HTTP to land them somewhere
    * the agent is not allowed to write would be theatre.
+   *
+   * A picture's bytes are handed out, for a client that has no main process
+   * to read the disk for it (the phone): routes/files-routes.ts.
    */
   if (req.method === "GET" && url.pathname === "/files") {
     sendJson(res, 200, listStorage());

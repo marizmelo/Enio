@@ -16,6 +16,46 @@ Enio's own account — the address it sends from, the calendar it can be
 invited to — is set up in **Settings** (the gear). Which door you connect
 through is what says whose it is. Google is the first provider.
 
+## An address for Enio
+
+**No address comes with Enio.** There is no account, mailbox or calendar in
+the download, and nothing is shared between one install and another. Each
+person gives their own Enio an address, or leaves it without one.
+
+It is optional. With none, everything on this computer works as it did, and
+your own accounts work alone: "my inbox" is yours, and a message Enio writes
+for you goes out from your address, if your account has the send grant. What
+an address of its own adds:
+
+- Messages go out from Enio's address and not from yours, so a reply to one
+  lands with Enio and nobody takes what it wrote for something you wrote
+- A calendar it can be invited to and a Drive it can write to, apart from
+  yours
+- "Check your email" and "did anyone write to you?" have a mailbox to look in
+
+To give it one:
+
+1. **Make a new Google account for it**, at
+   [accounts.google.com/signup](https://accounts.google.com/signup). A new
+   one: not yours, and not one anybody else uses. The name is yours to pick.
+2. In the app, open **Settings** (the gear in the status bar, or say "open
+   settings") and press **Connect Enio's account**.
+3. Connect it [by script](#connecting-with-a-script) or
+   [by sign-in](#setting-it-up-with-oauth-instead), **signed in to Google as
+   the new account**. This is the step that goes wrong: a browser that is
+   signed in as you opens script.new, and Google's sign-in page, as you. A
+   private window, or a browser profile kept for Enio, is the simple way to
+   be sure whose account you are in.
+4. Tick what it may do. Reading is ticked; sending is not, and with it
+   ticked a message still waits for you to press Send
+   ([Email through the account](#email-through-the-account)).
+
+The connection is kept in Enio's data folder on this computer (`~/.enio`),
+never in Enio's code, so updating Enio does not touch it and a copy of Enio
+given to somebody else does not carry it. [Removing it](#removing-an-account)
+is the same as for any account. From a terminal, `enio accounts` lists what
+is connected and says whose each one is; connecting is done in the app.
+
 ## No passwords, ever
 
 Enio will not store an account password, and this is a decision rather than a
@@ -221,8 +261,9 @@ there is no panel to open, the same reply ends by naming the place.
 Two kinds of account can be connected, and they must never be confused:
 
 - **Enio's own account** is the agent's identity: the address it sends
-  from, the calendar it can be invited to, the Drive it can write to. Create
-  a Google account for it and connect it under **Settings**, first.
+  from, the calendar it can be invited to, the Drive it can write to. None
+  comes with Enio: [you make one for it](#an-address-for-enio) and connect
+  it under **Settings**, first.
 - **Your accounts** are access to *your* mail, calendar and files, in your
   name, connected under **Connections**. "My inbox" always means one of
   these.

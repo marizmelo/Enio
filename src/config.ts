@@ -18,6 +18,17 @@ const home = homedir();
  * working because we renamed things — a config value that quietly reverts to a
  * default is far more confusing than one that errors.
  */
+/**
+ * A wake floor somebody typed, or null for the detector's own. Held to the
+ * range a log-probability floor can mean anything in: zero and above would
+ * never wake, and far below would wake on anything said.
+ */
+export function wakeFloorFrom(raw: string | undefined): number | null {
+  if (raw === undefined || raw.trim() === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n < 0 && n >= -12 ? n : null;
+}
+
 function env(name: string): string | undefined {
   return process.env[`ENIO_${name}`] ?? process.env[`MAPLE_${name}`];
 }
@@ -285,6 +296,17 @@ export const config = {
    * slower machine can still trade accuracy for speed.
    */
   voiceModelFast: env("VOICE_MODEL_FAST") ?? "mlx-community/whisper-small-mlx",
+
+  /**
+   * How sure the wake word has to be, when a person has moved it.
+   *
+   * Null is the detector's own floor (scripts/wake_word.py, set on synthetic
+   * voices). A mean log-probability: nearer zero is stricter. Somebody whose
+   * "Hey Enio" is not heard lowers it a little at a time (-5.8, -6.5) and
+   * pays in other words waking it; a wake check's answer carries the score
+   * so the number is chosen from what their own voice scores.
+   */
+  wakeFloor: wakeFloorFrom(env("WAKE_FLOOR")),
 
   /**
    * Where the user is, for anything that depends on it.

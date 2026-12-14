@@ -7,7 +7,7 @@
  * revoked URL cannot serve the next mount, and switching the face between
  * its thumbnail and its panel remounts it.
  */
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "./host.js";
 
 export class AvatarUnavailable extends Error {}
 
@@ -16,8 +16,8 @@ let modelUrl = null;
 export function loadAvatarModel() {
   if (!modelUrl) {
     modelUrl = (async () => {
-      const token = await window.maple?.getToken();
-      const res = await fetch(`${AGENT_BASE}/avatar/model`, {
+      const token = await agentToken();
+      const res = await fetch(`${agentBase()}/avatar/model`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new AvatarUnavailable(`avatar model returned ${res.status}`);
@@ -57,8 +57,8 @@ export function avatarCapability(capabilities) {
 }
 
 async function asked(path, options = {}) {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}${path}`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}${path}`, {
     ...options,
     headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });

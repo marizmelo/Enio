@@ -14,6 +14,8 @@ import { handle as avatarFaces } from "./avatar-faces-routes.js";
 import { handle as computerApps } from "./computer-apps-routes.js";
 import { handle as apps } from "./apps-routes.js";
 import { handle as assets } from "./assets-routes.js";
+import { handle as files } from "./files-routes.js";
+import { handle as devices } from "./devices-routes.js";
 import { handle as outbox } from "./outbox-routes.js";
 import { handle as plans } from "./plans-routes.js";
 import { handle as teach } from "./teach-routes.js";
@@ -39,8 +41,12 @@ export interface RouteContext {
   /** Whether a reply is being written now, for a route that would ask the
    *  same model server (a lesson's check). */
   turnRunning?: () => boolean;
+  /** Whose key the request showed: the main one, or a paired device's.
+   *  Absent when no key was checked (a test calling a module directly),
+   *  which the one module that reads it takes for a device. */
+  caller?: "main" | "device";
 }
 
 type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
 
-export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, outbox, plans, teach, learn, lessons, automationAuthor];
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, files, devices, outbox, plans, teach, learn, lessons, automationAuthor];

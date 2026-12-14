@@ -4,6 +4,7 @@ import { ModelPicker } from "@/components/ModelPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TipButton } from "@/components/TipButton";
 import { cn } from "@/lib/utils";
+import { openExternal } from "@/lib/outside";
 
 /**
  * The documentation, on GitHub.
@@ -268,7 +269,7 @@ export function StatusBar({
         <TipButton
           tip="Documentation"
           className="size-7"
-          onClick={() => window.maple?.openExternal(DOCS_URL)}
+          onClick={() => openExternal(DOCS_URL)}
         >
           <CircleHelp className="size-3.5" />
         </TipButton>

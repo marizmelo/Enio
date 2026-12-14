@@ -6,11 +6,11 @@
  * server that failed to connect arrives with its error string, not a guess.
  */
 
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "./host.js";
 
 async function call(path, init = {}) {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}${path}`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",

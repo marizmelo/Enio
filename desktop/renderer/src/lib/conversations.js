@@ -6,11 +6,11 @@
  * restart, and what makes discarding a deliberate act with a named cost.
  */
 
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "./host.js";
 
 async function call(path, init = {}) {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}${path}`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -96,8 +96,8 @@ export const permissions = () => call("/permissions");
 /** "Good answer": save the exchange as a worked example for similar future
  *  questions. The desktop's /good. */
 export async function saveExemplar(question, answer) {
-  const token = await window.maple?.getToken();
-  const res = await fetch("http://127.0.0.1:8787/memory/exemplar", {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}/memory/exemplar`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

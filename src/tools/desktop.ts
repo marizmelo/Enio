@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { basename, join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { config } from "../config.js";
+import { LOCKED_SCREEN, screenLocked } from "../screen-lock.js";
 import { detectPlatform } from "../platform.js";
 import { readImage } from "../vision.js";
 import type { BuiltinTool, JsonSchema, Widget } from "../types.js";
@@ -233,6 +234,11 @@ const screenshotTool: BuiltinTool = {
     required: [],
   },
   async run(args) {
+    // Asked for from a phone, the screen may be locked with nobody at it.
+    // The capture would succeed and the reading would be of a lock screen,
+    // told to the person as their desktop. Said before anything is made.
+    if ((await screenLocked()) === true) return LOCKED_SCREEN;
+
     // An asset of this turn: beside whatever else the turn makes, with the
     // request that asked for it, instead of one more screen-<number>.png in
     // the workspace root with nothing saying what it was a screenshot of.
@@ -272,12 +278,14 @@ const screenshotTool: BuiltinTool = {
       // nothing looked at the pixels.
       ...(reading.note ? { notice: reading.note } : {}),
       // The text above is a vision-model READING of the screen; the widget
-      // shows the actual pixels so the user can check it. basename() is
-      // correct because the file was just written into the workspace root,
-      // which is where clients resolve relative paths.
+      // shows the actual pixels so the user can check it. The path is the
+      // file's place under the workspace, which is what a client resolves
+      // it against. It was the bare name, right while a screenshot was
+      // written into the workspace root; since it became an asset of its
+      // turn the name alone found nothing and the widget drew a chip.
       widget: {
         type: "image",
-        path: basename(file),
+        path: relative(config.workspace, file).split(sep).join("/"),
         ...(args.question ? { caption: String(args.question) } : {}),
       },
     };

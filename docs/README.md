@@ -41,13 +41,14 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | [Train my model](train-my-model.md) | A cloud model shows how a task is done; your own model is shown the lessons a check found to help |
 | [Browsing](browsing.md) | Reading the web as a session |
 | [Skills](skills.md) | Teaching it know-how, in markdown, with no code |
-| [Accounts](accounts.md) | Google, by a script you paste or by sign-in — what Enio may read and change, and no passwords |
+| [Accounts](accounts.md) | Google, by a script you paste or by sign-in — an address of Enio's own that you make for it, what Enio may read and change, and no passwords |
 | [Watches](watches.md) | Standing checks that speak up only when something changed |
 | [Meetings](meetings.md) | Record, transcribe and summarize locally — into memory |
 | [Avatar](avatar.md) | A face in the app: install the default, bring your own, what the moods mean |
 | [MCP servers](mcp.md) | Adding third-party tools |
 | [Configuration](configuration.md) | Every environment variable |
 | [Remote access](remote-access.md) | Reaching it from a phone or another network |
+| [Enio on a phone](phone.md) | The phone app: pairing, approving a plan away from the computer |
 | [Troubleshooting](troubleshooting.md) | When something does not work |
 | [Reference for developers](reference.md) | Every agent, tool, automation step, notification and HTTP path, written from the code |
 

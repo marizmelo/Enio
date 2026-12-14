@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowUp, AudioLines, Loader2, Mic, Square, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, AudioLines, Ear, Loader2, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
 import { TipButton } from "@/components/TipButton";
 import { Textarea } from "@/components/ui/textarea";
 import { AttachMenu } from "@/components/AttachMenu";
@@ -25,6 +25,7 @@ import {
   removeMention,
   slashQuery,
 } from "@/lib/capabilities";
+import { hasBridge } from "@/lib/host";
 
 /**
  * Input row. Enter sends, shift-Enter inserts a newline -- and the send button
@@ -53,6 +54,10 @@ export const Composer = forwardRef(function Composer({
   onStopSpeaking = () => {},
   voiceState = null,
   voiceInAvatar = false,
+  // The conversation's state is being drawn on the face: not here as well.
+  voiceOnFace = false,
+  voiceDead = false,
+  onDictating = () => {},
   onToggleVoice = () => {},
   onVoiceInterrupt = () => {},
   onInstallVoice = null,
@@ -60,6 +65,11 @@ export const Composer = forwardRef(function Composer({
   const ref = useRef(null);
   // The mic before voice is installed: null (idle) | "installing" | "failed".
   const [voiceSetup, setVoiceSetup] = useState(null);
+  // Waiting for the wake word is an open microphone and not a conversation:
+  // the speaker, the dictation mic and the message box are all the person's
+  // to use as they were. Only a conversation takes them over.
+  const armed = voiceState === "armed";
+  const inVoice = !!voiceState && !armed;
 
   // Grow with the content up to a ceiling, then scroll inside the box.
   useEffect(() => {
@@ -82,6 +92,12 @@ export const Composer = forwardRef(function Composer({
   }, [streaming, disabled]);
 
   const [recording, setRecording] = useState(false);
+  // Said to the window, which mutes the wake word for as long: what is
+  // dictated is for the message box, "Enio" at its start included.
+  useEffect(() => {
+    onDictating(recording);
+    return () => onDictating(false);
+  }, [recording]);
   // The project file browser. A modal rather than a submenu: an attached
   // folder can hold hundreds of files, which a menu can only truncate.
   const [projectFilesOpen, setProjectFilesOpen] = useState(false);
@@ -377,7 +393,7 @@ export const Composer = forwardRef(function Composer({
         conversationAttachments={conversationAttachments}
           onAttachStanding={onAttachStanding}
           onManageConnections={onManageConnections}
-          onPickFiles={pickFiles}
+          onPickFiles={hasBridge() ? pickFiles : undefined}
         onBrowseProject={() => setProjectFilesOpen(true)}
         disabled={disabled || streaming}
       />
@@ -417,7 +433,7 @@ export const Composer = forwardRef(function Composer({
           not switch read-aloud off; the next reply still speaks. */}
       <TipButton
         tip={
-          voiceState
+          inVoice
             ? "Voice conversation is using the speaker"
             : speaking
               ? "Stop reading (Esc)"
@@ -425,11 +441,11 @@ export const Composer = forwardRef(function Composer({
                 ? "Stop reading replies aloud"
                 : "Read replies aloud"
         }
-        onClick={speaking && !voiceState ? onStopSpeaking : onToggleSpeak}
-        disabled={!!voiceState}
+        onClick={speaking && !inVoice ? onStopSpeaking : onToggleSpeak}
+        disabled={inVoice}
         className={speaking || speakReplies ? "text-foreground" : "text-muted-foreground"}
       >
-        {speaking && !voiceState ? (
+        {speaking && !inVoice ? (
           <Square className="size-4" />
         ) : speakReplies ? (
           <Volume2 className="size-4" />
@@ -448,8 +464,30 @@ export const Composer = forwardRef(function Composer({
           (AvatarTalk), and this row is the prompt's alone — a mic that
           dictates into the box and a button that sends it. Two microphone
           icons side by side that meant different things was the confusion. */}
-      {capabilities.voice?.transcription && capabilities.voice?.speech && !voiceInAvatar && (
-        voiceState ? (
+      {/* Waiting for the wake word. Drawn wherever the face is not drawing
+          it, face available or not: the microphone is open, and something
+          on screen has to say so for as long as it is. A press is the wake
+          word; the switch that closes the microphone is in Settings. */}
+      {armed && !voiceOnFace && (
+        <button
+          type="button"
+          onClick={onToggleVoice}
+          title={
+            voiceDead
+              ? "The microphone is open but no sound is reaching Enio"
+              : 'Listening for "Hello Enio" · click to talk now · turn off in Settings'
+          }
+          className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs ${
+            voiceDead ? "border-destructive/50 text-destructive" : "text-muted-foreground hover:bg-muted"
+          }`}
+        >
+          {voiceDead ? <MicOff className="size-3" /> : <Ear className="size-3" />}
+          {voiceDead ? "no sound" : "Hello Enio"}
+        </button>
+      )}
+
+      {capabilities.voice?.transcription && capabilities.voice?.speech && !armed && (!voiceInAvatar || (inVoice && !voiceOnFace)) && (
+        inVoice ? (
           <button
             type="button"
             onClick={
@@ -486,7 +524,7 @@ export const Composer = forwardRef(function Composer({
         )
       )}
 
-      {capabilities.voice?.transcription && !streaming && !voiceState && (
+      {capabilities.voice?.transcription && !streaming && !inVoice && (
         <TipButton
           tip={recording ? "Stop and transcribe" : "Dictate"}
           variant={recording ? "destructive" : "ghost"}

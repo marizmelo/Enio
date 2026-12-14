@@ -2,6 +2,7 @@ import { LipsyncEn } from "@met4citizen/talkinghead/modules/lipsync-en.mjs";
 import { faceFromPack } from "./face/engine/pack.js";
 import { createClipVoice } from "./face/player/clip-voice.js";
 import { createLiveFace } from "./face/player/live-face.js";
+import { agentBase, agentToken } from "./host.js";
 
 /**
  * A photo face in the avatar pane: the second kind of head.
@@ -15,7 +16,6 @@ import { createLiveFace } from "./face/player/live-face.js";
  * Speech goes through the clip voice (player/clip-voice.js), which times
  * the mouth off the clock the sound plays on.
  */
-const AGENT_BASE = "http://127.0.0.1:8787";
 
 // One face is kept between mounts: the pane is torn down and made again when
 // it goes from thumbnail to panel, and the pictures are megabytes.
@@ -26,14 +26,14 @@ export function loadPhotoFace(id, rev) {
   const key = `${id}:${rev}`;
   if (kept?.key !== key) {
     const loading = (async () => {
-      const token = await window.maple?.getToken();
+      const token = await agentToken();
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`${AGENT_BASE}/avatar/faces/${id}`, { headers });
+      const res = await fetch(`${agentBase()}/avatar/faces/${id}`, { headers });
       if (!res.ok) throw new Error(`the face returned ${res.status}`);
       const built = faceFromPack(await res.json());
       const pictures = await Promise.all(
         built.files.map(async (file) => {
-          const got = await fetch(`${AGENT_BASE}/avatar/faces/${id}/images/${file}`, { headers });
+          const got = await fetch(`${agentBase()}/avatar/faces/${id}/images/${file}`, { headers });
           if (!got.ok) throw new Error(`a picture of the face returned ${got.status}`);
           // Decoded here, never given an address: the window's policy has no
           // need to allow pictures from the agent.

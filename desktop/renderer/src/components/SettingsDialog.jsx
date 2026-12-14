@@ -7,8 +7,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
 import { AccountsPanel } from "@/components/AccountsPanel";
 import { MachinePanel } from "@/components/MachinePanel";
+import { PairedDevice } from "@/components/PairGate";
+import { RemoteAccessPanel } from "@/components/RemoteAccessPanel";
+import { hasBridge } from "@/lib/host";
 import { getApps, invalidateApps, setEditor } from "@/lib/computer-apps";
 
 /**
@@ -21,7 +25,7 @@ import { getApps, invalidateApps, setEditor } from "@/lib/computer-apps";
  * the user's. The flag and the resolver are unchanged — a row can still be
  * moved to the other side — only the asking moved.
  */
-export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "list" }) {
+export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "list", wake = null }) {
   // Only in the desktop window: the choice is the main process's to keep.
   const [appearance, setAppearance] = useState("");
   useEffect(() => {
@@ -134,6 +138,56 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
               </button>
+            </section>
+          )}
+
+          {/* The Mac app only: keeping Enio running is the main process's,
+              and pairing is refused to anything but this computer's own key. */}
+          {view === "list" && hasBridge() && <RemoteAccessPanel onError={setError} />}
+          {/* The other end of it: a device that was paired says with what. */}
+          {view === "list" && !hasBridge() && <PairedDevice />}
+
+          {/* Null where the agent cannot score a wake word (no voice add-on,
+              or an agent from before there was one): no switch is drawn. */}
+          {view === "list" && wake && (
+            <section className="space-y-2">
+              <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Voice
+              </h3>
+              <div className="space-y-2 rounded-md border p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-sm font-medium" htmlFor="wake-word">
+                    Wake word
+                  </label>
+                  <Switch id="wake-word" checked={wake.on} onCheckedChange={(on) => wake.onChange(on)} />
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Say &ldquo;Hello Enio&rdquo;, &ldquo;Hey Enio&rdquo; or just &ldquo;Enio&rdquo; and Enio listens and
+                  answers aloud, then goes back to waiting. While this is on the microphone is open, and the
+                  system&rsquo;s microphone light stays lit. What it hears is checked on this computer for the
+                  phrase and nothing else, and is not kept.
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  It turns on by itself while the face is shown, where the same switch is under the face. Turned on
+                  here, it also listens with the face hidden.
+                </p>
+                {wake.stop && (
+                  <>
+                    <div className="flex items-center justify-between gap-3 border-t pt-2">
+                      <label className="text-sm font-medium" htmlFor="voice-stop">
+                        Stop by voice
+                      </label>
+                      <Switch id="voice-stop" checked={wake.stop.on} onCheckedChange={(on) => wake.stop.onChange(on)} />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      While Enio is answering aloud in a voice conversation or with the wake word on, say
+                      &ldquo;stop&rdquo; or &ldquo;Enio&rdquo; and it stops. The microphone stays open while Enio
+                      speaks to hear that one word; nothing else said then is used. Turn this off if Enio cuts
+                      itself short. Esc stops it either way.
+                    </p>
+                  </>
+                )}
+              </div>
             </section>
           )}
 

@@ -33,6 +33,26 @@ export function whisperInstalled(): boolean {
 export interface Transcription {
   text: string;
   error?: string;
+  /** Present only on an answer to a wake check (scripts/wake_word.py). */
+  wake?: WakeAnswer;
+}
+
+/**
+ * Whether an utterance began with the wake phrase, as the worker scored it.
+ *
+ * `score` is how likely the name was (a mean log-probability, higher is
+ * surer) and comes back whether or not it woke: it is the one number that
+ * tells a person why their own "Hey Enio" did nothing.
+ */
+export interface WakeAnswer {
+  woke: boolean;
+  phrase: string | null;
+  score: number | null;
+  /** What was asked in the same breath, the phrase left out. */
+  rest: string;
+  /** Only on a check made while Enio was answering: it began with "stop". */
+  stop?: boolean;
+  stopScore?: number | null;
 }
 
 /**
@@ -84,7 +104,7 @@ function startWorker(): Promise<void> {
         buffer = buffer.slice(newline + 1);
         if (!line) continue;
 
-        let parsed: { ready?: boolean; text?: string; error?: string };
+        let parsed: { ready?: boolean; text?: string; error?: string; wake?: WakeAnswer };
         try {
           parsed = JSON.parse(line);
         } catch {
@@ -99,7 +119,9 @@ function startWorker(): Promise<void> {
         }
 
         pending.shift()?.(
-          parsed.error ? { text: "", error: parsed.error } : { text: parsed.text ?? "" },
+          parsed.error
+            ? { text: "", error: parsed.error }
+            : { text: parsed.text ?? "", ...(parsed.wake ? { wake: parsed.wake } : {}) },
         );
       }
     });
@@ -125,7 +147,11 @@ function startWorker(): Promise<void> {
   return workerReady;
 }
 
-async function ask(path: string, model: string): Promise<Transcription> {
+async function ask(
+  path: string,
+  model: string,
+  wake: { floor: number | null; stop?: boolean } | null = null,
+): Promise<Transcription> {
   try {
     await startWorker();
   } catch (err) {
@@ -137,7 +163,16 @@ async function ask(path: string, model: string): Promise<Transcription> {
 
   return new Promise<Transcription>((resolve) => {
     pending.push(resolve);
-    child.stdin.write(`${JSON.stringify({ path, model })}\n`);
+    const request = wake
+      ? {
+          path,
+          model,
+          wake: true,
+          ...(wake.floor === null ? {} : { floor: wake.floor }),
+          ...(wake.stop ? { stop: true } : {}),
+        }
+      : { path, model };
+    child.stdin.write(`${JSON.stringify(request)}\n`);
   });
 }
 
@@ -163,6 +198,51 @@ export async function transcribeWav(
     return { text: "", error: "speech recognition is not installed" };
   }
   return ask(path, opts.fast ? config.voiceModelFast : config.voiceModel);
+}
+
+/**
+ * Does this utterance begin with "Hey Enio"?
+ *
+ * The same worker and the same weights as transcription, asked a different
+ * question: not what was said, but how likely each phrase of a closed list
+ * is as the opening of the audio (scripts/wake_word.py has why a transcript
+ * cannot answer it). One queue, so a wake check waits its turn behind a
+ * dictation pass and never runs beside one.
+ *
+ * Anything wrong is "did not wake". A check that fails must never read as
+ * the phrase having been said: what follows a wake is an open microphone.
+ */
+export async function wakeCheckWav(
+  path: string,
+  { stop = false }: { stop?: boolean } = {},
+): Promise<WakeAnswer & { error?: string }> {
+  const asleep: WakeAnswer = { woke: false, phrase: null, score: null, rest: "", ...(stop ? { stop: false } : {}) };
+  if (!whisperInstalled()) return { ...asleep, error: "speech recognition is not installed" };
+  const result = await ask(path, config.voiceModelFast, { floor: config.wakeFloor, stop });
+  if (result.error || !result.wake) return { ...asleep, error: result.error ?? "no answer" };
+  return wakeAnswerFrom(result.wake, { stop });
+}
+
+/** The worker's answer held to its shape: it is another process's JSON. */
+export function wakeAnswerFrom(raw: unknown, { stop = false }: { stop?: boolean } = {}): WakeAnswer {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const woke = r.woke === true && typeof r.phrase === "string" && r.phrase.length > 0;
+  return {
+    woke,
+    phrase: woke ? (r.phrase as string) : null,
+    score: typeof r.score === "number" && Number.isFinite(r.score) ? r.score : null,
+    // Asked while Enio was answering, nothing after the phrase is a request:
+    // it was said over Enio's own voice, and all it can mean is "stop".
+    rest: woke && !stop && typeof r.rest === "string" ? r.rest.trim() : "",
+    // Stopped needs the literal true, as woken does, and is only ever part
+    // of an answer to the question that asked for it.
+    ...(stop
+      ? {
+          stop: r.stop === true,
+          stopScore: typeof r.stopScore === "number" && Number.isFinite(r.stopScore) ? r.stopScore : null,
+        }
+      : {}),
+  };
 }
 
 /**

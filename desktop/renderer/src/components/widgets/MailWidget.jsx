@@ -9,8 +9,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "@/lib/host";
 
 /**
  * A message Enio wrote, waiting for a person to send it.
@@ -39,8 +38,8 @@ export function MailWidget({ id, sessionId = null, ...first }) {
   const [form, setForm] = useState(null);
 
   const api = useCallback(async (path, init) => {
-    const token = await window.maple?.getToken();
-    const res = await fetch(`${AGENT_BASE}${path}`, {
+    const token = await agentToken();
+    const res = await fetch(`${agentBase()}${path}`, {
       ...init,
       headers: {
         "Content-Type": "application/json",

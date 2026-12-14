@@ -14,6 +14,7 @@ import {
   setDefaultAccount,
   startConnect,
 } from "@/lib/accounts";
+import { openExternal } from "@/lib/outside";
 
 /**
  * Google accounts.
@@ -105,7 +106,7 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
       // The system browser, never an embedded one: Google refuses OAuth from
       // a webview outright (disallowed_useragent), because an embeddable
       // browser can man-in-the-middle its own login page.
-      window.maple?.openExternal?.(url) ?? window.open(url, "_blank");
+      openExternal(url);
       pollRef.current = setInterval(async () => {
         try {
           const status = await connectStatus(flowId);
@@ -168,7 +169,7 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
         : state.accounts;
   const emptyText =
     owner === "agent"
-      ? "Enio has no account of its own yet. Its own address is what it sends from, and the calendar it can be invited to."
+      ? "Enio has no account of its own yet, and none comes with it. Make a new Google account for Enio, then connect it here: the address it sends from, and the calendar it can be invited to."
       : owner === "user"
         ? "None of your accounts are connected yet. Yours is access to your mail and calendar, in your name."
         : 'Nothing connected yet. Connect a Google account for Enio itself first — its own address and calendar — then your own, so "my inbox" means yours.';
@@ -260,7 +261,7 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
         Remove stops Enio using the account. To end the grant itself,{" "}
         <button
           className="inline-flex items-center gap-0.5 underline hover:text-foreground"
-          onClick={() => window.maple?.openExternal?.("https://myaccount.google.com/permissions")}
+          onClick={() => openExternal("https://myaccount.google.com/permissions")}
         >
           revoke it at Google <ExternalLink className="size-2.5" />
         </button>
@@ -373,7 +374,7 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
             1. Create a project at{" "}
             <button
               className="underline hover:text-foreground"
-              onClick={() => window.maple?.openExternal?.("https://console.cloud.google.com/projectcreate")}
+              onClick={() => openExternal("https://console.cloud.google.com/projectcreate")}
             >
               console.cloud.google.com
             </button>
@@ -397,7 +398,7 @@ export function AccountsPanel({ onError, view = "list", onView, owner = null }) 
         <button
           className="text-[11px] text-muted-foreground underline hover:text-foreground"
           onClick={() =>
-            window.maple?.openExternal?.(
+            openExternal(
               "https://github.com/marizmelo/Enio/blob/master/docs/accounts.md#setting-it-up-with-oauth-instead",
             )
           }

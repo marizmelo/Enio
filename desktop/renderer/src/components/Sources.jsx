@@ -1,4 +1,5 @@
 import { ExternalLink, FileText, Globe } from "lucide-react";
+import { openExternal } from "@/lib/outside";
 
 const host = (url) => {
   try {
@@ -8,7 +9,7 @@ const host = (url) => {
   }
 };
 
-const open = (url) => window.maple?.openExternal(url);
+const open = (url) => openExternal(url);
 
 /**
  * What the search actually returned, before the model wrote about it.
