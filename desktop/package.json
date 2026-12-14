@@ -29,6 +29,7 @@
   "build": {
     "appId": "dev.enio.desktop",
     "productName": "Enio",
+    "npmRebuild": false,
     "directories": {
       "output": "build"
     },

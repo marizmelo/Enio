@@ -100,8 +100,33 @@ describe("no key ships with the code", () => {
     // A folder added to this list is packed into every installed copy. It
     // fails here by being new, and whoever adds it says what is in it.
     const build = (JSON.parse(readFileSync(join(ROOT, "desktop", "package.json"), "utf8")) as { build: { files: string[]; extraResources?: unknown; extraFiles?: unknown } }).build;
-    assert.deepEqual(build.files, ["assets/**/*", "main.js", "package.json", "preload.js", "appearance.js", "terminal.js", "terminal-watch.js", "renderer/**/*"]);
+    // background.js is the keep-running setting and the restart delay: it
+    // reads and writes one switch and holds nothing of a person's.
+    assert.deepEqual(build.files, ["assets/**/*", "main.js", "package.json", "preload.js", "appearance.js", "terminal.js", "terminal-watch.js", "background.js", "renderer/**/*"]);
     assert.equal(build.extraResources, undefined);
     assert.equal(build.extraFiles, undefined);
+  });
+
+  test("every file the window's main process loads is in the package", () => {
+    // The list above is written by hand, and a file main.js requires that is
+    // not on it builds and signs clean and fails when the installed app is
+    // opened: background.js was left off for a day and nothing said so.
+    const desktop = join(ROOT, "desktop");
+    const listed = new Set((JSON.parse(readFileSync(join(desktop, "package.json"), "utf8")) as { build: { files: string[] } }).build.files);
+    const seen = new Set(["main.js", "preload.js"]);
+    const queue = [...seen];
+    const missing: string[] = [];
+    while (queue.length) {
+      const file = queue.pop() as string;
+      const source = readFileSync(join(desktop, file), "utf8");
+      for (const match of source.matchAll(/require\(\s*["'](\.\/[^"']+)["']\s*\)/g)) {
+        const name = (match[1] as string).slice(2);
+        const asked = name.endsWith(".js") || name.endsWith(".json") ? name : `${name}.js`;
+        if (!listed.has(asked)) missing.push(`${file} requires ${asked}`);
+        else if (asked.endsWith(".js") && !seen.has(asked)) { seen.add(asked); queue.push(asked); }
+      }
+    }
+    assert.ok(seen.size > 2, "main.js was read and requires files of its own");
+    assert.deepEqual(missing, [], "add the file to build.files in desktop/package.json, and to the list above");
   });
 });

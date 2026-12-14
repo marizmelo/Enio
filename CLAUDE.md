@@ -1860,7 +1860,12 @@ window's one native module: it is loaded on the first press and not at
 launch, so a build of it that will not load costs the terminal and nothing
 else, and its `spawn-helper` needs its execute bit, which npm's held-back
 install scripts leave off (`scripts/pty-helper.mjs`; every shell otherwise
-fails with "posix_spawnp failed"). A reply's `cd assets/…` is drawn with
+fails with "posix_spawnp failed"). The package carries the build node-pty
+ships (`npmRebuild` is off in `desktop/package.json`): it is an N-API
+module, so that build loads in any Electron, and the recompile the builder
+would otherwise run needs a Python that still has `distutils` and failed
+the whole build on one that does not. A second native module, or one that
+is not N-API, needs that looked at again. A reply's `cd assets/…` is drawn with
 the folder's full path (`lib/store-paths.js`) and stored as the model
 wrote it: the thread is what the model reads next, and the relative form
 is the one its tools take. Driven in the real dev window over a debugging
