@@ -887,7 +887,21 @@ going from ringing to rang, read between sounds, so every Stop (the bar
 in the window, the card, "stop the alarm", `enio alarm cancel`, the
 route) is the same write. And the bar that says one is ringing does not
 take the keyboard: a person typing a message would stop it with their
-next space. Not in a step of an automation, a run nobody is at, or a turn
+next space. The sound is Enio's own, written from numbers
+(`alarmSound`: four beeps near 2 kHz at nine tenths of full scale, about
+a second, so Stop is heard within one play) into the data folder and
+played by the system's player. It was the system's Glass chime, which
+the owner called not loud or noticeable; measured, its loudest tenth of
+a second was 14 dB under this one. Enio does not touch the computer's
+volume, so a muted computer rings silently, and the docs say so. Alarms
+is always in the top bar (`AlarmBell.jsx`), with a form that sets
+another and stays open: it was drawn only while something was set, which
+left nothing to press for the first one. The form and `POST /alarms`
+take the time in words (`when`, `setAlarmSaid`) by the reader the
+conversation uses, and the answer carries the moment read; a moment
+(`at`) is taken as given. The requests are written out in
+`docs/alarms.md`, which is the API's page for this until there is one
+for the whole API. Not in a step of an automation, a run nobody is at, or a turn
 the person sent to another agent by name. Driven on a scratch agent with
 no model behind it, in the bundle in a plain browser at 1280 and 375
 wide: the owner's sentence set it and said tomorrow, a timer rang (the
@@ -896,7 +910,11 @@ the route, two alarms and "cancel the alarm" cancelled neither, one named
 by its time was cancelled, and a conversation opened again showed the
 alarm still set. The two spoken sentences that failed in the owner's
 window were then sent as text to a scratch agent and set a timer each;
-neither has been said aloud to it since. Not seen: the notification itself, a ring left to run
+neither has been said aloud to it since. The form was driven the same
+way at 1280 wide: three added one after another, an unreadable time
+refused in the agent's sentence, and the timer among them rang with the
+new sound's file in the player. Nobody has yet heard it from across a
+room. Not seen: the notification itself, a ring left to run
 its minute, a missed alarm after a real sleep, `enio daemon` and the app
 up together, the Electron window, Linux's sound. Not measured: the
 `alarm` step is one more property every operator turn is shown, and no

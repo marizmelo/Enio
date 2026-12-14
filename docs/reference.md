@@ -260,7 +260,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 |---|---|---|
 | `/accounts` | Connected accounts. | `src/routes/accounts-routes.ts` |
 | `/agents` | The agents, custom agents, and the skills pinned to one. | `src/server.ts` |
-| `/alarms` | Enio's own alarms and timers: what is set, one set for a moment, Cancel, and Stop for one that is ringing. | `src/routes/alarms-routes.ts` |
+| `/alarms` | Enio's own alarms and timers: what is set, one set for a moment or from words, Cancel, and Stop for one that is ringing. The requests and answers are in docs/alarms.md. | `src/routes/alarms-routes.ts` |
 | `/apps` | Enio's own apps: rows, forms waiting to be saved, drafts, changes, versions, what an app does by itself. | `src/routes/apps-routes.ts`, `src/routes/computer-apps-routes.ts` |
 | `/assets` | What Enio made, each with the request that made it. | `src/routes/assets-routes.ts` |
 | `/automation` | Whether scripts marked safe may run without asking. | `src/server.ts` |

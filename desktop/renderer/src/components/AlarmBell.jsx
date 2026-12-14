@@ -3,16 +3,24 @@ import { createPortal } from "react-dom";
 import { AlarmClock, BellRing, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { alarmsChanged, cancelAlarm, clockOf, labelOf, liveAlarms, untilOf, whenOf } from "@/lib/alarms";
+import { Input } from "@/components/ui/input";
+import { addAlarm, alarmsChanged, cancelAlarm, clockOf, labelOf, liveAlarms, untilOf, whenOf } from "@/lib/alarms";
 import { cn } from "@/lib/utils";
 
 /**
- * What is set, in the top bar, and the way to stop one that is ringing.
+ * Alarms, in the top bar: what is set, a form to set another, and the way
+ * to stop one that is ringing.
  *
- * Drawn only while there is an alarm to show: a bell that always reads
- * nothing is one more button in a full row. The card under a reply is the
- * other place an alarm can be cancelled, and it scrolls away; this does
- * not, which matters most for the minute one is ringing.
+ * Always there. It was drawn only while an alarm was set, so there was
+ * nothing to press to set the first one, and the owner asked for it to be
+ * visible and to add several by hand. With none set it is the clock alone;
+ * with some, the next one's time beside it.
+ *
+ * The form takes the time in words and the agent reads them, with the
+ * reader the conversation uses, so "7:30 am" means here what it means in
+ * a message; the row that appears says the day and time that were read.
+ * The menu stays open after Add, because the next thing wanted is as
+ * often another one.
  *
  * The agent keeps the time. This asks it what is set when something
  * changes, a little after the next alarm is due, and now and then for one
@@ -25,6 +33,11 @@ export function AlarmBell({ ready }) {
   const [ringsWhere, setRingsWhere] = useState("");
   const [, tick] = useState(0);
   const [busy, setBusy] = useState(null);
+  const [when, setWhen] = useState("");
+  const [label, setLabel] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [said, setSaid] = useState(null);
+  const whenRef = useRef(null);
   const alive = useRef(true);
 
   const refresh = useCallback(() => {
@@ -95,7 +108,31 @@ export function AlarmBell({ ready }) {
     }
   };
 
-  if (alarms.length === 0) return null;
+  const add = async (e) => {
+    e.preventDefault();
+    if (adding || !when.trim()) return;
+    setAdding(true);
+    setSaid(null);
+    try {
+      const d = await addAlarm(when.trim(), label.trim());
+      setSaid({ ok: true, text: d.already ? "That one is already set." : `Set: ${whenOf(d.alarm.at, Date.now() + skew)}.` });
+      setWhen("");
+      setLabel("");
+      alarmsChanged();
+      refresh();
+      whenRef.current?.focus();
+    } catch (err) {
+      // The agent's own sentence: which time it could not read, or why not.
+      setSaid({ ok: false, text: String(err?.message ?? err) });
+    } finally {
+      setAdding(false);
+    }
+  };
+  // A menu reads typing as a search of its items and takes the arrow
+  // keys; in a text box they are the person's.
+  const typed = (e) => e.stopPropagation();
+
+  if (!ready) return null;
   const first = ringing[0] ?? next;
   const isRinging = ringing.length > 0;
 
@@ -135,16 +172,18 @@ export function AlarmBell({ ready }) {
                 ? "border-destructive/60 bg-destructive/10 text-destructive"
                 : "border-border text-muted-foreground hover:bg-muted",
             )}
-            title={isRinging ? "An alarm is ringing" : `${alarms.length} alarm${alarms.length === 1 ? "" : "s"} set`}
+            title={isRinging ? "An alarm is ringing" : alarms.length === 0 ? "Alarms and timers" : `${alarms.length} alarm${alarms.length === 1 ? "" : "s"} set`}
+            aria-label="Alarms and timers"
           >
-            {isRinging ? <BellRing className="size-3 animate-pulse" /> : first.timer ? <Timer className="size-3" /> : <AlarmClock className="size-3" />}
-            {isRinging ? "Ringing" : nextIn !== null && nextIn < 3_600_000 && first.timer ? untilOf(first.at, now).replace(/^in /, "") : clockOf(first.at)}
+            {isRinging ? <BellRing className="size-3 animate-pulse" /> : first?.timer ? <Timer className="size-3" /> : <AlarmClock className="size-3" />}
+            {isRinging ? "Ringing" : !first ? "Alarms" : nextIn !== null && nextIn < 3_600_000 && first.timer ? untilOf(first.at, now).replace(/^in /, "") : clockOf(first.at)}
             {alarms.length > 1 && !isRinging ? ` +${alarms.length - 1}` : ""}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-80">
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Alarms and timers</DropdownMenuLabel>
-          <ul className="max-h-72 overflow-y-auto">
+          {alarms.length === 0 && <p className="px-2 py-1.5 text-sm text-muted-foreground">No alarm is set.</p>}
+          <ul className="max-h-60 overflow-y-auto">
             {alarms.map((a) => (
               <li key={a.id} className="flex items-center gap-2 px-2 py-1.5" data-testid="alarm-row">
                 {a.status === "ringing" ? <BellRing className="size-3.5 shrink-0 text-destructive" /> : a.timer ? <Timer className="size-3.5 shrink-0" /> : <AlarmClock className="size-3.5 shrink-0" />}
@@ -161,12 +200,37 @@ export function AlarmBell({ ready }) {
               </li>
             ))}
           </ul>
-          {ringsWhere && (
-            <>
-              <DropdownMenuSeparator />
-              <p className="px-2 py-1.5 text-xs text-muted-foreground">{ringsWhere}</p>
-            </>
-          )}
+          <DropdownMenuSeparator />
+          <form onSubmit={add} className="space-y-1.5 px-2 py-1.5" data-testid="alarm-add">
+            <Input
+              ref={whenRef}
+              value={when}
+              onChange={(e) => setWhen(e.target.value)}
+              onKeyDown={typed}
+              placeholder="When: 7:30 am, tomorrow at 6, 10 minutes"
+              aria-label="When"
+              className="h-8"
+              maxLength={120}
+            />
+            <div className="flex gap-1.5">
+              <Input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                onKeyDown={typed}
+                placeholder="What for (optional)"
+                aria-label="What for"
+                className="h-8"
+                maxLength={80}
+              />
+              <Button type="submit" size="sm" className="h-8" disabled={adding || !when.trim()}>
+                Add
+              </Button>
+            </div>
+            <p className={cn("min-h-4 text-xs", said?.ok === false ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
+              {said?.text ?? ""}
+            </p>
+          </form>
+          {ringsWhere && <p className="px-2 pb-1.5 text-xs text-muted-foreground">{ringsWhere}</p>}
         </DropdownMenuContent>
       </DropdownMenu>
     </>

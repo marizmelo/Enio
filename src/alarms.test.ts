@@ -364,11 +364,57 @@ describe("the store", () => {
   });
 
   test("the sound is a command that is on the machine, or nothing", () => {
-    assert.deepEqual(alarms.soundCommand("darwin", () => true), ["/usr/bin/afplay", ["/System/Library/Sounds/Glass.aiff"]]);
-    assert.equal(alarms.soundCommand("darwin", () => false), null);
-    assert.equal(alarms.soundCommand("linux", (p) => p.endsWith("paplay")), null, "a player with no sound file plays nothing");
-    assert.equal(alarms.soundCommand("linux", () => true)?.[0], "/usr/bin/paplay");
-    assert.equal(alarms.soundCommand("win32", () => true), null);
+    assert.deepEqual(alarms.soundCommand("/d/alarm.wav", "darwin", () => true), ["/usr/bin/afplay", ["/d/alarm.wav"]]);
+    assert.equal(alarms.soundCommand("/d/alarm.wav", "darwin", () => false), null);
+    assert.equal(alarms.soundCommand(null, "darwin", () => true), null, "a sound that could not be written plays nothing");
+    assert.deepEqual(alarms.soundCommand("/d/alarm.wav", "linux", () => true), ["/usr/bin/paplay", ["/d/alarm.wav"]]);
+    assert.deepEqual(alarms.soundCommand("/d/alarm.wav", "linux", (p) => p === "/usr/bin/aplay"), ["/usr/bin/aplay", ["-q", "/d/alarm.wav"]]);
+    assert.equal(alarms.soundCommand("/d/alarm.wav", "linux", () => false), null);
+    assert.equal(alarms.soundCommand("/d/alarm.wav", "win32", () => true), null);
+  });
+
+  test("the sound is Enio's own: a WAV that is loud, short, and silent between its beeps", () => {
+    const wav = alarms.alarmSound();
+    assert.equal(wav.toString("latin1", 0, 4), "RIFF");
+    assert.equal(wav.toString("latin1", 8, 16), "WAVEfmt ");
+    assert.equal(wav.readUInt32LE(4), wav.length - 8);
+    assert.equal(wav.readUInt32LE(40), wav.length - 44);
+    assert.equal(wav.readUInt32LE(24), alarms.SOUND_RATE);
+    const samples: number[] = [];
+    for (let i = 44; i < wav.length; i += 2) samples.push(wav.readInt16LE(i) / 32767);
+    const seconds = samples.length / alarms.SOUND_RATE;
+    // Stop is read between plays, so a play is about a second.
+    assert.ok(seconds > 0.8 && seconds < 1.5, `${seconds}s`);
+    const peak = Math.max(...samples.map(Math.abs));
+    // Loud, and not clipped: the chime it replaces peaked far under this.
+    assert.ok(peak > 0.8 && peak <= 1, `peak ${peak}`);
+    const rms = (from: number, to: number) => {
+      const part = samples.slice(Math.round(from * alarms.SOUND_RATE), Math.round(to * alarms.SOUND_RATE));
+      return Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / part.length);
+    };
+    assert.ok(rms(0.01, 0.11) > 0.4, "the first beep is on");
+    assert.equal(rms(0.13, 0.2), 0, "and off between beeps");
+    assert.equal(rms(seconds - 0.25, seconds), 0, "with a breath at the end");
+    assert.equal(samples[0], 0, "it starts from nothing, so it does not click");
+  });
+
+  test("set from words typed with no conversation: the form's and the API's", () => {
+    clear();
+    const said = (when: string, label?: string) => {
+      const set = alarms.setAlarmSaid({ when, label }, NOW);
+      return set.ok ? `${localMinute(new Date(set.alarm.at))} | ${set.alarm.label}${set.alarm.timer ? " | timer" : ""}` : set.reason;
+    };
+    assert.equal(said("7:30 am"), "2026-12-15T07:30 | Alarm");
+    assert.equal(said("tomorrow at 6", "Gym"), "2026-12-15T18:00 | Gym");
+    assert.equal(said("10 minutes"), "2026-12-14T08:40 | Timer | timer");
+    assert.equal(said("in twenty five minutes", "Eggs"), "2026-12-14T08:55 | Eggs | timer");
+    assert.equal(said("9:55 am to call Tom"), "2026-12-14T09:55 | Call Tom");
+    assert.equal(alarms.listAlarms().length, 5, "as many as are asked for");
+    assert.match(said("whenever"), /^I could not read "whenever" as a time/);
+    assert.match(said("every day at 7"), /rings once/);
+    assert.match(said("7 or 8"), /could not read/);
+    assert.match(said(""), /^Say when/);
+    assert.equal(alarms.listAlarms().length, 5);
   });
 });
 
@@ -643,10 +689,28 @@ describe("over HTTP", () => {
     assert.equal((await call("GET", "/alarms?all=1")).json.alarms.length, 1);
   });
 
+  test("set by words, several of them, and the answer carries the moment that was read", async () => {
+    clear();
+    const first = await call("POST", "/alarms", { when: "in 10 minutes", label: "Tea" });
+    assert.equal(first.status, 201);
+    assert.equal(first.json.alarm.timer, true);
+    assert.equal(first.json.alarm.label, "Tea");
+    assert.ok(Math.abs(first.json.alarm.at - (Date.now() + 600_000)) < 5000);
+    assert.equal((await call("POST", "/alarms", { when: "in 20 minutes" })).status, 201);
+    assert.equal((await call("POST", "/alarms", { when: "in 2 hours", label: "Call Ana" })).status, 201);
+    assert.equal((await call("GET", "/alarms")).json.alarms.length, 3);
+    // A moment wins over words when both are sent.
+    const both = await call("POST", "/alarms", { at: Date.now() + 5000, when: "tomorrow at 6" });
+    assert.ok(both.json.alarm.at < Date.now() + 60_000);
+  });
+
   test("a time that is gone or is not one, and an alarm that is not there, are refused", async () => {
     assert.equal((await call("POST", "/alarms", { at: Date.now() - 1000 })).status, 400);
     assert.equal((await call("POST", "/alarms", { at: "seven" })).status, 400);
     assert.equal((await call("POST", "/alarms", {})).status, 400);
+    const unread = await call("POST", "/alarms", { when: "whenever" });
+    assert.equal(unread.status, 400);
+    assert.match(unread.json.error.message, /could not read "whenever"/);
     assert.equal((await call("GET", "/alarms/00000000-0000-0000-0000-000000000000")).status, 404);
     assert.equal((await call("POST", "/alarms/00000000-0000-0000-0000-000000000000/cancel")).status, 404);
     assert.equal((await call("GET", "/alarms/not-an-id")).status, 418, "a path that is not an alarm's is not this module's");

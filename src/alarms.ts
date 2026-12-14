@@ -27,9 +27,11 @@
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { promisify } from "node:util";
-import { DEFAULT_LABEL, LABEL_LIMIT, TIMER_LABEL, sayDuration, type AlarmAsk } from "./alarm-ask.js";
+import { DEFAULT_LABEL, LABEL_LIMIT, TIMER_LABEL, readAlarmTime, readSpan, sayDuration, tidyLabel, type AlarmAsk } from "./alarm-ask.js";
+import { config } from "./config.js";
 import { getDb } from "./memory/db.js";
 import { sayWhen } from "./reminders.js";
 import type { Widget } from "./types.js";
@@ -137,6 +139,37 @@ const hhmm = (ms: number) => {
 };
 const named = (a: Alarm) => (a.label !== DEFAULT_LABEL && a.label !== TIMER_LABEL ? ` — ${a.label}` : "");
 /** One alarm as a line: "Mon 14 Dec at 09:55 — Wake up". */
+/**
+ * An alarm set from words typed where no conversation is: the window's own
+ * form and a caller of the API ("7:30 am", "tomorrow at 6", "10 minutes").
+ * Read by the reader the conversation uses, and refused in a sentence when
+ * it does not read: nothing is set on a guess here either.
+ */
+export function setAlarmSaid(
+  o: { when: string; label?: string; sessionId?: string | null },
+  now: Date = new Date(),
+): { ok: true; alarm: Alarm; already: boolean } | { ok: false; reason: string } {
+  const words = o.when.replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!words) return { ok: false, reason: 'Say when: "7:30 am", "tomorrow at 6" or "10 minutes".' };
+  const timer = readSpan(words) !== null;
+  const read = readAlarmTime(timer || /^(?:for|in|at|on|tomorrow|today|tonight)\b/i.test(words) ? words : `at ${words}`, now);
+  if (!read.ok) {
+    return {
+      ok: false,
+      reason:
+        read.why === "repeats"
+          ? "An alarm rings once; one that repeats is not built yet."
+          : read.why === "gone"
+            ? "That time has already passed."
+            : `I could not read "${words}" as a time. Try "7:30 am", "tomorrow at 6" or "10 minutes".`,
+    };
+  }
+  // Words left beside the time are said back, not dropped: "7 or 8".
+  if (!o.label && /\d/.test(read.rest)) return { ok: false, reason: `I could not read "${words}" as one time.` };
+  const label = tidyLabel(o.label ?? read.rest, timer ? TIMER_LABEL : DEFAULT_LABEL);
+  return setAlarm({ at: read.at, label, timer, sessionId: o.sessionId ?? null }, now.getTime());
+}
+
 export const sayAlarm = (a: Alarm): string => `${sayWhen({ at: new Date(a.at), allDay: false })}${named(a)}`;
 
 export const alarmWidget = (a: Alarm): Widget => ({ type: "alarm", id: a.id, at: a.at, label: a.label, timer: a.timer, status: a.status });
@@ -236,21 +269,90 @@ export function answerAlarm(ask: AlarmAsk, o: { sessionId: string | null; now?: 
 
 const run = promisify(execFile);
 
+export const SOUND_RATE = 44_100;
+
 /**
- * The command that makes one sound, or null where there is none to run.
- * macOS has afplay and its system sounds on every install. Linux has no
- * one player: the freedesktop sound through PulseAudio's player, when both
- * are there. Not run on Linux by anyone yet.
+ * The alarm's own sound, as a WAV file's bytes: four short beeps and a
+ * breath, the pattern of a bedside alarm.
+ *
+ * It was the system's Glass chime, played again and again, and the owner's
+ * word for it was that it is not loud or noticeable: a soft bell that
+ * fades is made to be ignored. This is made to be heard from the next
+ * room. The pitch is where hearing is sharpest (about 2 kHz, with a
+ * harmonic over it), each beep starts and stops at once, and the samples
+ * run to nine tenths of full scale, where a system sound sits far under
+ * it. How loud it comes out is still the computer's volume: Enio does not
+ * change that, and a muted computer rings silently.
+ *
+ * Written from numbers and not shipped as a file, so there is no binary in
+ * the checkout and the same sound on every platform that can play a WAV.
+ * About a second long, so that Stop, which is read between plays, is
+ * heard within one.
  */
-export function soundCommand(platform: NodeJS.Platform = process.platform, exists: (path: string) => boolean = existsSync): [string, string[]] | null {
-  if (platform === "darwin") {
-    const sound = "/System/Library/Sounds/Glass.aiff";
-    return exists("/usr/bin/afplay") && exists(sound) ? ["/usr/bin/afplay", [sound]] : null;
+export function alarmSound(): Buffer {
+  const beep = 0.12;
+  const gap = 0.09;
+  const beeps = 4;
+  const rest = 0.3;
+  const seconds = beeps * (beep + gap) + rest;
+  const samples = Math.round(seconds * SOUND_RATE);
+  const data = Buffer.alloc(samples * 2);
+  // Two milliseconds in and out: a beep that starts on a full sample
+  // clicks, and the click is all a small speaker plays of it.
+  const edge = 0.002;
+  for (let i = 0; i < samples; i++) {
+    const t = i / SOUND_RATE;
+    const inBeep = t % (beep + gap);
+    let v = 0;
+    if (t < beeps * (beep + gap) && inBeep < beep) {
+      const envelope = Math.min(1, inBeep / edge, (beep - inBeep) / edge);
+      v = envelope * 0.9 * (0.62 * Math.sin(2 * Math.PI * 2093 * t) + 0.38 * Math.sin(2 * Math.PI * 3136 * t));
+    }
+    data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), i * 2);
   }
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); // PCM
+  head.writeUInt16LE(1, 22); // one channel
+  head.writeUInt32LE(SOUND_RATE, 24);
+  head.writeUInt32LE(SOUND_RATE * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
+/** Where the sound is kept once made. The name carries its version: a
+ *  changed sound is a new file, never an old one played on. */
+export const soundPath = (): string => join(config.dataDir, "alarm-2.wav");
+
+/** The file, written the first time it is wanted; null when it cannot be. */
+function soundFile(): string | null {
+  const path = soundPath();
+  try {
+    if (!existsSync(path)) writeFileSync(path, alarmSound(), { mode: 0o600 });
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The command that plays the alarm's sound once, or null where there is
+ * nothing to play it with. macOS has afplay on every install. Linux has no
+ * one player: PulseAudio's, PipeWire's or ALSA's, whichever is there. Not
+ * run on Linux by anyone yet.
+ */
+export function soundCommand(file: string | null, platform: NodeJS.Platform = process.platform, exists: (path: string) => boolean = existsSync): [string, string[]] | null {
+  if (!file) return null;
+  if (platform === "darwin") return exists("/usr/bin/afplay") ? ["/usr/bin/afplay", [file]] : null;
   if (platform === "linux") {
-    const sound = "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga";
-    const player = ["/usr/bin/paplay", "/usr/bin/pw-play"].find(exists);
-    return player && exists(sound) ? [player, [sound]] : null;
+    const player = ["/usr/bin/paplay", "/usr/bin/pw-play", "/usr/bin/aplay"].find(exists);
+    return player ? [player, player.endsWith("aplay") && !player.endsWith("paplay") ? ["-q", file] : [file]] : null;
   }
   return null;
 }
@@ -267,7 +369,7 @@ async function realDeps(): Promise<RingDeps> {
   // Imported when it is needed: heartbeat.ts reaches the turn loop, which
   // reaches this file.
   const { notifyDesktop } = await import("./heartbeat.js");
-  const command = soundCommand();
+  const command = soundCommand(soundFile());
   return {
     notify: notifyDesktop,
     sound: async () => {
@@ -294,7 +396,9 @@ export async function ring(alarm: Alarm, deps: RingDeps): Promise<void> {
   const started = deps.now();
   while (deps.now() - started < RING_FOR_MS && getAlarm(alarm.id)?.status === "ringing") {
     await deps.sound();
-    await deps.sleep(700);
+    // The sound ends on its own breath; this is only so that a sound that
+    // cannot play does not spin.
+    await deps.sleep(150);
   }
   getDb().prepare("UPDATE alarms SET status = 'rang', settled_at = ? WHERE id = ? AND status = 'ringing'").run(deps.now(), alarm.id);
 }

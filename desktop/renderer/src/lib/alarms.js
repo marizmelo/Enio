@@ -28,6 +28,9 @@ export const oneAlarm = (id) => call(`/alarms/${id}`);
 /** Cancel one that waits; stop one that rings. */
 export const cancelAlarm = (id) => call(`/alarms/${id}/cancel`, { method: "POST" });
 
+/** Set one from words, as the conversation reads them: "7:30 am", "10 minutes". */
+export const addAlarm = (when, label = "") => call("/alarms", { method: "POST", body: JSON.stringify({ when, label }) });
+
 export const alarmsChanged = (from = null) => window.dispatchEvent(new CustomEvent("enio:alarms-changed", { detail: { from } }));
 
 const pad = (n) => String(n).padStart(2, "0");

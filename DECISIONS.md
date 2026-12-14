@@ -12990,6 +12990,21 @@ is a time and nothing more. Declined: reading "the timer for five
 minutes" inside any message as a request. With no question before it,
 that sentence is somebody talking about a timer.
 
+**A sound of Enio's own, and Alarms always in the top bar.** The owner's
+word on the Glass chime was that it is not loud or noticeable, and they
+asked for the option to be visible in the top bar, to add several by
+hand, and for the API to be documented. The sound is synthesized (four
+beeps near 2 kHz, about 14 dB over the chime's loudest moment) and not a
+shipped file or another system sound: none of macOS's is an alarm, and a
+binary in the checkout would be one more thing per platform. Declined:
+raising the computer's volume to ring, which is a change to the machine
+nobody asked for and the surprise of a full-volume alarm in headphones.
+The top-bar form takes words and the route reads them (`when`), which
+reverses the first build's "a route takes a moment, not words": the
+reader is the same one, and the answer carries the moment it read. There
+is no page for Enio's API as a whole; the alarm requests are written out
+on the alarms page and linked from the remote access page.
+
 **The owner's order (terminal, then AppleScript, then computer use).**
 Agreed, with one rung in front: an action the harness compiles (a
 reminder, a shortcut by name, now an alarm), which is neither written nor

@@ -16,8 +16,16 @@ Ask for one in a conversation and it is set, with no plan to approve:
 - "Cancel the 7am alarm", "cancel all alarms", "stop the alarm"
 
 The reply says the day and the time that were read, and the card under it
-has **Cancel**. While anything is set, a small clock in the top bar shows
-the next one; press it for the list.
+has **Cancel**.
+
+## In the window
+
+**Alarms** is always in the top bar, a small clock. Press it to see what
+is set and to add one yourself: type when ("7:30 am", "tomorrow at 6",
+"10 minutes"), what it is for if you like, and **Add**. The list stays
+open, so you can add as many as you want, one after another, and each row
+has its own **Cancel**. With something set, the button shows the next
+one's time and how many more there are.
 
 These are **Enio's own alarms**. They are not put in the Clock app,
 Calendar or Reminders, so they work the same on macOS and Linux, need no
@@ -29,7 +37,10 @@ An alarm rings **on this computer, and only while Enio is running and the
 computer is awake**: the desktop app open (or kept running in the
 background), or `enio serve` or `enio daemon` in a terminal.
 
-- It plays a sound for up to a minute and shows a notification. **Stop**
+- It plays Enio's own alarm sound, four sharp beeps repeated for up to a
+  minute, and shows a notification. How loud it is follows the computer's
+  volume, which Enio does not change: a muted computer rings silently.
+  **Stop**
   is in the window's top bar, on the alarm's card, and in the terminal
   (`enio alarm cancel ID`). Saying "stop the alarm" in the conversation
   stops it too.
@@ -70,6 +81,39 @@ enio timer "10 minutes" Tea
 enio alarm cancel 3f2a              # the start of an ID from the list, or: all
 enio alarm all                      # ones that rang, were missed or cancelled too
 ```
+
+## Over HTTP
+
+For a script or another program. Every request carries Enio's key
+(`Authorization: Bearer <key>`, see [Remote access](remote-access.md));
+bodies and answers are JSON.
+
+| Request | What it does |
+|---|---|
+| `GET /alarms` | What can still ring, soonest first: `{ "alarms": [...], "now": <ms>, "ringsWhere": "…" }`. `?all=1` also lists ones that rang, were missed or were cancelled; `?session=<conversation id>` only those set in one conversation. |
+| `POST /alarms` | Sets one. Give `when` (words, read as the conversation reads them) or `at` (a moment: milliseconds since 1970, or an ISO date). Optional: `label` (80 characters at most), `timer` (with `at`, true to call it a timer). Answers `201` with `{ "alarm": {...} }`, `200` when that same alarm was already set, `400` with the reason when the time is not read or has passed. |
+| `GET /alarms/<id>` | One alarm, whatever became of it. |
+| `POST /alarms/<id>/cancel` | Cancels one that is waiting; stops one that is ringing. One already settled is answered as it stands. |
+
+An alarm is `{ "id", "at", "label", "timer", "status", "sessionId",
+"createdAt", "settledAt" }`. `at` is milliseconds since 1970, and `status`
+is one of `waiting`, `ringing`, `rang`, `missed`, `cancelled`. Call
+`POST /alarms` once for each alarm you want; up to fifty can wait at once.
+
+```sh
+KEY=$(enio token)
+curl -s http://127.0.0.1:8787/alarms -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" -d '{"when": "7:30 am", "label": "Wake up"}'
+curl -s http://127.0.0.1:8787/alarms -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" -d '{"when": "in 10 minutes", "label": "Tea"}'
+curl -s http://127.0.0.1:8787/alarms -H "Authorization: Bearer $KEY"
+curl -s -X POST http://127.0.0.1:8787/alarms/<id>/cancel -H "Authorization: Bearer $KEY"
+```
+
+The answer to a `when` carries the moment that was read (`alarm.at`):
+check it, as you would read the reply in a conversation. Any
+OpenAI-compatible client can also just say it: a chat message "set an
+alarm for 7:30 am" sets one and answers in words.
 
 ## In a plan
 

@@ -248,8 +248,8 @@ export function StatusBar({
             <ScanFace className="size-4" />
           </TipButton>
         )}
-        {/* What is set, and Stop for one that is ringing. Like the count
-            beside it, drawn only while there is something to show. */}
+        {/* Alarms and timers: what is set, a form to set another, and Stop
+            for one that is ringing. Always there, as the way to set one. */}
         <AlarmBell ready={loaded && phase === "ready"} />
         {/* Only when something is actually running. A process an agent started
             outlives its turn, so the one thing this bar must never do is let

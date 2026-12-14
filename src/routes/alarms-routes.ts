@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
 import { LABEL_LIMIT } from "../alarm-ask.js";
-import { RINGS_WHERE, cancelAlarm, getAlarm, listAlarms, setAlarm, type AlarmStatus } from "../alarms.js";
+import { RINGS_WHERE, cancelAlarm, getAlarm, listAlarms, setAlarm, setAlarmSaid, type AlarmStatus } from "../alarms.js";
 
 /**
  * Enio's own alarms over HTTP: what is set, one set by hand, Cancel, and
@@ -13,9 +13,10 @@ import { RINGS_WHERE, cancelAlarm, getAlarm, listAlarms, setAlarm, type AlarmSta
  * on this computer. It makes a sound and a notification and nothing else,
  * which is less than the same key already reaches.
  *
- * Setting takes a moment, not words: the words are read where a person
- * said them (the conversation, the terminal), and a route that read
- * "seven" would be a second place for that reading to go wrong.
+ * Setting takes a moment (`at`) or words (`when`). The words are read by
+ * the one reader the conversation and the terminal use, and the answer
+ * carries the moment that was read, which is the check: the window's own
+ * form and a script both say "7:30 am" and are shown what that came to.
  */
 const EVERY: AlarmStatus[] = ["waiting", "ringing", "rang", "missed", "cancelled"];
 
@@ -41,7 +42,11 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     }
     const at = typeof body.at === "number" ? body.at : typeof body.at === "string" ? new Date(body.at).getTime() : NaN;
     const label = typeof body.label === "string" ? body.label.slice(0, LABEL_LIMIT) : "";
-    const set = setAlarm({ at, label, timer: body.timer === true, sessionId: typeof body.session === "string" ? body.session : null });
+    const sessionId = typeof body.session === "string" ? body.session : null;
+    const set =
+      body.at === undefined && typeof body.when === "string"
+        ? setAlarmSaid({ when: body.when, label, sessionId })
+        : setAlarm({ at, label, timer: body.timer === true, sessionId });
     if (set.ok) sendJson(res, set.already ? 200 : 201, { alarm: set.alarm, already: set.already });
     else sendJson(res, 400, { error: { code: "invalid", message: set.reason } });
     return true;
