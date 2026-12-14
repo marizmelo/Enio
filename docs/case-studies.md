@@ -1,0 +1,17 @@
+---
+title: Case studies
+layout: default
+nav_order: 30
+has_children: true
+has_toc: false
+---
+
+# Case studies
+
+Accounts of one thing tried on one machine: what was run, what was measured,
+and what that leaves unknown. The other pages say how to use Enio. These say
+how something about it was found out.
+
+| | |
+|---|---|
+| [Qwen4 35B on a 24GB Mac mini](qwen4-on-a-24gb-mac.md) | A 35B model on a machine it should not fit in, and what Enio's own tests said of it beside the 4B default |

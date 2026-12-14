@@ -67,6 +67,14 @@ permalink: /
   nav.links { display: flex; gap: 2px; }
   nav.links a { text-decoration: none; color: var(--muted); font-size: 14px; padding: 6px 12px; border-radius: 8px; }
   nav.links a:hover { color: var(--text); background: var(--bg-soft); }
+  /* The menu button, for narrow screens. Three bars that turn into a cross
+     while the menu is open. */
+  .menu-btn { display: none; align-items: center; justify-content: center; flex-direction: column; gap: 5px; width: 40px; height: 40px; margin-right: -8px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
+  .menu-btn:hover { background: var(--bg-soft); }
+  .menu-btn span { display: block; width: 20px; height: 2px; border-radius: 2px; background: currentColor; transition: transform .2s ease, opacity .2s ease; }
+  header.top.open .menu-btn span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+  header.top.open .menu-btn span:nth-child(2) { opacity: 0; }
+  header.top.open .menu-btn span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
   /* Hero */
   .hero { padding: 80px 0 0; text-align: center; overflow-x: clip; }
@@ -180,6 +188,10 @@ permalink: /
   @media (max-width: 720px) {
     .principles, .docs { grid-template-columns: 1fr; }
     nav.links a.hide-sm { display: none; }
+    .js .menu-btn { display: inline-flex; }
+    .js nav.links { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; gap: 2px; padding: 8px 14px 14px; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 16px 24px -18px rgba(17,17,17,.3); }
+    .js header.top.open nav.links { display: flex; }
+    .js nav.links a, .js nav.links a.hide-sm { display: block; padding: 12px 10px; font-size: 16px; color: var(--text); }
     .hero { padding-top: 56px; }
     .hero .mark { width: 52px; margin-bottom: 22px; }
     section { padding: 64px 0; }
@@ -210,6 +222,7 @@ permalink: /
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
+<script>document.documentElement.classList.add("js");</script>
 </head>
 <body>
 
@@ -219,11 +232,13 @@ permalink: /
       <img src="assets/enio-logo.svg" alt="">
       <span>Enio</span>
     </a>
-    <nav class="links" aria-label="Site">
+    <nav class="links" id="site-links" aria-label="Site">
       <a href="docs/">Docs</a>
       <a class="hide-sm" href="how-it-fits.html">How it fits</a>
+      <a href="case-studies.html">Case studies</a>
       <a href="https://github.com/marizmelo/Enio">GitHub</a>
     </nav>
+    <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-links"><span></span><span></span><span></span></button>
   </div>
 </header>
 
@@ -433,8 +448,25 @@ bash install.sh</pre>
 </footer>
 
 <script>
-  // The one script: Copy on the install block. The text is in the button's
-  // own attribute, so what is copied is what is shown, comment left out.
+  // The menu on narrow screens. It closes on a link, on Escape (back to the
+  // button), on a click anywhere else, and when the window grows past the
+  // width it is drawn at, where the bar shows the links again.
+  const bar = document.querySelector("header.top");
+  const menuButton = bar.querySelector(".menu-btn");
+  const setMenu = (open) => {
+    bar.classList.toggle("open", open);
+    menuButton.setAttribute("aria-expanded", String(open));
+  };
+  menuButton.addEventListener("click", () => setMenu(!bar.classList.contains("open")));
+  bar.querySelectorAll("nav.links a").forEach((link) => link.addEventListener("click", () => setMenu(false)));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && bar.classList.contains("open")) { setMenu(false); menuButton.focus(); }
+  });
+  document.addEventListener("click", (event) => { if (!bar.contains(event.target)) setMenu(false); });
+  matchMedia("(min-width: 721px)").addEventListener("change", (event) => { if (event.matches) setMenu(false); });
+
+  // Copy on the install block. The text is in the button's own attribute,
+  // so what is copied is what is shown, comment left out.
   document.querySelectorAll(".copy-btn").forEach((button) => {
     button.addEventListener("click", async () => {
       try {

@@ -11,3 +11,8 @@ hand: boxes, lines and labels, with their own colours and system fonts, since a
 figure shown as an image cannot read the page's stylesheet. They state things
 the code can change (the agents, three switches), so `src/docs.test.ts` reads
 them as it reads the pages.
+
+The `qwen4-*.svg` files are the figures of
+[Qwen4 35B on a 24GB Mac mini](../qwen4-on-a-24gb-mac.md), in the same form.
+Their numbers are the page's own tables, so a figure and its table change
+together.
