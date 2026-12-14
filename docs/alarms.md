@@ -50,7 +50,11 @@ background), or `enio serve` or `enio daemon` in a terminal.
   it is the morning. With a day and no half of the day ("tomorrow at 3"),
   one to seven is the afternoon and eight to twelve the morning. The
   reply always says which was taken.
+- Numbers can be words, which is how a spoken request arrives: "three
+  minutes from now", "twenty five minutes", "seven thirty".
 - A time Enio cannot read sets nothing, and the reply says how to say it.
+  Your next message is then read as the answer, so the time alone is
+  enough: "five minutes", "7:30 am", "make it 6 tomorrow".
 - An alarm rings once. One that repeats ("every weekday at 7") is not
   built yet, and Enio says so.
 - A request that names another place ("in the Clock app", "on my phone")

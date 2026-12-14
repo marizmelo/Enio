@@ -39,7 +39,7 @@ import { dayMismatch, daysAhead } from "./day-check.js";
 import { personalityView } from "./personality.js";
 import { panelRequest } from "./panels.js";
 import { setupQuestion } from "./setup-help.js";
-import { alarmRequest } from "./alarm-ask.js";
+import { alarmAnswer, alarmRequest } from "./alarm-ask.js";
 import { answerAlarm } from "./alarms.js";
 import { NOTE_HOME_LEAD, NOTE_NOT_SAVED_LEAD, NOTE_SYSTEM, NOTE_WROTE_LEAD, RESTORED_LINE, noteAsk, addsTooMuch, homeAnswer, noteAdds, noteFromRequest, noteFromText, noteHomeQuestion, noteRequest, noteSource, noteTitle, withHome, withoutHome } from "./note-home.js";
 import { createNote } from "./notes.js";
@@ -2497,9 +2497,20 @@ async function runTurnInner(
   // "open <app>" below, which reads "start a timer" as an app to start.
   // Not in a step or with nobody there: an alarm is set by somebody.
   if (!overrides.assembled && !overrides.unattended && (!overrides.specialist || overrides.specialist === "operator") && !(overrides.skills?.length) && !(overrides.files?.length)) {
-    const alarm = alarmRequest(userInput, new Date());
+    const at = new Date();
+    let alarm = alarmRequest(userInput, at);
+    // The turn right after "I could not read when this one is for": the
+    // message is read as the answer (alarmAnswer), wherever the time
+    // stands in it. Told by the trace and for that one turn; a lost trace
+    // leaves the message to be routed as it would have been.
+    if (!alarm || alarm.kind === "unread") {
+      const before = lastTurnsCalled(sessionId, 1)?.[0];
+      if (before?.steps.length === 1 && before.steps[0]!.kind === "harness" && before.steps[0]!.name === "alarm_unread") {
+        alarm = alarmAnswer(userInput, at, { wake: /\bwake\s+me\b/i.test(before.question), timer: /\b(?:timer|countdown)\b/i.test(before.question) }) ?? alarm;
+      }
+    }
     if (alarm) {
-      const answer = answerAlarm(alarm, { sessionId });
+      const answer = answerAlarm(alarm, { sessionId, now: at });
       return harnessTurn({ userInput, history, sessionId, handlers, reply: answer.reply, widgets: answer.widgets, name: answer.name, args: answer.args, specialist: "operator" });
     }
   }

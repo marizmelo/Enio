@@ -12976,6 +12976,20 @@ and ring it: a sound for up to a minute and one notification.
   are not Enio's alarm and go to the model as before. A miss costs
   nothing.
 
+**The first spoken requests, the same day.** In the voice conversation
+"Can you set up alarm for three minutes from now?" was answered "I could
+not read when this one is for", and the reply to that, transcribed as "So
+I thought about the timer for five minutes.", went to the model and ended
+on "I did not manage to write the steps". Two holes. The grammar read
+digits and round numbers, and a transcript writes "three" and "twenty
+five"; it reads counts to ninety-nine as words now, "from now", a clock
+said in words, and more ways of asking for a timer. And a reply to
+Enio's own question was read as a fresh message. It is read as the answer
+for the one turn after the question, told by the trace, and only when it
+is a time and nothing more. Declined: reading "the timer for five
+minutes" inside any message as a request. With no question before it,
+that sentence is somebody talking about a timer.
+
 **The owner's order (terminal, then AppleScript, then computer use).**
 Agreed, with one rung in front: an action the harness compiles (a
 reminder, a shortcut by name, now an alarm), which is neither written nor

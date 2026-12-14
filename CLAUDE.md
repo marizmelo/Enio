@@ -855,7 +855,19 @@ be unread and sets nothing: a time it cannot read, one that repeats, one
 already gone today. A request that names another place ("in the Clock
 app", "on my phone"), or that goes on to ask for something else, is left
 to the model as before, and a miss costs nothing; `alarms.test.ts` holds
-both lists, so add the sentence there before widening it. An hour with no
+both lists, so add the sentence there before widening it. A count is read
+as a word as well as a digit ("three minutes from now", "twenty five
+minutes", "seven thirty"): a spoken request arrives as a transcript, and
+the first build read digits and round numbers only, so the owner's first
+spoken alarm was "I could not read when". The message right after that
+reply is read as its answer (`alarmAnswer`): the time where it stands,
+after "timer for" anywhere in the message or as the whole of it, and
+nothing that is more than a time. Which turn that is, is told by the
+trace (the turn before was the harness's `alarm_unread` and nothing
+else), so it holds for one turn and a lost trace leaves the message to
+be routed as before; the same words with no question before them are
+not a request ("So I thought about the timer for five minutes" went to
+the model, which proposed nothing). An hour with no
 am or pm is the next time a clock shows it, and "wake me" is the morning,
 which is not the reminder's reading ("at 5" is 17:00) and must not be
 made the same. No tool sets, lists, cancels or rings one, and the
@@ -882,7 +894,9 @@ wide: the owner's sentence set it and said tomorrow, a timer rang (the
 sound's player ran, the bar and the card said so), Stop from the bar and from
 the route, two alarms and "cancel the alarm" cancelled neither, one named
 by its time was cancelled, and a conversation opened again showed the
-alarm still set. Not seen: the notification itself, a ring left to run
+alarm still set. The two spoken sentences that failed in the owner's
+window were then sent as text to a scratch agent and set a timer each;
+neither has been said aloud to it since. Not seen: the notification itself, a ring left to run
 its minute, a missed alarm after a real sleep, `enio daemon` and the app
 up together, the Electron window, Linux's sound. Not measured: the
 `alarm` step is one more property every operator turn is shown, and no

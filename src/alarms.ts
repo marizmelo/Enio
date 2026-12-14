@@ -149,7 +149,9 @@ export interface AlarmAnswer {
   args: Record<string, unknown>;
 }
 
-const HOW_TO_SAY = 'Say it like "alarm for 7:30 am", "alarm tomorrow at 6" or "timer for 20 minutes".';
+// The next message is read as the answer (alarmAnswer), so the time alone
+// is enough, and the sentence says so.
+const HOW_TO_SAY = 'Say it like "alarm for 7:30 am", "alarm tomorrow at 6" or "timer for 20 minutes", or just say the time.';
 
 /**
  * What the harness does about an alarm request, and the reply it writes.

@@ -56,19 +56,48 @@ const SET_ALARM = new RegExp(
 );
 const WAKE_ME = new RegExp(`${POLITE}wake\\s+me(?:\\s+up)?\\b(.*)$`, "is");
 
-const NUMBER_WORDS: Record<string, number> = {
-  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  fifteen: 15, twenty: 20, thirty: 30, forty: 40, "forty-five": 45, "forty five": 45, fifty: 50, sixty: 60, ninety: 90,
-};
-const COUNT = `(?:\\d{1,3}|${Object.keys(NUMBER_WORDS).sort((a, b) => b.length - a.length).join("|")})`;
+// A count as it is said aloud. A spoken request reaches this as words
+// ("three minutes", "twenty five minutes"): with only digits and the round
+// numbers read, the voice conversation could not set a timer.
+const ONES = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const TEENS = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+// Longest first: "fourteen" before "four", "seventy" before "seven".
+const COUNT = `(?:\\d{1,3}|(?:${TENS.join("|")})(?:[\\s-](?:${ONES.join("|")}))?|${[...TEENS].reverse().join("|")}|${ONES.join("|")}|a\\s+couple\\s+of|an?)`;
+/** The number a count says, or undefined. */
+function countOf(said: string): number | undefined {
+  const word = said.trim().toLowerCase().replace(/\s+/g, " ");
+  if (/^\d+$/.test(word)) return Number(word);
+  if (word === "a" || word === "an") return 1;
+  if (word === "a couple of") return 2;
+  const [tens, ones] = word.split(/[\s-]/);
+  const t = TENS.indexOf(tens!);
+  if (t >= 0) return (t + 2) * 10 + (ones ? ONES.indexOf(ones) + 1 : 0);
+  if (TEENS.includes(word)) return TEENS.indexOf(word) + 10;
+  return ONES.includes(word) ? ONES.indexOf(word) + 1 : undefined;
+}
 const UNIT = "(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)";
-// "10 minutes", "1 hour 30 minutes", "an hour and a half", "half an hour", "5-minute"
-const DURATION = `(?:half\\s+an?\\s+hour|an?\\s+hour\\s+and\\s+a\\s+half|${COUNT}[\\s-]*${UNIT}(?:(?:\\s+and)?\\s+${COUNT}[\\s-]*${UNIT})?)`;
+// "10 minutes", "1 hour 30 minutes", "an hour and a half", "half an hour",
+// "5-minute", "two and a half hours"
+const DURATION =
+  `(?:half\\s+an?\\s+(?:hour|minute)|${COUNT}\\s+and\\s+a\\s+half\\s+${UNIT}|${COUNT}[\\s-]*${UNIT}\\s+and\\s+a\\s+half` +
+  `|${COUNT}[\\s-]*${UNIT}(?:(?:\\s+and|,)?\\s+${COUNT}[\\s-]*${UNIT})?)`;
+// "three minutes from now", "in 3 minutes' time"
+const AFTER = "(?:\\s+from\\s+(?:right\\s+)?now|(?:['’]s?)?\\s+time)?";
 const VERB = "(?:set|start|put|add|create|make|run|give\\s+me)";
-const TIMER_FOR = new RegExp(`${POLITE}(?:${VERB}\\s+(?:up\\s+)?(?:me\\s+)?)?(?:(?:an?|another|the|my)\\s+)?timer\\s+(?:for|of)\\s+(${DURATION})(?:\\s+(?:for|called|named)\\s+(.+))?$`, "is");
-const N_TIMER = new RegExp(`${POLITE}(?:${VERB}\\s+(?:up\\s+)?(?:me\\s+)?)?(?:(?:an?|another)\\s+)?(${DURATION})\\s+timer(?:\\s+(?:for|called|named)\\s+(.+))?$`, "is");
-const SPAN = new RegExp(`^\\s*(?:for|in)\\s+(${DURATION})\\s*$`, "i");
-const BARE_TIMER = new RegExp(`${POLITE}${VERB}\\s+(?:up\\s+)?(?:me\\s+)?(?:an?|another|the|my)\\s+timer\\b(.*)$`, "is");
+// How a timer is asked for, when it is not an order: "I need a timer…",
+// "how about a timer…", "let's do a timer…".
+const ASK = `(?:(?:${VERB}|i\\s+(?:need|want)|i(?:'d|’d|\\s+would)\\s+like|how\\s+about|let(?:'s|’s|\\s+us)\\s+(?:do|have|set|start|make))\\s+(?:up\\s+)?(?:me\\s+)?)`;
+const TIMER = "(?:timer|countdown)";
+const WHAT_FOR = "(?:\\s+(?:for|called|named)\\s+(.+))?";
+const TIMER_FOR = new RegExp(`${POLITE}${ASK}?(?:(?:an?|another|the|my)\\s+)?${TIMER}[,:]?\\s+(?:(?:for|of|to|at|in)\\s+)?(${DURATION})${AFTER}${WHAT_FOR}$`, "is");
+// "a 5 minute timer", "a three minute alarm"
+const N_TIMER = new RegExp(`${POLITE}${ASK}?(?:(?:an?|another)\\s+)?(${DURATION})\\s+(timer|countdown|alarm)${WHAT_FOR}$`, "is");
+const SPAN = new RegExp(`^\\s*(?:(?:for|in|of|to)\\s+)?(${DURATION})${AFTER}\\s*$`, "i");
+const BARE_TIMER = new RegExp(`${POLITE}${ASK}(?:an?|another|the|my)\\s+${TIMER}\\b(.*)$`, "is");
+// "ring me in ten minutes": only with a time straight after it. "Alert me
+// when the build finishes" is another request.
+const RING_ME = new RegExp(`${POLITE}(?:ring|buzz|beep|alert|ping)\\s+me(?=\\s+(?:in|at)\\s+(?:\\d|an?\\s|half|quarter|noon|midday|midnight|${[...TENS, ...TEENS, ...ONES].join("|")}))(.*)$`, "is");
 
 const LEAD = String.raw`^\s*(?:(?:hey|ok|okay|hi)[,\s]+)?(?:enio[,:\s]+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?`;
 const THING = "(?:alarms?|timers?)";
@@ -83,22 +112,37 @@ const CANCEL = new RegExp(
   "is",
 );
 
+const unitMs = (unit: string) => (/^h/i.test(unit) ? 3_600_000 : /^m/i.test(unit) ? 60_000 : 1000);
+
 /** A count and a unit, in milliseconds; null when it is not one this reads. */
 function durationMs(text: string): number | null {
   const said = text.trim().toLowerCase();
-  if (/^half\s+an?\s+hour$/.test(said)) return 30 * 60_000;
-  if (/^an?\s+hour\s+and\s+a\s+half$/.test(said)) return 90 * 60_000;
-  const re = new RegExp(`(${COUNT})[\\s-]*(${UNIT})`, "gi");
+  const half = /^half\s+an?\s+(hour|minute)$/.exec(said);
+  if (half) return unitMs(half[1]!) / 2;
+  // "two and a half hours", "an hour and a half"
+  const plusHalf = new RegExp(`^(${COUNT})\\s+and\\s+a\\s+half\\s+(${UNIT})$`, "i").exec(said) ?? new RegExp(`^(${COUNT})[\\s-]*(${UNIT})\\s+and\\s+a\\s+half$`, "i").exec(said);
+  if (plusHalf) {
+    const n = countOf(plusHalf[1]!);
+    return n === undefined ? null : (n + 0.5) * unitMs(plusHalf[2]!);
+  }
   let total = 0;
   let found = 0;
-  for (const m of said.matchAll(re)) {
-    const n = /^\d/.test(m[1]!) ? Number(m[1]) : NUMBER_WORDS[m[1]!.toLowerCase()];
+  for (const m of said.matchAll(new RegExp(`(${COUNT})[\\s-]*(${UNIT})`, "gi"))) {
+    const n = countOf(m[1]!);
     if (n === undefined) return null;
-    const unit = m[2]!.toLowerCase();
-    total += n * (unit.startsWith("h") ? 3_600_000 : unit.startsWith("m") ? 60_000 : 1000);
+    total += n * unitMs(m[2]!);
     found += 1;
   }
   return found > 0 && total > 0 ? total : null;
+}
+
+/**
+ * Words that are a length of time and nothing else ("in 20 minutes",
+ * "three minutes from now", "an hour and a half"), in milliseconds.
+ */
+export function readSpan(words: string): number | null {
+  const span = SPAN.exec(words.replace(/[.!?,\s]+$/, ""));
+  return span ? durationMs(span[1]!) : null;
 }
 
 /** A label as it is kept: one line, no quotation marks round it, capitalised. */
@@ -131,14 +175,22 @@ export function readAlarmTime(
   opts: { wake?: boolean } = {},
 ): { ok: true; at: Date; rest: string } | { ok: false; why: "when" | "repeats" | "gone" } {
   if (REPEATS.test(words)) return { ok: false, why: "repeats" };
+  const span = readSpan(words.replace(/^\s*at\s+(?=in\b|for\b)/i, ""));
+  if (span !== null) return span <= TIMER_LIMIT_MS ? { ok: true, at: new Date(now.getTime() + span), rest: "" } : { ok: false, why: "when" };
   const text = words
     .trim()
     .replace(/[.!?\s]+$/, "")
     // "7 o'clock" is the hour, said in full.
     .replace(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*o['’]?\s?clock\b/gi, "$1")
+    // "seven thirty", "six forty five", "nine oh five": a clock said aloud.
+    .replace(new RegExp(`\\b(${[...ONES, "ten", "eleven", "twelve"].join("|")})\\s+(?:(?:oh|o)\\s+(${ONES.join("|")})|((?:${TENS.slice(0, 4).join("|")})(?:[\\s-](?:${ONES.join("|")}))?|${[...TEENS].reverse().join("|")}))\\b(?!\\s*${UNIT})`, "gi"), (all: string, hour: string, oh?: string, mins?: string) => {
+      const h = countOf(hour);
+      const m = countOf(oh ?? mins ?? "");
+      return h === undefined || m === undefined || m > 59 ? all : `${h}:${String(m).padStart(2, "0")}`;
+    })
     // "for 7", "for half past six": an alarm is "for" a time where a
     // reminder is "at" one, and the reader of when knows "at".
-    .replace(/\bfor\s+(?!\d{1,3}[\s-]*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)(?=(?:\d{1,2}(?:[:.]\d{2})?(?:\s*[ap]\.?m\.?)?(?:\s|$))|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|a\s+quarter|noon|midday|midnight)\b)/gi, "at ")
+    .replace(new RegExp(`\\bfor\\s+(?!${DURATION})(?=(?:\\d{1,2}(?:[:.]\\d{2})?(?:\\s*[ap]\\.?m\\.?)?(?:\\s|$))|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|a\\s+quarter|noon|midday|midnight)\\b)`, "gi"), "at ")
     // "at 7 30": minutes said after a space.
     .replace(/\b(at\s+\d{1,2})\s+(\d{2})\b(?!\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?))/gi, "$1:$2");
   const read = readWhen(text, now);
@@ -206,16 +258,19 @@ export function alarmRequest(text: string, now: Date): AlarmAsk | null {
   }
 
   // A timer: a length of time, and maybe what it is for.
-  const timed = TIMER_FOR.exec(body) ?? N_TIMER.exec(body);
-  if (timed) {
-    const ms = durationMs(timed[1]!);
+  const timerFor = TIMER_FOR.exec(body);
+  const nTimer = timerFor ? null : N_TIMER.exec(body);
+  if (timerFor || nTimer) {
+    const ms = durationMs((timerFor ?? nTimer)![1]!);
     if (ms === null || ms > TIMER_LIMIT_MS) return { kind: "unread", why: "when" };
-    return { kind: "set", at: new Date(now.getTime() + ms), label: tidyLabel(timed[2] ?? "", TIMER_LABEL), timer: true };
+    const what = timerFor ? timerFor[2] : nTimer![3];
+    const fallback = nTimer && /^alarm$/i.test(nTimer[2]!) ? DEFAULT_LABEL : TIMER_LABEL;
+    return { kind: "set", at: new Date(now.getTime() + ms), label: tidyLabel(what ?? "", fallback), timer: true };
   }
   if (BARE_TIMER.test(body)) return { kind: "unread", why: "when" };
 
   const wake = WAKE_ME.exec(body);
-  const tail = (wake ?? SET_ALARM.exec(body))?.[1];
+  const tail = (wake ?? SET_ALARM.exec(body) ?? RING_ME.exec(body))?.[1];
   if (tail === undefined) return null;
 
   // "…for me", "…please", "…thanks": said to Enio, not part of the time.
@@ -231,10 +286,9 @@ export function alarmRequest(text: string, now: Date): AlarmAsk | null {
   }
   if (!rest.trim()) return { kind: "unread", why: "when" };
   // "an alarm for 20 minutes", "in half an hour": a length of time from now.
-  const span = SPAN.exec(rest);
-  if (span) {
-    const ms = durationMs(span[1]!);
-    if (ms === null || ms > TIMER_LIMIT_MS) return { kind: "unread", why: "when" };
+  const ms = readSpan(rest);
+  if (ms !== null) {
+    if (ms > TIMER_LIMIT_MS) return { kind: "unread", why: "when" };
     return { kind: "set", at: new Date(now.getTime() + ms), label: tidyLabel(label, wake ? WAKE_LABEL : DEFAULT_LABEL), timer: true };
   }
   const read = readAlarmTime(rest, now, { wake: Boolean(wake) });
@@ -245,6 +299,47 @@ export function alarmRequest(text: string, now: Date): AlarmAsk | null {
   const left = read.rest.replace(/^[\s,:–—-]+/, "").replace(/^(?:for|at|on|in)\s*$/i, "").trim();
   if (/\d/.test(left) || /\b(?:am|pm|noon|midnight|morning|evening|tonight|tomorrow|today|minutes?|hours?)\b/i.test(left)) return { kind: "unread", why: "when" };
   return { kind: "set", at: read.at, label: tidyLabel(label || left, wake ? WAKE_LABEL : DEFAULT_LABEL), timer: false };
+}
+
+// Said before the time by somebody answering: "so, how about…", "I meant…".
+const FILLER = /^(?:so|ok|okay|um+|uh+|oh|well|yes|yeah|yep|sure|right|sorry|no|then|just|say|maybe|i\s+(?:said|meant|mean|think|thought|guess)|make\s+it|let(?:'s|’s)\s+(?:say|do|make\s+it)|how\s+about|what\s+about|it(?:'s|’s|\s+is)|set\s+it|do)(?:[,\s]+|$)/i;
+const NAMES_IT = new RegExp(`\\b(alarm|${TIMER})\\s+(?:is\\s+)?(?:for|at|in|of|to)\\s+(.+)$`, "is");
+
+/**
+ * The message after Enio said it could not read when, read as the answer.
+ *
+ * "So I thought about the timer for five minutes", said aloud after "Say it
+ * like…", is not a request by its own words and went to the model, which
+ * had nothing to do with it. Right after that question the time is what is
+ * being said, so it is looked for where it stands: after "alarm for" or
+ * "timer for" anywhere in the message, or as the whole of it ("7:30 am",
+ * "in five minutes", "make it 6 tomorrow"). Only for the one turn after the
+ * question, which its caller holds, and only a message that is a time and
+ * nothing more: anything else is a new request and is routed as one.
+ */
+export function alarmAnswer(text: string, now: Date, before: { wake?: boolean; timer?: boolean } = {}): AlarmAsk | null {
+  const said = text.trim();
+  if (!said || said.length > 200 || /\n/.test(said)) return null;
+  if (OTHER_HOME.test(said) || AND_THEN.test(said)) return null;
+  let body = said.replace(/[?.!\s]+$/, "");
+  for (let i = 0; i < 3; i++) body = body.replace(/[\s,]+(?:for\s+me|please|pls|thanks|thank\s+you)\s*$/i, "");
+  const named = NAMES_IT.exec(body);
+  if (REPEATS.test(body)) return named ? { kind: "unread", why: "repeats" } : null;
+  let alone = body;
+  for (let i = 0; i < 5 && FILLER.test(alone); i++) alone = alone.replace(FILLER, "");
+  const timerSaid = named ? !/^alarm$/i.test(named[1]!) : Boolean(before.timer);
+  for (const words of [named?.[2], alone].filter((w): w is string => Boolean(w?.trim()))) {
+    const ms = readSpan(words);
+    if (ms !== null && ms <= TIMER_LIMIT_MS) {
+      return { kind: "set", at: new Date(now.getTime() + ms), label: timerSaid ? TIMER_LABEL : before.wake ? WAKE_LABEL : DEFAULT_LABEL, timer: true };
+    }
+    const read = readAlarmTime(/^(?:for|in|at|on|tomorrow|today|tonight)\b/i.test(words) ? words : `at ${words}`, now, { wake: before.wake });
+    // The time and nothing beside it: "at 5 I have a meeting" is not an answer.
+    if (read.ok && !read.rest.replace(/^(?:for|at|on|in)\s*$/i, "").trim()) {
+      return { kind: "set", at: read.at, label: before.wake ? WAKE_LABEL : DEFAULT_LABEL, timer: false };
+    }
+  }
+  return null;
 }
 
 /** How long a timer runs, as it is said back: "10 minutes", "1 hour 30 minutes". */
@@ -287,8 +382,7 @@ export function alarmStep(
   const command = `${quote(enio.node)} ${quote(enio.entry)}`;
   for (const said of [text(step.when), what, stepSummary].filter(Boolean)) {
     if (REPEATS.test(said)) return refuse("an alarm rings once and cannot repeat. Tell the user that in one sentence. Do not call another tool.");
-    const span = new RegExp(`^(?:(?:for|in)\\s+)?(${DURATION})$`, "i").exec(said.replace(/[.!\s]+$/, ""));
-    const ms = span ? durationMs(span[1]!) : null;
+    const ms = readSpan(said);
     if (ms !== null && ms <= TIMER_LIMIT_MS) {
       const label = tidyLabel(said === what ? "" : what, TIMER_LABEL);
       return { ok: true, summary: `Timer: ${sayDuration(ms)}${label === TIMER_LABEL ? "" : `, ${label}`}`, script: `${command} timer ${quote(sayDuration(ms))} ${quote(label)}` };

@@ -25,7 +25,7 @@ for (const d of ["data", "ws", "machine"]) mkdirSync(join(scratch, d), { recursi
  * sure of has to come back as not read, and the ring is driven with a
  * clock and a sound the test holds.
  */
-const { alarmRequest, alarmStep, localMinute, readAlarmTime, sayDuration } = await import("./alarm-ask.js");
+const { alarmAnswer, alarmRequest, alarmStep, localMinute, readAlarmTime, readSpan, sayDuration } = await import("./alarm-ask.js");
 const alarms = await import("./alarms.js");
 const { alarmCommand } = await import("./alarms-cli.js");
 const { handle } = await import("./routes/alarms-routes.js");
@@ -99,6 +99,46 @@ describe("what an alarm request says", () => {
     assert.equal(secs?.kind === "set" && secs.at.getTime() - NOW.getTime(), 90_000);
   });
 
+  test("said aloud: numbers as words, \"from now\", and the ways a timer is asked for", () => {
+    // A spoken request reaches the grammar as a transcript. The first of
+    // these was answered "I could not read when this one is for".
+    const cases: Array<[string, string]> = [
+      ["Can you set up alarm for three minutes from now?", "2026-12-14T08:33 | Alarm | timer"],
+      ["set an alarm three minutes from now", "2026-12-14T08:33 | Alarm | timer"],
+      ["set an alarm for five minutes from now please", "2026-12-14T08:35 | Alarm | timer"],
+      ["Set an alarm for 3 minutes time", "2026-12-14T08:33 | Alarm | timer"],
+      ["set a timer for twenty five minutes", "2026-12-14T08:55 | Timer | timer"],
+      ["set a timer for twelve minutes", "2026-12-14T08:42 | Timer | timer"],
+      ["set a timer for forty-five minutes", "2026-12-14T09:15 | Timer | timer"],
+      ["set a timer for a couple of minutes", "2026-12-14T08:32 | Timer | timer"],
+      ["set a timer for one and a half hours", "2026-12-14T10:00 | Timer | timer"],
+      ["set a timer for 2 hours and 10 minutes", "2026-12-14T10:40 | Timer | timer"],
+      ["Set the timer to five minutes.", "2026-12-14T08:35 | Timer | timer"],
+      ["set a timer, five minutes", "2026-12-14T08:35 | Timer | timer"],
+      ["timer five minutes", "2026-12-14T08:35 | Timer | timer"],
+      ["set a timer 10 min", "2026-12-14T08:40 | Timer | timer"],
+      ["how about a timer for five minutes", "2026-12-14T08:35 | Timer | timer"],
+      ["let's do a timer for five minutes", "2026-12-14T08:35 | Timer | timer"],
+      ["I want a timer for five minutes", "2026-12-14T08:35 | Timer | timer"],
+      ["I need a 10 minute timer", "2026-12-14T08:40 | Timer | timer"],
+      ["start a countdown of 2 minutes", "2026-12-14T08:32 | Timer | timer"],
+      ["Can you set a three minute alarm?", "2026-12-14T08:33 | Alarm | timer"],
+      ["ring me in ten minutes", "2026-12-14T08:40 | Alarm | timer"],
+      // A clock said in words.
+      ["set an alarm for seven thirty", "2026-12-14T19:30 | Alarm"],
+      ["set an alarm for six forty five pm", "2026-12-14T18:45 | Alarm"],
+      ["wake me at nine oh five", "2026-12-14T09:05 | Wake up"],
+      // An hour stays an hour: "for three" is not three minutes.
+      ["set an alarm for three", "2026-12-14T15:00 | Alarm"],
+    ];
+    for (const [said, want] of cases) assert.equal(read(said), want, said);
+    assert.equal(readSpan("three minutes from now"), 180_000);
+    assert.equal(readSpan("a minute and a half"), 90_000);
+    assert.equal(readSpan("ninety nine seconds"), 99_000);
+    assert.equal(readSpan("three"), null);
+    assert.equal(readSpan("three minutes to call Tom"), null);
+  });
+
   test("an alarm request whose time is not read is said to be unread, never guessed", () => {
     const cases: Array<[string, string]> = [
       ["set an alarm", "unread: when"],
@@ -146,10 +186,47 @@ describe("what an alarm request says", () => {
       "alarm",
       "wake up",
       "start the timer app",
+      // Said about a timer, not asking for one. Read only as the answer to
+      // "when?" (below).
+      "So I thought about the timer for five minutes.",
+      "the timer for five minutes was too short",
+      "alert me when the build finishes",
+      "ping me when Tom replies",
       "what time is it?",
       "open Calendar",
     ];
     for (const said of left) assert.equal(read(said), null, said);
+  });
+
+  test("the message after \"I could not read when\": the time is read where it stands, and only a time", () => {
+    const answer = (said: string, before = {}) => {
+      const ask = alarmAnswer(said, NOW, before);
+      if (!ask) return null;
+      return ask.kind === "set" ? `${localMinute(ask.at)} | ${ask.label}${ask.timer ? " | timer" : ""}` : `${ask.kind}${ask.kind === "unread" ? `: ${ask.why}` : ""}`;
+    };
+    const cases: Array<[string, string]> = [
+      // The owner's own, spoken after "Say it like…", which went to the model.
+      ["So I thought about the timer for five minutes.", "2026-12-14T08:35 | Timer | timer"],
+      ["five minutes", "2026-12-14T08:35 | Alarm | timer"],
+      ["um, three minutes please", "2026-12-14T08:33 | Alarm | timer"],
+      ["how about ten minutes from now?", "2026-12-14T08:40 | Alarm | timer"],
+      ["7:30 am", "2026-12-15T07:30 | Alarm"],
+      ["seven thirty", "2026-12-14T19:30 | Alarm"],
+      ["tomorrow at 6", "2026-12-15T18:00 | Alarm"],
+      ["make it 6 tomorrow", "2026-12-15T18:00 | Alarm"],
+      ["I said the alarm is for 9", "2026-12-14T09:00 | Alarm"],
+      ["noon", "2026-12-14T12:00 | Alarm"],
+      ["an alarm for every day at 7", "unread: repeats"],
+    ];
+    for (const [said, want] of cases) assert.equal(answer(said), want, said);
+    // What was first asked for is kept: a timer stays a timer, and somebody
+    // who asked to be woken means the morning.
+    assert.equal(answer("five minutes", { timer: true }), "2026-12-14T08:35 | Timer | timer");
+    assert.equal(answer("7", { wake: true }), "2026-12-15T07:00 | Wake up");
+    // Anything that is not a time and nothing more is a new request.
+    for (const said of ["never mind", "yes", "thanks", "what's the weather tomorrow?", "open Calendar", "at 5 I have a meeting", "send Ana an email at 5pm", "I thought about it for five minutes", "every day at 7", "the alarm for 7pm on my phone", "set it for 7 and remind me to call Tom"]) {
+      assert.equal(answer(said), null, said);
+    }
   });
 
   test("a time alone, as the terminal and a plan's step give it", () => {
@@ -363,14 +440,14 @@ describe("what the conversation is told", () => {
 describe("in a turn", () => {
   const realFetch = globalThis.fetch;
   const registry = { all: [], byName: new Map(), dropped: [] };
-  async function say(text: string, overrides: Record<string, unknown> = {}) {
+  async function say(text: string, overrides: Record<string, unknown> = {}, inSession?: string) {
     let asked = 0;
     globalThis.fetch = (async () => {
       asked++;
       throw new Error("the model was asked");
     }) as typeof fetch;
     const widgets: Array<{ type: string }> = [];
-    const sessionId = store.startSession();
+    const sessionId = inSession ?? store.startSession();
     try {
       const result = await runTurn(text, [], registry as never, sessionId, { onWidget: (w) => widgets.push(w) }, overrides).catch((err: Error) => ({ reply: `threw: ${err.message}`, specialist: "" }));
       return { reply: result.reply, widgets, asked, sessionId };
@@ -387,6 +464,42 @@ describe("in a turn", () => {
     assert.deepEqual(turn.widgets.map((w) => w.type), ["alarm"]);
     assert.equal(alarms.listAlarms()[0]?.sessionId, turn.sessionId);
     assert.deepEqual(lastTurnsCalled(turn.sessionId, 1)?.[0]?.steps, [{ kind: "harness", name: "alarm_set" }]);
+  });
+
+  test("asked when, the next message is the answer, with no model; the one after is not", async () => {
+    clear();
+    const first = await say("set an alarm");
+    assert.match(first.reply, /could not read when this one is for/);
+    assert.equal(alarms.listAlarms().length, 0);
+    const second = await say("So I thought about the timer for five minutes.", {}, first.sessionId);
+    assert.equal(second.asked, 0);
+    assert.match(second.reply, /^Timer set for 5 minutes\. It rings at \d\d:\d\d\./);
+    assert.deepEqual(second.widgets.map((w) => w.type), ["alarm"]);
+    assert.equal(alarms.listAlarms().length, 1);
+    // The question has been answered: a time alone is no longer one.
+    const third = await say("ten minutes", {}, first.sessionId);
+    assert.ok(third.asked > 0, "routed to the model as any message is");
+    assert.equal(alarms.listAlarms().length, 1);
+  });
+
+  test("the same words with no question before them are left to the model", async () => {
+    clear();
+    const turn = await say("So I thought about the timer for five minutes.");
+    assert.ok(turn.asked > 0);
+    assert.equal(alarms.listAlarms().length, 0);
+  });
+
+  test("an answer that is not a time is a new request, and a second try at the time is still read", async () => {
+    clear();
+    const first = await say("wake me up");
+    assert.match(first.reply, /could not read when/);
+    const again = await say("wake me up whenever", {}, first.sessionId);
+    assert.match(again.reply, /could not read when/);
+    // Asked to be woken, so the hour alone is the morning's.
+    const answered = await say("7", {}, first.sessionId);
+    assert.equal(answered.asked, 0);
+    assert.match(answered.reply, /^Alarm set for .* at 07:00: Wake up\./);
+    assert.equal(alarms.listAlarms()[0]?.label, "Wake up");
   });
 
   test("ahead of \"start <app>\", which reads a timer as an app to start", async () => {
@@ -575,8 +688,11 @@ describe("who can reach it", () => {
   test("the turn loop takes only the answer, and gives it nothing a model wrote", () => {
     const agent = all.find((s) => s.file === "src/agent.ts")!.text;
     assert.match(agent, /import \{ answerAlarm \} from "\.\/alarms\.js";/);
-    // The one call: the person's own words, read by the grammar.
+    // The one call, and both readings it may be given are of the person's
+    // own words, by the grammar.
     assert.equal(agent.match(/answerAlarm\(/g)?.length, 1);
-    assert.match(agent, /const alarm = alarmRequest\(userInput, new Date\(\)\);/);
+    assert.match(agent, /let alarm = alarmRequest\(userInput, at\);/);
+    assert.match(agent, /alarm = alarmAnswer\(userInput, at, /);
+    assert.equal(agent.match(/\balarm = /g)?.length, 2);
   });
 });
