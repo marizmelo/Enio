@@ -453,20 +453,27 @@ function MadeFiles({ artifacts, chips, onOpenArtifact, sessionId, projectId, onP
   const [copied, setCopied] = useState(false);
   const [listed, setListed] = useState(false);
   const [error, setError] = useState("");
+  // The files are not on this computer: deleted, or this Enio's data was
+  // loaded from a file without its assets.
+  const [gone, setGone] = useState(false);
   const asApp = artifacts.length > 1 && artifacts.some((a) => !READ_NOT_RUN.test(a.path));
   const first = artifacts[0]?.path ?? "";
   useEffect(() => {
     let live = true;
     if (asApp) {
       getApps().then((a) => live && setApps(a));
-      // A file that has since gone has no folder to name; the line stays away.
+      // A file that has since gone has no folder to name: the card says
+      // so and offers nothing to press that would open an empty tab.
       madeAt(first)
         .then((m) => {
           if (!live) return;
+          setGone(false);
           setFolder(m.folder);
           setMade({ code: m.code, project: m.project });
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (live && err?.status === 404) setGone(true);
+        });
     }
     return () => {
       live = false;
@@ -492,6 +499,16 @@ function MadeFiles({ artifacts, chips, onOpenArtifact, sessionId, projectId, onP
     </div>
   );
   if (!asApp) return chips.length > 0 ? list(chips) : null;
+  if (gone) {
+    return (
+      <div className="flex max-w-[85%] flex-col gap-1.5" data-testid="made-gone">
+        {chips.length > 0 && list(chips)}
+        <p className="text-[11px] text-muted-foreground">
+          These files cannot be found on this computer. Ask for them again to have them made.
+        </p>
+      </div>
+    );
+  }
 
   // The reply names its files as the tools address them, relative to a
   // workspace a terminal is not in. This is the folder in full, and a

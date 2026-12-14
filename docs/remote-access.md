@@ -102,7 +102,9 @@ The phone app does not hold Enio's own key. Pairing a phone (Settings, Remote ac
 
 A device's key is taken everywhere Enio's own key is, with one exception: `/devices`. Only Enio's own key can list, pair or remove devices, or set the address a pairing code carries, so a stolen phone cannot make itself a second key or lock the others out.
 
-That exception is a guard and not a wall. A device's key still reaches the coder's commands, which run as you and can read Enio's data folder. So a phone that was lost while locked is dealt with by removing it. A phone that somebody else may have used is dealt with by removing it and rotating Enio's own key as well: `enio token --rotate`, then restart Enio.
+The same holds for `/data`, which exports what Enio holds to a zip and loads one back ([Export and load](export.md)): only Enio's own key can, because an export can hold every key Enio has and a load can replace every conversation. Whoever holds Enio's own key can do both.
+
+Those exceptions are guards and not walls. A device's key still reaches the coder's commands, which run as you and can read Enio's data folder. So a phone that was lost while locked is dealt with by removing it. A phone that somebody else may have used is dealt with by removing it and rotating Enio's own key as well: `enio token --rotate`, then restart Enio.
 
 ---
 

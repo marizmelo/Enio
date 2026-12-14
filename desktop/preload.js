@@ -265,6 +265,18 @@ contextBridge.exposeInMainWorld("maple", {
     return ipcRenderer.invoke("open-external", url);
   },
 
+  /**
+   * Where an export is to be written: the save panel's answer, a whole
+   * path, or null when it was cancelled. The agent writes the file.
+   */
+  pickExportFile(suggested) {
+    return ipcRenderer.invoke("pick-export-file", suggested);
+  },
+  /** An export to load: the open panel's answer, a whole path, or null. */
+  pickImportFile() {
+    return ipcRenderer.invoke("pick-import-file");
+  },
+
   /** Show a file find_file located (absolute path, home-bounded) in Finder. */
   revealFoundFile(absPath) {
     return ipcRenderer.invoke("reveal-found-file", absPath);

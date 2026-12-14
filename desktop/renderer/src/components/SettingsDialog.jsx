@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { AccountsPanel } from "@/components/AccountsPanel";
+import { DataPanel } from "@/components/DataPanel";
 import { MachinePanel } from "@/components/MachinePanel";
 import { PairedDevice } from "@/components/PairGate";
 import { RemoteAccessPanel } from "@/components/RemoteAccessPanel";
@@ -73,6 +74,20 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
                 What Enio found here, and what it can do with each thing today.
               </DialogDescription>
             </>
+          ) : view === "data" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setView("list")}
+                className="mb-1 inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5" /> Settings
+              </button>
+              <DialogTitle>Your data</DialogTitle>
+              <DialogDescription>
+                Take what Enio holds for you to one file, or put a file back.
+              </DialogDescription>
+            </>
           ) : view === "add-account" ? (
             <>
               <button
@@ -107,7 +122,15 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
           </div>
         )}
 
-        <div className={view === "computer" ? "hidden" : "min-h-0 flex-1 space-y-4 overflow-y-auto"}>
+        {/* Mounted only while it is the page shown: it reads the whole data
+            folder to say what is here, and a file looked at is not kept. */}
+        {view === "data" && (
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <DataPanel onError={setError} />
+          </div>
+        )}
+
+        <div className={view === "computer" || view === "data" ? "hidden" : "min-h-0 flex-1 space-y-4 overflow-y-auto"}>
           {view !== "add-account" && (
             <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
               Enio's account
@@ -134,6 +157,29 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
                   <span className="block text-sm font-medium">What Enio found here</span>
                   <span className="block text-[11px] text-muted-foreground">
                     Your apps and accounts, job by job, and what Enio can do with each today.
+                  </span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </section>
+          )}
+
+          {/* The Mac app only: the file is a path the window's own panel
+              gives, and the agent refuses both to anything but its own key. */}
+          {view === "list" && hasBridge() && (
+            <section className="space-y-2">
+              <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Your data
+              </h3>
+              <button
+                type="button"
+                onClick={() => setView("data")}
+                className="flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left hover:bg-muted/50"
+              >
+                <span>
+                  <span className="block text-sm font-medium">Export, or load from a file</span>
+                  <span className="block text-[11px] text-muted-foreground">
+                    Your conversations, memory, automations, apps and files in one zip. You pick what goes in.
                   </span>
                 </span>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground" />

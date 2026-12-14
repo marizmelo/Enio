@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { readBody, sendJson } from "../http-util.js";
-import { appsStatus, openInEditor, setEditor } from "../computer-apps.js";
+import { FILE_GONE, appsStatus, openInEditor, setEditor } from "../computer-apps.js";
 import { safePath } from "../tools/fs.js";
 import { editorFolder } from "../assets.js";
 import { madeCode, projectHolding } from "../made-project.js";
@@ -49,6 +49,12 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     if (req.method !== "GET") return false;
     try {
       const abs = safePath(String(url.searchParams.get("path") ?? ""));
+      // Gone is an answer of its own: the card under a reply says so, where
+      // any other refusal leaves the line away.
+      if (!existsSync(abs)) {
+        sendJson(res, 404, { error: { message: FILE_GONE } });
+        return true;
+      }
       const isFolder = statSync(abs).isDirectory();
       // Whether that folder is a code project Enio made, and the project
       // it is already attached to: what the card under the reply offers.
@@ -72,6 +78,12 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       abs = safePath(String(body.path ?? ""));
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
+      return true;
+    }
+    // An editor handed a path that is not there opens an empty tab under
+    // that name, and the press reads as having worked.
+    if (!existsSync(abs)) {
+      sendJson(res, 404, { error: { message: FILE_GONE } });
       return true;
     }
     const line = Number(body.line);

@@ -12836,3 +12836,71 @@ and a signed build is the fix.
 **Not built:** attaching a photo from the phone, dictation and the face
 there, a notification for a waiting plan, the phone app in a store, any
 of it on Linux or Windows as the computer.
+
+## Export and load: a list of what is taken (December 2026)
+
+The owner asked for an export of settings (automations, memory, assets,
+"what else?"), a choice of what goes in, a load from the zip, and for
+assets not to be essential. Nothing existed: no zip library, no export in
+Settings, only `enio lessons export` and an automation saved as a skill.
+
+**Built.** Seventeen groups in one closed table (`src/data-groups.ts`),
+one zip with a manifest, a review of a zip set beside what is here, and a
+load. Settings, Your data in the Mac app; `enio export` and `enio import`.
+
+**Decided, with what was declined.**
+
+- *An allowlist, not a copy of the data folder with exclusions.* The data
+  folder gains files every month. A list of exclusions is one forgotten
+  line from shipping a key; a list of inclusions is one forgotten line
+  from a group missing, which somebody notices.
+- *Keys behind an off-by-default tick* (the owner's choice, asked). The
+  alternative offered was a passphrase on the zip: safer, a dependency,
+  and a file nobody can open after the passphrase is forgotten. Left out
+  of the first version and said on the page.
+- *Never the install's own key or its paired devices.* Restored on a
+  second computer they are two Enios answering to one key.
+- *No consent travels.* `env` and the machine state hold the switches for
+  what Enio may do (desktop control, auto-run, sending, acting in a
+  browser). Said first that `env` would be exported with settings once
+  checked for passwords; declined on reading it, because the same file
+  holds those switches and this computer's folder paths, and telling the
+  three apart is a closed list of every variable Enio reads. The cost:
+  mail set up by SMTP variables is not carried. A saved script's "safe"
+  mark and an automation's schedule do travel: both are inert until
+  auto-run is turned on here, or are the person's own standing job.
+- *Rows copied into a new database, not memory.db with tables emptied.*
+  Deleted rows stay in a file's free pages until it is vacuumed.
+- *A load replaces a group's rows; it does not merge.* Messages, turns,
+  facts and entities are numbered by the database, and the tables point at
+  each other by those numbers. Merging needs every id rewritten along
+  every reference, for a case (two computers used in parallel) nobody has
+  asked for.
+- *The safety net is an export, not an undo.* What a load is about to
+  replace is written to `exports/before-load-….zip` by the export's own
+  code, and loading that file is the way back: the pattern of "Undo is an
+  ordinary change". A move aside into a hidden folder was the
+  alternative, and would have been a second format with its own restore.
+- *The main key only.* An export with keys is a file of every key; over a
+  device's key it would be the way a cloud key comes back out.
+- *yazl and yauzl* for the zip, as direct dependencies. Shelling out to
+  `zip` fails on a Linux without it; a writer of our own needs zip64 for a
+  store with a large adapter in it.
+
+**Assets not essential.** An audit of every stored path found no place
+where a missing file fails a turn or a route, and about ten where it
+failed silently. Fixed where a person presses: the card under a reply, the
+editor button, the Assets panel. Left where the fix changes what a model
+reads (the coder's earlier writes, where a command runs) until it is
+replayed.
+
+**Not built, and asked for in the same message:** a clean install. Today
+the desktop app only launches what `install.sh` built, and `install.sh`
+keeps whatever it finds. The override (delete and install again) wants
+this export as its first step. The self-contained Enio in a folder of its
+own needs more than a data folder: the launcher reads `launcher.json` and
+`env` from the home folder whatever is set, the machine state ignores the
+data folder on purpose (one model server per machine), the workspace and
+the Hugging Face cache are elsewhere, the `enio` command is one link, and
+the two ports are fixed, so whether two Enios may run at once has to be
+decided first.

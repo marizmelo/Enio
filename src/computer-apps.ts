@@ -163,6 +163,14 @@ export function editorCommand(editor: InstalledEditor, path: string, line?: numb
   return null;
 }
 
+/**
+ * What is said of a file Enio made or was given that is no longer on this
+ * computer: moved, deleted, or left behind when Enio's data was loaded from
+ * a file without its assets. Said where the file is asked for, so a press
+ * is never an empty editor tab or a system error with a path in it.
+ */
+export const FILE_GONE = "That file cannot be found on this computer.";
+
 /** Open an already-resolved path. The caller resolves it: only paths the
  *  person attached or Enio wrote ever get here (safePath), never a string
  *  from the model or a client straight to the shell. */

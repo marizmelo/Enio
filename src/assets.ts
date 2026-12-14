@@ -561,7 +561,15 @@ function storeOrigins(): AssetOrigin[] {
   }
   if (originCache && originCache.at === at) return originCache.origins;
   const origins: AssetOrigin[] = [];
-  for (const name of readdirSync(root)) {
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    // There and not a folder Enio can read: the same as nothing made. An
+    // asset is never what fails a turn or the list.
+    return [];
+  }
+  for (const name of names) {
     if (name.startsWith(".")) continue;
     const origin = readOrigin(join(root, name));
     if (origin) origins.push(origin);

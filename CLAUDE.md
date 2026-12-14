@@ -2285,6 +2285,71 @@ phone, anything through Tailscale, the camera scan, the Android build,
 opening at login, a locked screen (DECISIONS.md, "Enio from a phone", has
 the whole list).
 
+**An export is a list of what is taken, and only a person's press makes
+or loads one.** Settings, Your data (and `enio export`, `enio import`)
+writes what a person ticked into one zip and puts one back
+(`src/data-groups.ts`, `data-export.ts`, `data-load.ts`, the `/data`
+routes). Nine things not to undo. `GROUPS` is the whole of what a file may
+hold: a file nobody named there is not in a zip, which is what keeps out,
+with no rule for each, this Enio's own `token`, `devices.json`, `env`, the
+machine state (desktop control, auto-run, pack switches, the model
+chosen), the runtime and every cache. A consent is given on the computer
+it is for, so none is exported and none is loaded; do not add `env` or a
+switch to a group. The group that holds keys (`accounts.json`,
+`cloud.json`, `browser-state.json`) is off unless ticked, on the way out
+and on the way in, and `mcp.json` joins it when a server holds a key
+(`holdsKeys`); the zip is not encrypted and every place it is offered says
+so. The rows are copied table by table into a new database and never
+taken as memory.db with the other tables emptied: deleted rows are still
+in a copy's free pages, and "automations only" would have carried every
+conversation. A database among the files is SQLite's own copy
+(`wholeCopy`), not the bytes under an open handle. A group with nothing
+here is left out of the file, or loading it would replace the other
+computer's with nothing. Nothing in an archive is a destination: an entry
+is `files/<group>/<part>/…`, both names are looked up in the table, the
+part says where it lives here, the rest is held to plain names, staged in
+a scratch folder, and moved only to a place inside the part's own folder
+with links resolved; a part's `not` list is refused coming in as it is
+skipped going out. What a load replaces is exported first by the same
+code to `<data folder>/exports/before-load-….zip`, and loading that file
+is the way back: no second engine. A load replaces by the thing: a
+group's rows whole (the ids are the database's own numbers, so two
+computers' rows cannot be merged), an app, project or asset of the same
+name whole, notes file by file. And `/data` is answered to Enio's own key
+only, as `/devices` is: a paired phone can neither export nor load,
+`docs/remote-access.md` says so, and no tool, turn, automation or schedule
+reaches any of it (`data-export.test.ts` walks the sources). The load's
+tests were checked by taking each guard out and watching one fail; the
+plain-name check is the exception, because the zip reader refuses a name
+that climbs before it is asked. A file to load is
+trusted like the data folder: its apps, skills and MCP servers are used as
+they come, and the page says to load only a file you exported. After a
+load the registry is built again and the window is reloaded; the
+scheduler reads its tasks every thirty seconds and needs nothing. Run on
+a copy of the owner's data in a scratch folder (646 conversations, four
+apps, assets) out and into an empty folder and over a full one, and
+driven in the bundle in a plain browser against a scratch agent with a
+stand-in bridge. Not seen: the save and open panels in the Electron
+window, an export of hundreds of megabytes (the progress line), a load
+with a reply being written elsewhere, a file from an older Enio (none
+exists yet), and Linux. Not built: a passphrase on the zip, exporting the
+`env` file's mail settings, merging two computers' conversations, and the
+clean install this is the safety net for.
+
+**An asset is never essential.** Loaded without its assets, an install
+holds conversations whose files are not on disk, so every place that takes
+a stored path says the file cannot be found and offers nothing that would
+open an empty tab: the card under a reply (`made-gone` in `Message.jsx`,
+from a 404 on `/computer/apps/folder`), "Open in <editor>" (`FILE_GONE`),
+the Assets panel's reveal, and the store's own listing, which is empty
+when its folder cannot be read. The canvas and the file viewer already
+did. Known and left, each because it changes what a model reads and was
+not replayed: the coder is still shown earlier writes whose files are
+gone (`earlier-writes.ts`), a command in a conversation whose made folder
+is gone runs at the workspace root, a conversation's own attached folder
+is not marked missing to the model as a project's is, and an
+`enio://editor/` link in a reply still swallows its failure.
+
 **The model proposes scripts; it does not run them.** No specialist has
 `run_applescript`. The operator calls `propose_plan`, which stores the script
 and stops; execution happens server-side only after the user approves, and
@@ -2398,6 +2463,10 @@ src/
   (desktop/renderer/src/lib/host.js   where the agent is and what key goes with it: the one file that says)
   (desktop/background.js  keep Enio running with the window closed: the setting, and when to start the agent again)
   (mobile/        the phone app: a Capacitor shell that builds the window's own sources; no bridge)
+  data-groups.ts  what an export may hold: the closed table of groups, each one's rows and files
+  data-export.ts  the ticked groups written to one zip; reached by its route and the terminal only
+  data-load.ts    the review of a zip and the load: placed by the table, what is replaced exported first
+  data-jobs.ts    the one export or load the window has running
   screen-lock.ts  whether this Mac's screen is locked, and what a screenshot and a failed step say when it is
   tailnet.ts      the https address Tailscale gives this computer, suggested for a pairing
   tools/          one file per tool group

@@ -1409,6 +1409,36 @@ ipcMain.handle("pick-project-paths", async (_event, title) => {
 });
 
 /**
+ * Export and load (Settings, Your data). The panels only say where: the
+ * agent writes the zip and reads it, over its own authed route, which holds
+ * the path to a shape. From the window's own page and nothing else, since
+ * what comes back is a path on this computer.
+ */
+ipcMain.handle("pick-export-file", async (event, suggested) => {
+  if (!fromWindow(event)) return null;
+  const name = /^[\w.-]{1,80}\.zip$/.test(String(suggested)) ? String(suggested) : "enio-export.zip";
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Export Enio's data",
+    buttonLabel: "Export",
+    defaultPath: path.join(app.getPath("downloads"), name),
+    filters: [{ name: "Zip", extensions: ["zip"] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  return /\.zip$/i.test(result.filePath) ? result.filePath : `${result.filePath}.zip`;
+});
+
+ipcMain.handle("pick-import-file", async (event) => {
+  if (!fromWindow(event)) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Load an export",
+    buttonLabel: "Look at it",
+    properties: ["openFile"],
+    filters: [{ name: "Zip", extensions: ["zip"] }],
+  });
+  return result.canceled ? null : result.filePaths[0] ?? null;
+});
+
+/**
  * Reveal a project attachment in Finder. Unlike reveal-file this takes an
  * absolute path, because attachments live wherever the user attached them —
  * outside the workspace by definition. Reveal is read-only (Finder selects,

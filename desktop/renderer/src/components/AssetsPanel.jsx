@@ -69,21 +69,28 @@ export function AssetsPanel({ active, project, onOpenDocument, onOpenImage, onOp
   // The agent works out the folder from the file. With no editor found, or
   // several and none chosen, the reason is said here and the folder is
   // shown in Finder, so a press is never nothing.
+  // Finder showing the asset's folder, and a sentence when there is none
+  // to show: a press is never nothing.
+  const reveal = async (asset) => {
+    const shown = await window.maple?.revealProjectPath?.(asset.location);
+    if (shown === false) setError("That folder cannot be found on this computer.");
+  };
+
   const inEditor = async (asset) => {
     const entry = asset.entry ?? asset.files[0]?.path;
-    if (!entry) return window.maple?.revealProjectPath(asset.location);
+    if (!entry) return reveal(asset);
     try {
       await openInEditor(entry);
       setError("");
     } catch (err) {
       setError(String(err?.message ?? err));
-      window.maple?.revealProjectPath(asset.location);
+      reveal(asset);
     }
   };
 
   const open = async (asset) => {
     const entry = asset.entry ?? asset.files[0]?.path;
-    if (!entry) return window.maple?.revealProjectPath(asset.location);
+    if (!entry) return reveal(asset);
     if (asset.kind === "code") return inEditor(asset);
     // Outside the workspace: a file in a folder you attached.
     if (entry.startsWith("/")) {
@@ -157,6 +164,7 @@ export function AssetsPanel({ active, project, onOpenDocument, onOpenImage, onOp
                   armed={armed === asset.id}
                   onOpen={() => open(asset)}
                   onEdit={() => inEditor(asset)}
+                  onReveal={() => reveal(asset)}
                   onRemove={asset.legacy ? null : () => remove(asset)}
                   onOpenConversation={onOpenConversation}
                 />
@@ -169,7 +177,7 @@ export function AssetsPanel({ active, project, onOpenDocument, onOpenImage, onOp
   );
 }
 
-function AssetRow({ asset, armed, onOpen, onEdit, onRemove, onOpenConversation }) {
+function AssetRow({ asset, armed, onOpen, onEdit, onReveal, onRemove, onOpenConversation }) {
   const Icon = ICONS[asset.kind] ?? FileText;
   const picture = asset.kind === "image" && asset.entry && !asset.entry.startsWith("/") ? asset.entry : "";
   const thumb = useThumbnail(picture);
@@ -258,7 +266,7 @@ function AssetRow({ asset, armed, onOpen, onEdit, onRemove, onOpenConversation }
         variant="ghost"
         className="size-7 shrink-0"
         title="Show in Finder"
-        onClick={() => window.maple?.revealProjectPath(asset.location)}
+        onClick={onReveal}
       >
         <FolderOpen className="size-3.5" />
       </Button>

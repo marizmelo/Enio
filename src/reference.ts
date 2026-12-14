@@ -90,6 +90,7 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   computer: "The apps on this computer that open a file.",
   assets: "What Enio made, each with the request that made it.",
   avatar: "The face: the 3D head's file, the photo faces a person made and their pictures, which one is shown, the face builder's page, and the prompts for a face's pictures with the press that has an image provider make one.",
+  data: "A person's own data: what is here by group, an export of the ticked groups to a zip, the review of a zip, and a load from one. The main key only; a device's key is refused.",
   cloud: "Cloud models: whether a key is held (never the key), which model answers, a send a person pressed, and whether one answers the conversation.",
   handoffs: "Hand-offs to a bigger model.",
   teach: "A reply put to a bigger model: writing the file, and reading what the answer says about the turn.",

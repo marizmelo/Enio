@@ -1293,6 +1293,16 @@ async function main(): Promise<void> {
       process.exit(code);
     }
 
+    case "export":
+    case "import": {
+      // The Settings page's Export and Load, typed. A person's commands:
+      // nothing a turn or a schedule can reach leads here.
+      const { exportCommand, importCommand } = await import("./data-cli.js");
+      const code = command === "export" ? await exportCommand(rest) : await importCommand(rest);
+      await closeMcp();
+      process.exit(code);
+    }
+
     case "models": {
       // The ollama list / ollama rm of enio's own store. Weights live in the
       // shared HF cache (Maple in its runtime checkout); listing walks real
@@ -2004,6 +2014,9 @@ enio — a local agent with tools and persistent memory
   enio gaps               what was asked that memory did not have
   enio accounts           connected accounts: whose each is, and the default
   enio machine            what is on this computer, and what Enio can do with each thing
+  enio export [FILE.zip]  your conversations, memory, automations, apps and files in one zip
+                          (--list, --only a,b, --without a,b; --keys also takes accounts, keys and logins)
+  enio import FILE.zip    put back what an export holds; shows what it replaces and asks first
   enio packs              the apps Enio has actions for; "packs off <id>" turns one off
   enio sources            how each source of knowledge has fared (facts kept, superseded, good answers)
 

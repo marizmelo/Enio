@@ -1039,6 +1039,8 @@ function openForEditorRequest(ask: EditorRequest): string {
     }
     shown = ask.target;
   }
+  // An editor handed a path that is not there opens an empty tab under that name.
+  if (!existsSync(abs)) return `Could not open ${shown}: it cannot be found on this computer.`;
   const result = openInEditor(abs, { editorId: ask.editor, folder: editorFolder(abs) });
   if (!result.ok) return `${result.reason} Choose one under [Settings](enio://panel/settings).`;
   return `Opened ${shown} in ${result.editor.name}${result.folder ? ", with its folder" : ""}.`;

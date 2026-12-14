@@ -17,7 +17,13 @@ async function call(path, init = {}) {
     },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error?.message ?? `${path} returned ${res.status}`);
+  if (!res.ok) {
+    // The status rides along: 404 is "that file is gone", which a caller
+    // words differently from a refusal.
+    const err = new Error(body?.error?.message ?? `${path} returned ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   return body;
 }
 

@@ -39,6 +39,8 @@
     "tesseract.js": "^7.0.0",
     "unpdf": "^1.8.0",
     "yaml": "^2.9.0",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1",
     "zod": "^3.24.1"
   },
   "optionalDependencies": {
@@ -48,6 +50,8 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/mailparser": "^3.4.6",
     "@types/node": "^22.10.0",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   },
