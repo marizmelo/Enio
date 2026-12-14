@@ -16,6 +16,7 @@ import { getApps, madeAt, openAsProject, openInEditor, storeFolder } from "@/lib
 import { cdInFull } from "@/lib/store-paths";
 import { openTerminalAt, terminalAvailable, toTerminal } from "@/lib/terminal";
 import { RememberPopover } from "@/components/RememberPopover";
+import { copyText, openExternal } from "@/lib/outside";
 
 /**
  * One turn. User text is rendered through the same escaping path as model
@@ -100,7 +101,7 @@ export function Message({
   // else, making the escaped string a safe literal to match.
   let html = renderMarkdownish(isUser ? content : cdInFull(content, storeRoot));
   const linked = new Set();
-  if (!isUser) {
+  if (!isUser && onOpenArtifact) {
     for (const a of artifacts) {
       const needle = escapeHtml(a.path);
       if (!html.includes(needle)) continue;
@@ -479,12 +480,13 @@ function MadeFiles({ artifacts, chips, onOpenArtifact, sessionId, projectId, onP
         <button
           key={a.path}
           type="button"
-          title="Open in canvas"
+          title={onOpenArtifact ? "Open in canvas" : undefined}
+          disabled={!onOpenArtifact}
           onClick={() => onOpenArtifact?.(a.path)}
-          className="inline-flex items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs hover:bg-muted"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs enabled:hover:bg-muted"
         >
           <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="font-mono">{a.path}</span>
+          <span className="min-w-0 break-all font-mono">{a.path}</span>
         </button>
       ))}
     </div>
@@ -500,7 +502,7 @@ function MadeFiles({ artifacts, chips, onOpenArtifact, sessionId, projectId, onP
       data-testid="made-folder"
       title="Copy this path"
       onClick={async () => {
-        await window.maple?.copyText?.(folder);
+        await copyText(folder);
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
@@ -686,7 +688,7 @@ function onBodyClick(event, onOpenArtifact, onOpenPanel) {
       openInEditor(decodeURIComponent(editor[1])).catch(() => {});
       return;
     }
-    window.maple?.openExternal(href);
+    openExternal(href);
     return;
   }
   if (runCodeBlock(event)) return;
@@ -708,7 +710,7 @@ async function copyCodeBlock(event) {
   if (!button) return;
   const code = button.closest("div")?.parentElement?.querySelector("code");
   if (!code) return;
-  await window.maple?.copyText(code.textContent ?? "");
+  await copyText(code.textContent ?? "");
   const previous = button.textContent;
   button.textContent = "Copied";
   setTimeout(() => {

@@ -119,7 +119,10 @@ export const SETUP_TOPICS: readonly SetupTopic[] = [
       const own = facts.accounts.filter((a) => a.owner === "agent");
       return [
         "Enio's own account is its identity: the address it sends from and the calendar it can be invited to. You connect it yourself, under Settings (the gear in the status bar)." +
-          (own.length > 0 ? ` Enio already has one: ${own.map(named).join(", ")}.` : ""),
+          // No address ships with Enio, and the panel cannot make one:
+          // without this line the steps start at a form asking for an
+          // account the person has not been told to create.
+          (own.length > 0 ? ` Enio already has one: ${own.map(named).join(", ")}.` : " None comes with Enio: make a new Google account for it first, apart from yours."),
         `There are two ways, and the panel has the steps for each:\n${ways(facts)}`,
         "Nothing is connected until you finish it there. Your own accounts are connected under Connections.",
       ].join("\n\n");

@@ -268,7 +268,8 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/commands` | Shell commands still running in the background: a list and a stop. | `src/server.ts` |
 | `/computer` | The apps on this computer that open a file. | `src/routes/computer-apps-routes.ts` |
 | `/conversations` | Past conversations, their messages and attachments, and the account one uses. | `src/routes/accounts-routes.ts`, `src/server.ts` |
-| `/files` | Stored files: a list and a delete. | `src/server.ts` |
+| `/devices` | Paired devices (a phone): the list, pairing one, removing one, and the address they are told. The main key only; a device's key is refused. | `src/routes/devices-routes.ts` |
+| `/files` | Stored files: a list, a delete, and a picture's bytes for a client with no bridge to the disk. | `src/routes/files-routes.ts`, `src/server.ts` |
 | `/handoffs` | Hand-offs to a bigger model. | `src/routes/handoffs-routes.ts` |
 | `/health` | Up, and how many tools are registered. | `src/server.ts` |
 | `/lessons` | Train my model: the lessons and what is known of each on the model that is running, a practice conversation, a lesson made from a reply, and the check that asks Enio's own model. Under `/lessons/learn`, Learn how: what to offer under a reply that did nothing, the press that asks a cloud model how, and saving the plan that then ran. | `src/routes/learn-routes.ts`, `src/routes/lessons-routes.ts` |

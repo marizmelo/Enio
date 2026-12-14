@@ -6,6 +6,11 @@ One JSON request per line on stdin, one JSON response per line on stdout:
     {"path": "/tmp/x.wav", "model": "mlx-community/whisper-tiny"}
     {"text": "what is the current time"}
 
+A request that says "wake": true is asked something else: whether the clip
+begins with the wake phrase (wake_word.py), answered as {"wake": {...}}.
+With "stop": true as well it is asked while Enio is answering, and the
+answer also says whether the clip began with "stop".
+
 Exists because starting Python and importing mlx_whisper costs about a second
 before any audio is looked at, and live dictation pays that on every pass. A
 resident process pays it once, and mlx_whisper keeps the weights loaded between
@@ -126,7 +131,21 @@ def main() -> int:
             continue
         try:
             request = json.loads(line)
-            print(json.dumps(transcribe(request["path"], request["model"])), flush=True)
+            if request.get("wake"):
+                import wake_word
+
+                floor = request.get("floor")
+                answer = {
+                    "wake": wake_word.check(
+                        read_wav(request["path"]),
+                        request["model"],
+                        float(floor) if isinstance(floor, (int, float)) else None,
+                        stop=request.get("stop") is True,
+                    )
+                }
+            else:
+                answer = transcribe(request["path"], request["model"])
+            print(json.dumps(answer), flush=True)
         except Exception as err:  # noqa: BLE001
             print(json.dumps({"error": f"{type(err).__name__}: {err}"}), flush=True)
 

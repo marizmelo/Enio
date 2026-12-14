@@ -49,6 +49,13 @@ export const MIN_UTTERANCE_MS = 400;
 export const MAX_UTTERANCE_MS = 30000;
 // The onset debounce lags real speech; the ring covers the gap.
 export const PREROLL_MS = 430;
+// Listening for one short word ("stop") while Enio answers. Nothing heard
+// then is transcribed, so a clause cut in two costs nothing and the wait
+// after the word is the whole of how long Enio goes on talking over it.
+export const QUICK_HANG_MS = 450;
+// "Stop" is barely longer than the onset debounce: held to the 400 ms an
+// utterance needs, a quick one was dropped as a cough.
+export const QUICK_MIN_MS = 250;
 
 /** RMS of one Float32 block — the only signal the tracker sees. */
 export function blockRms(samples) {
@@ -91,6 +98,12 @@ export function createVadTracker({
 
   return {
     reset,
+    /** Change how an utterance ends from here on. An utterance already
+     *  under way is judged by the new numbers when it ends. */
+    tune(next = {}) {
+      if (Number.isFinite(next.hangMs)) hangMs = next.hangMs;
+      if (Number.isFinite(next.minMs)) minMs = next.minMs;
+    },
     push(rms) {
       const loud = rms >= speechRms;
       if (!inSpeech) {
@@ -274,6 +287,11 @@ export async function startUtteranceRecorder({ onUtterance, onLevel, onMeter, on
       if (stopped) return;
       paused = false;
       for (const track of stream.getTracks()) track.enabled = true;
+    },
+    /** Short endpointing, for the one word listened for while Enio answers
+     *  (QUICK_HANG_MS); off puts an utterance's own numbers back. */
+    quick(on) {
+      tracker.tune(on ? { hangMs: QUICK_HANG_MS, minMs: QUICK_MIN_MS } : { hangMs: HANG_MS, minMs: MIN_UTTERANCE_MS });
     },
     stop() {
       if (stopped) return;

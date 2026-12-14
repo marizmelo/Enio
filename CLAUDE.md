@@ -76,8 +76,8 @@ It also ends with genuinely open questions. Those are open, not rhetorical —
 treat them as unknowns rather than inheriting them as settled.
 
 **`docs/remote-access.md`** covers reaching the HTTP endpoint from outside the
-machine: Tailscale and Cloudflare Tunnel setups, why NAT traversal works the way
-it does, and the bearer-token auth. Relevant to code changes in one respect —
+machine: what Enio provides for it, the Tailscale setup, and the bearer-token
+auth. It describes Enio's way in, not the alternatives to it. Relevant to code changes in one respect —
 anything touching `src/server.ts` or auth should keep it accurate, since the
 security model is documented there rather than here.
 
@@ -255,6 +255,20 @@ person was shown: edits are saved to it first, and a send names its
 revision. The outcome goes back into the conversation assembled from the
 row, never from a model. Whoever holds the bearer token can send a waiting
 message; `docs/remote-access.md` says so and must keep saying so.
+
+**No account comes with Enio.** The address Enio sends from is one each
+person makes for their own install (a new Google account, connected under
+Settings) and it lives in `accounts.json` in the data folder and nowhere
+else. The owner asked whether theirs shipped; it did not, and nothing had
+been holding that. `shipped-account.test.ts` does: a new data folder has no
+account, and nothing that ships (sources, examples, packs, scripts, docs,
+the installer) names a mailbox at a personal mail provider. A fixture or a
+page uses example.com. It is an optional step, said where a person sets
+Enio up: the installer's last screen, `docs/getting-started.md`, and "An
+address for Enio" in `docs/accounts.md`, which also says to connect it
+signed in to Google as the new account, because a browser signed in as the
+person connects theirs as Enio's. Do not add a default address, a shared
+one, or a Google client of the project's for everybody to sign in through.
 
 **A cloud model's key goes in and never comes back out, and no tool sends
 with it.** Keys for "ask a bigger model" are saved in the window
@@ -1846,7 +1860,12 @@ window's one native module: it is loaded on the first press and not at
 launch, so a build of it that will not load costs the terminal and nothing
 else, and its `spawn-helper` needs its execute bit, which npm's held-back
 install scripts leave off (`scripts/pty-helper.mjs`; every shell otherwise
-fails with "posix_spawnp failed"). A reply's `cd assets/…` is drawn with
+fails with "posix_spawnp failed"). The package carries the build node-pty
+ships (`npmRebuild` is off in `desktop/package.json`): it is an N-API
+module, so that build loads in any Electron, and the recompile the builder
+would otherwise run needs a Python that still has `distutils` and failed
+the whole build on one that does not. A second native module, or one that
+is not N-API, needs that looked at again. A reply's `cd assets/…` is drawn with
 the folder's full path (`lib/store-paths.js`) and stored as the model
 wrote it: the thread is what the model reads next, and the relative form
 is the one its tools take. Driven in the real dev window over a debugging
@@ -2083,6 +2102,189 @@ the rules; the window's half was driven against a stand-in model that
 answers slowly, in a plain browser. Not checked: with the voice
 conversation running, and with a turn that ends on a card.
 
+**The wake word is a person's switch and a score against a closed list,
+never a transcript read for the name.** With the wake word on, the voice
+loop rests "armed": the microphone is open from launch, and
+"Hey Enio", "Hello Enio" or "Enio" at the start of an utterance opens the
+conversation (`voice-loop.js`, `lib/wake-word.js`, `scripts/wake_word.py`,
+`POST /v1/audio/wake`). DECISIONS.md had declined it until there was "a
+detector that is not whisper"; what was built is whisper asked a different
+question, behind the recorder's own endpointing, and that entry says why
+the bill it feared did not arrive (a quarter of a second per utterance
+heard, nothing while the room is quiet). Eight things not to undo. It is
+on while the face is shown and off when it is not, until the person says
+which (`readWakeChoice`: "on", "off", or "face" for nothing chosen, which
+is also what anything unreadable is). It was off until turned on in
+Settings; the owner asked the same day for it to be on by default when the
+avatar is activated, and for the switch under the face (`AvatarTalk`:
+Wake word or Manual). Turning the face on is a person's act, and the face
+says the microphone is open and holds the switch that closes it. So: with
+no face and nothing chosen the microphone is closed; "off" holds over the
+face, across a relaunch; picked under the face it never outlives the face
+(`choiceFrom` writes "face", never "on"); only the switch in Settings
+makes it listen with the face hidden; and a refused microphone writes
+"off". No
+tool, turn, automation or schedule turns it on, wakes it, or calls the
+route; a model must never be able to open the microphone, and here that
+includes starting a conversation in it. The phrase is not looked for in
+text. Whisper has never seen the name: left alone it wrote "NEO", "Anio",
+"Inio" and a loop of "eating" for it, and told the name in a prompt it
+wrote "Enio" for "India", "Neo", "And you?" and typing noise, and dropped
+the name from "Enio, what time is it?" every time. So each phrase is
+scored as the opening of the audio by forced decoding (one encoder pass,
+five short decoder passes, nothing generated), which is this file's first
+rule again: a choice from a short closed list. The phrases are a closed
+list in the Python and in the Settings sentence; a new one is added to
+both and benched. A check that fails, hangs or answers in another shape is
+"did not wake", in the worker's caller, in the route's client and in the
+loop, and is not reported: it is asked for every sentence said in the
+room. Nothing said while armed is transcribed, shown, stored or traced;
+the clip lives for one check. What was asked in the same breath is
+transcribed with the phrase forced as the transcript's opening, and a
+phrase the decoder then says back is taken off (`without_echo`), or a bare
+"Hello Enio" is sent as the request "Hello Enio". One check at a time,
+newest kept: the transcriber's queue is serial and cannot be cancelled.
+Armed is held while Enio reads anything aloud, while a message is
+dictated and while a meeting records (`holdFor`), and reads "armed" while
+it is, because nothing the person did changed. Held for a dictation or a
+meeting is a muted microphone; held for Enio's own voice is the next
+entry's. And an open
+microphone is never without something on screen that says so and ends it:
+the control is on the face while a face is shown and in the message box
+otherwise, which is the one place the "conversation is started from the
+face" rule gives way. A conversation goes back to armed after eight
+seconds of nobody speaking; ending one by hand cuts the reply, where
+`stop()` lets it finish, because armed leaves the microphone open. The
+chime plays into that open microphone and so stays shorter than the
+recorder's onset debounce; a test holds the two numbers apart. Whether a
+reply is spoken is read from a ref by `send` and not from state: a wake
+sets it and sends in the same breath. Measured (`scripts/wake-bench.py`,
+sixteen macOS voices, 13 December 2026): the phrases woke it in 85 clips
+of 96, other speech and noise in 2 of 522 (both the most robotic voice:
+"Hello, any update?" and "Henny, oh"), a request said in the same breath
+was kept in 45 of 48, none was made up after a bare phrase in 48, and a
+check took 0.29 s on average. The eleven misses were five of the older
+synthetic voices, six of them the bare name. Voices that say the name the
+Portuguese way were heard in 7 clips of 16. The floor (-5.2,
+`ENIO_WAKE_FLOOR`) sits where those clips put it and nowhere a person's
+voice did. Driven in the bundle in a plain browser against a scratch agent,
+with a stand-in microphone that plays clips into the real recorder:
+"India" ignored, "Hey Enio" woke and chimed, "Hey Enio, what is the
+weather tomorrow?" became that message, back to armed after eight seconds,
+muted during a dictation (which itself transcribed the clip as "Hey NEO"),
+armed again from a reload, and the switch off closed it. Not heard by a
+real microphone, by anybody's own voice, across a room, or over music or
+a television; not seen in the Electron window, with the face shown, or
+during a meeting. Seen there since, same way: the face turned on armed it
+with nothing stored, Manual closed it and wrote "off", Wake word under the
+face opened it again and stored nothing, and hiding the face closed it.
+Not built: a phrase of the person's own, teaching it one person's voice,
+and any of it off Apple Silicon.
+
+**While Enio answers, the microphone hears one word, and Esc means what
+the word means.** The loop was half-duplex by a closed microphone, and
+stopping a reply was a click. The owner asked for "a way to interrupt or
+ask to stop" and for Esc. So with `barge` (`voice-loop.js`) the
+microphone is open while Enio thinks and speaks for one question, put to
+each utterance and then forgotten: did it begin with "stop" (or "okay
+stop", "please stop"), or with the wake phrase (`?for=stop` on the wake
+route, `check(..., stop=True)` in `scripts/wake_word.py`). A yes is the
+pill's interrupt. Seven things not to undo. Half-duplex still means what
+it was written to mean: nothing heard while Enio answers is transcribed,
+sent or kept, so the worst Enio's own voice can do through the speakers is
+stop Enio, never answer itself. That includes what follows the word or the
+phrase: "Enio, what about tomorrow?" said over a reply stops it and is not
+sent, because a transcript of it would be Enio's sentences as much as
+anybody's (`wakeAnswerFrom` drops the rest). Coming back from it the
+recorder is closed and opened, so an utterance begun under Enio's voice
+never ends as a request (`openMic`). The word is scored the way the phrase
+is, against a floor (`STOP_FLOOR`), and a check that fails, hangs or
+answers in another shape is not a stop and is not reported. A dictation
+and a meeting are still a muted microphone, whatever else is true
+(`holdFor`, `setHeld(…, { mute })`): that speech is not Enio's to hear at
+all, and why the loop is held can change while it is held. The recorder
+ends an utterance sooner and keeps a shorter one while it listens this way
+(`quick`), because "stop" is barely longer than the onset debounce and the
+wait after it is how long Enio goes on talking. It has its own switch
+(Settings, Stop by voice, on unless turned off): it is the way out for a
+room where Enio's voice sets it off. And Esc is the same act
+(`stopNowRef` in `App.jsx`): the pill's interrupt in a conversation; for a
+reply being read as it is written, the Stop button and the speech
+together, because Esc used to silence one sentence while the next was on
+its way; the reading alone when only something is being read. Not when a
+dialog or a menu is open or the key was typed into the terminal, and a
+reply nobody is reading aloud is left to the Stop button. Measured
+(`scripts/wake-bench.py --stop`, sixteen macOS voices and twelve clips of
+Enio's own voice, 13 December 2026): told to stop, it stopped in 138 clips
+of 144: the word alone or after "okay" or "please" in 94 of 96, the name
+or "Enio, stop" in 44 of 48. Of 256 sentences of the kind a reply is made
+of, none stopped it (the nearest, "To stop the server, press…", scored
+-3.75 against a floor of -3.2). Of 33 clips of Enio's own voice, two did,
+both written to: a reply that opens "Stop by the store" and one that opens
+"Enio is". Other speech and noise stopped it in 3 of 522, all taken for
+the wake phrase ("India" twice, which the wake bench had not woken on:
+these clips carry the recorder's pre-roll and those did not). A word that
+sounds like it, said alone, stopped it in 31 of 112. With Enio's voice
+mixed under the word at what a canceller might leave (RMS 0.004, 0.008 and
+0.014, the word at 0.05) it stopped in 43, 40 and 36 of 48, where clean it
+was 46; at 0.015 the recorder calls Enio's voice speech and the word is
+never cut out. A check took 0.35 s. Driven in the bundle in
+a plain browser against a scratch agent and a stand-in model that answers
+slowly, with clips played into the real recorder: "stop" cut a reply to a
+spoken request and went back to listening, cut a reply to a typed message
+while armed, Esc cut a typed reply being read at its sixth sentence, and
+Esc that closed Settings, or pressed with read-aloud off, cut nothing. Not
+known, and it is the whole question: whether a real microphone hears
+"stop" over a real speaker. Every clip was clean. That is Chromium's echo
+canceller's to decide, it was not tried, and the old entry in DECISIONS.md
+says a browser's canceller was not built for this; where it fails the word
+is not heard and the click and Esc are what they were. Not seen either:
+the Electron window, a stop in the loop's own "speaking" state outside a
+test, Enio's voice setting it off on speakers.
+
+**The window can be away from the computer, and what it reaches there is
+the agent's HTTP endpoint and nothing else.** The phone app (`mobile/`, a
+Capacitor shell) and a browser run the window's own sources with no
+bridge. Eight things not to undo. Where the agent is, and the key that
+goes with it, are said in one file (`lib/host.js`): loopback and the
+bridge's key in the Mac app, a pairing's anywhere else. `host.test.ts`
+reads the sources for the address written out, for the key read off the
+bridge, and for an address worked out when a file loads. A pairing is an
+https origin and a key, or http to the device itself, held to that shape
+because it decides where every later request and the key are sent; on a
+phone it is kept in the keychain, never in the page's storage. A device
+has a key of its own (`src/auth.ts`, kept as a hash in `devices.json`),
+and `/devices` is answered to Enio's own key only, so a paired phone
+cannot pair or remove one. That is a guard and not a wall: a device's key
+reaches the coder's commands, which can read the data folder, and
+`docs/remote-access.md` says so and says to rotate Enio's own key when
+somebody else may have used the phone. The inspector takes Enio's own key
+only (`isAuthorized`); `whoAsks` is the server's. No bridge is given to
+the phone build and none is to be faked: what the bridge did that a page
+can do itself goes through a helper (`lib/outside.js` for the clipboard
+and a link, `lib/previews.js` for a picture), and what needs the
+computer's microphone, face or file picker is taken out of what the
+window is told the agent can do (`fromAfar` in `lib/capabilities.js`), in
+that one place, so each control hides as it does for an agent that
+cannot. `GET /files/preview` hands out pictures inside the workspace and
+nothing else; it is the bridge's `read-attachment` with the same rules.
+Nothing here is a second way to act: a plan is still proposed by a turn
+and approved by a person, and the phone adds no tool. The agent stays on
+loopback; HTTPS is Tailscale's, in front (`tailscale serve`). And keeping
+Enio up with its window closed is the Mac app's (`desktop/background.js`,
+off by default, a person's switch), not a service of its own, because the
+grants belong to the app. A locked screen is said and not guessed
+(`src/screen-lock.ts`): no screenshot is taken of one, and a failed plan
+step says the lock may be why. Only the installed app registers itself to
+open at login (`INSTALLED` in `desktop/main.js`): the dev bundle is
+renamed Enio, `app.isPackaged` is true there, and the switch once made a
+login item of Electron's own bundle. Driven in a browser at 375 wide and
+in the iOS Simulator against a scratch agent; keep-running, the restart
+and the Remote access panel in the real dev window. Not seen: a real
+phone, anything through Tailscale, the camera scan, the Android build,
+opening at login, a locked screen (DECISIONS.md, "Enio from a phone", has
+the whole list).
+
 **The model proposes scripts; it does not run them.** No specialist has
 `run_applescript`. The operator calls `propose_plan`, which stores the script
 and stops; execution happens server-side only after the user approves, and
@@ -2188,8 +2390,16 @@ src/
   (desktop/renderer/src/lib/face/  the photo face's engine and player: plain JS the window and the builder both run)
   (face-builder/  the page a photo face is made in; served by the agent, opened in a window with no bridge)
   memory/         db, embeddings, extraction, store, traces, learning
+  (desktop/renderer/src/lib/voice-loop.js  the voice conversation's state machine: armed, listening, the half-duplex gate)
+  (desktop/renderer/src/lib/wake-word.js   the wake word in the window: the setting, the question put to the agent, the chime)
+  (scripts/wake_word.py   the wake word's detector: each phrase scored against the audio; wake-bench.py sets its floor)
   (desktop/terminal.js    the shells behind the window's terminal panel; the agent has no way to them)
   (desktop/appearance.js  light, dark or the system's: kept by the main process, set on the system theme)
+  (desktop/renderer/src/lib/host.js   where the agent is and what key goes with it: the one file that says)
+  (desktop/background.js  keep Enio running with the window closed: the setting, and when to start the agent again)
+  (mobile/        the phone app: a Capacitor shell that builds the window's own sources; no bridge)
+  screen-lock.ts  whether this Mac's screen is locked, and what a screenshot and a failed step say when it is
+  tailnet.ts      the https address Tailscale gives this computer, suggested for a pairing
   tools/          one file per tool group
 ui/               React inspector (esbuild, no dev server)
 desktop/          Electron client
@@ -3409,3 +3619,15 @@ for staleness.
   has been answered. Anything a press starts that takes two waits has this
   shape: the button changes after the first, and the next press arrives
   before the second.
+- Told the name, the transcriber heard it everywhere. The first wake word
+  gave whisper "Enio" in a prompt and looked for the name in what it
+  wrote: it then wrote "Enio" for "India", "Neo", "And you?", "Video" and
+  a clip of typing, and still dropped the name from "Enio, what time is
+  it?". A prompt moves the decoder's guess toward a word; it does not
+  measure whether the word was said. The phrases are scored against the
+  audio instead ("The wake word is a person's switch", above). The second
+  half of the same call had its own: after a bare "Hello Enio" and a
+  second of silence the decoder wrote "Hello Enio" again as what
+  followed, and that was sent as the request. A phrase said back is taken
+  off (`without_echo` in `scripts/wake_word.py`). Both were found by
+  reading every row `scripts/wake-bench.py` prints, not its count.

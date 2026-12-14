@@ -87,10 +87,14 @@ export function AttachMenu({
             useful once something is already in there, which on a fresh install
             is never — the menu used to open onto "Workspace is empty" with no
             way to put anything in it. */}
-        <DropdownMenuItem onSelect={onPickFiles}>
-          <FileText className="mr-2 size-4" />
-          Choose file or image…
-        </DropdownMenuItem>
+        {/* The picker is the computer's own. With none (the phone app) there
+            is nothing this item could open. */}
+        {onPickFiles && (
+          <DropdownMenuItem onSelect={onPickFiles}>
+            <FileText className="mr-2 size-4" />
+            Choose file or image…
+          </DropdownMenuItem>
+        )}
 
         {/* A modal rather than a submenu, and labelled by the *idea* rather
             than the project's name: one attached folder here holds hundreds

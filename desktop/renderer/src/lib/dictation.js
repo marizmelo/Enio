@@ -1,3 +1,5 @@
+import { agentBase, agentToken } from "./host.js";
+
 /**
  * Microphone capture, encoded as 16kHz mono WAV.
  *
@@ -124,9 +126,9 @@ export async function startRecording() {
 
 /** Send a WAV to the agent and get the text back. */
 export async function transcribe(wav, { fast = false } = {}) {
-  const token = await window.maple?.getToken();
+  const token = await agentToken();
   const res = await fetch(
-    `http://127.0.0.1:8787/v1/audio/transcriptions${fast ? "?fast=1" : ""}`,
+    `${agentBase()}/v1/audio/transcriptions${fast ? "?fast=1" : ""}`,
     {
       method: "POST",
       headers: {

@@ -6,11 +6,11 @@
  * here with the same line-parser shape lib/agent.js uses.
  */
 
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "./host.js";
 
 async function call(path, init = {}) {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}${path}`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -82,8 +82,8 @@ export function runDraft(graph, onEvent, signal) {
 }
 
 async function runStream(path, body, onEvent, signal) {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}${path}`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}${path}`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

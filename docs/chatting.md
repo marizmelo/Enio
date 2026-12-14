@@ -155,7 +155,10 @@ a sentence at a time, so the first sentence plays while the rest is still
 being written. The speaker button under any reply reads that one on its
 own. While anything is being read, the composer's speaker becomes a stop
 button and Escape stops it too; stopping does not switch spoken replies
-off. The voice is built in: there is nothing to install, and its model is
+off. Pressed while a reply is still being written and read, Escape stops
+the reply as well as the reading, as the Stop button does: silencing one
+sentence while the next was on its way read as a key that did nothing. A
+reply that is not being read aloud is left alone by Escape. The voice is built in: there is nothing to install, and its model is
 fetched the first time something is read aloud. With `ENIO_TTS=off` the
 buttons are still shown and nothing is read.
 
@@ -177,8 +180,9 @@ there dictates into the box, and the arrow sends it.
 
 The pill shows whose turn it is — *listening*, *transcribing*, *thinking*,
 *speaking* — and there are two buttons. **Click the pill while it thinks or
-speaks to interrupt** (the reply stops mid-sentence, kept as text). **The ×
-beside it ends the conversation.** Hiding the face ends it too.
+speaks to interrupt** (the reply stops mid-sentence, kept as text); **Esc**
+does the same, and so does **saying "stop"** (below). **The × beside it
+ends the conversation.** Hiding the face ends it too.
 
 While it listens, three small bars move with the sound in the room, so you
 can see that you are being heard before you finish a sentence. If the
@@ -189,13 +193,81 @@ Microphone access for Enio in System Settings.
 Without a face installed, the same control is the waveform button beside
 the speaker toggle in the message box.
 
-It never listens while it speaks, on purpose. On speakers, an open
-microphone would hear Enio's own voice, transcribe it, and answer itself —
-so the microphone is off from the moment you stop talking until the reply
-has finished playing. That is also why interruption is a click rather than
-a voice command: the mic is closed precisely when you would want to barge
-in. Typing a message while the mode listens is fine — the mic pauses,
-the typed reply is spoken, and listening resumes.
+It never takes what it hears while it speaks for a request, on purpose. On
+speakers, an open microphone would hear Enio's own voice, transcribe it,
+and answer itself — so nothing said from the moment you stop talking until
+the reply has finished playing is transcribed or sent. Typing a message
+while the mode listens is fine — the typed reply is spoken, and listening
+resumes.
+
+### Stopping it by voice
+
+While Enio is answering, say **"stop"** ("okay, stop", "please stop") or
+its name — **"Enio"**, "Hey Enio" — and it stops: the reply is cut, as a
+click on the pill or Esc cuts it, and in a conversation it listens again.
+This works in a voice conversation, and for any reply read aloud while the
+wake word is on. The microphone is open while Enio speaks for that one
+question, did this begin with "stop", which is answered on this computer
+the way the wake phrase is; nothing else said then is used, transcribed or
+kept, and what you say after the word is not taken as a request. Say the
+request once it is listening.
+
+Where it stands: whether Enio hears "stop" over its own voice depends on
+the echo cancelling in the window's audio, and that has not been tried on a
+real speaker and microphone, only with clips. With headphones there is no
+echo to cancel. If Enio cuts itself short, which would be its own voice
+being taken for the word, turn **Stop by voice** off under **Settings →
+Voice**; Esc and the click stop it either way.
+
+### Wake word
+
+With the wake word on you no longer press anything: say **"Hello Enio"**,
+**"Hey Enio"** or just **"Enio"**, and the conversation opens. Say the
+request in the same breath ("Hey Enio, what time is it?") and it is
+answered straight away; say the phrase alone and a short chime tells you
+Enio is listening for what comes next. After the answer it listens for a
+follow-up, and with nobody speaking for eight seconds it goes back to
+waiting for the phrase.
+
+**It is on while the face is shown.** Turning the [avatar](avatar.md) on
+turns the wake word on with it, and hiding the face closes the microphone.
+Under the face's button there is a small switch with the two ways to talk
+to it: **Wake word** (the microphone stays open and Enio answers when you
+say the phrase) and **Manual** (the microphone is closed until you press
+**Talk**). On the small face the two are in a menu, opened by the arrow at
+the end of the button. What you pick there is kept. **Settings → Voice → Wake word** is
+the same choice with one difference: turned on there, the wake word also
+listens with the face hidden, and the control is then in the message box.
+
+On means the microphone is open, from the moment Enio starts, for as long
+as the face is shown (or, turned on in Settings, for as long as the window
+is). The control reads **Say "Hello Enio"** on the face, or **Hello Enio**
+in the message box when the face is hidden, for as long as it is; pressing
+it is the same as saying the phrase, and × ends a conversation and goes
+back to waiting. The macOS microphone indicator stays lit the whole time.
+With no face shown and nothing turned on in Settings, the microphone is
+closed.
+
+What it hears while waiting is checked on this computer for the phrase and
+for nothing else. Nothing said in the room is transcribed, shown or kept,
+and nothing is sent anywhere; only what follows the phrase becomes a
+message. The check is not a transcript read for the name (speech
+recognition has never seen the word "Enio" and writes it a different way
+each time): each of the three phrases is scored against the sound itself,
+and Enio wakes only when one is likely enough.
+
+It waits with the microphone muted while you dictate into the message box
+and while a meeting is being recorded. While Enio is reading anything
+aloud it does not wake; it listens only for "stop" (above).
+
+Where it stands: the threshold was set on sixteen synthetic voices (macOS's
+own), not on anybody's real voice in a real room. If your "Hey Enio" is not
+heard, or other words wake it, `ENIO_WAKE_FLOOR` moves the threshold (see
+[Configuration](configuration.md)), and
+`~/.enio/vision-venv/bin/python scripts/wake-bench.py your-clip.wav` prints
+what a recording of yours scores. A name said the Portuguese way scored
+lower than an English one in those tests. It needs speech recognition
+installed and runs on Apple Silicon only, as dictation does.
 
 The mode needs both halves of the voice stack — speech recognition and a
 voice — and the button only exists when both do. Speech recognition is one

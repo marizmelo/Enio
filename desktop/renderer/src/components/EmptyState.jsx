@@ -30,6 +30,7 @@ import { AppIcon } from "@/components/AppIcon";
 // three cannot disagree about what the mark looks like.
 import logo from "../../../assets/enio-logo.svg";
 import { launcherOrder } from "@/lib/launcher";
+import { openExternal } from "@/lib/outside";
 
 /** Static name→component map: the server names icons as strings and the
  *  bundle stays tree-shaken — a dynamic lucide import would drag in the
@@ -315,7 +316,7 @@ export function EmptyState({ abilities = [], apps = [], onPrefill, onOpenPipelin
               <button
                 className="mt-2 text-muted-foreground underline-offset-2 hover:underline"
                 onClick={() =>
-                  window.maple?.openExternal(
+                  openExternal(
                     `https://github.com/marizmelo/Enio/tree/master/${locked.setup.docs}`,
                   )
                 }

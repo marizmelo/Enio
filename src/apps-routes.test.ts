@@ -2125,10 +2125,13 @@ test("the routes that start a model are reached only from behind the token", () 
   assert.match(source("routes/index.ts"), /FEATURE_ROUTES: FeatureRoute\[\] = \[[^\]]*\bapps\b[^\]]*\]/);
   assert.deepEqual(naming(/\bFEATURE_ROUTES\b/), ["routes/index.ts", "server.ts"]);
   const server = source("server.ts");
-  const gate = server.indexOf("if (!isAuthorized(req, token)) {");
+  // The gate takes Enio's own key or a paired device's (auth.ts): whoAsks
+  // answers null for anybody else, and that is what stops here.
+  const gate = server.indexOf("const caller = whoAsks(req, token);\n  if (!caller) {");
+  assert.equal(server.indexOf("whoAsks(", gate + 20), -1, "the key is asked about in one place");
   const routes = server.indexOf("of FEATURE_ROUTES)");
   assert.ok(gate > 0 && routes > gate, "the list is walked after the gate");
   assert.equal(server.indexOf("of FEATURE_ROUTES)", routes + 1), -1, "and in one place");
   // The gate answers and stops: nothing below it runs for a caller with no token.
-  assert.match(server.slice(gate, gate + 600), /sendJson\(res, 401, \{[\s\S]*?\}\);\s*return;\s*\}/);
+  assert.match(server.slice(gate, gate + 700), /sendJson\(res, 401, \{[\s\S]*?\}\);\s*return;\s*\}/);
 });

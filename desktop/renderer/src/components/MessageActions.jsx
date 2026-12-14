@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { speakAll, stopSpeaking } from "@/lib/speech";
+import { copyText } from "@/lib/outside";
 
 /**
  * What to do with an answer once it has arrived.
@@ -28,9 +29,7 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, askable 
 
   const copy = async () => {
     try {
-      // Through the main process: the renderer's clipboard API is gated behind
-      // a permission it does not have and fails with NotAllowedError.
-      await window.maple?.copyText(content);
+      await copyText(content);
       setCopied(true);
       // Reverts on its own: a tick that stays forever stops meaning "just now".
       setTimeout(() => setCopied(false), 1500);

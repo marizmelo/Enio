@@ -2432,6 +2432,11 @@ always-on detector that is not whisper -- keeping the mic hot through
 the big model's own transcriber is the wrong tool and the wrong
 battery bill).
 
+(The wake word was built in December 2026, and with whisper: "The wake
+word" near the end of this file says what changed about that reasoning.
+Stopping a reply by voice was built the same day, without the echo
+cancellation this asks for: "Stop, said aloud" at the end says how.)
+
 ---
 
 ## The trigger model: tasks fold into automations, skills become visible (August 2026)
@@ -8578,7 +8583,8 @@ buttons into a menu (the row scrolls sideways instead).
 
 **Open:** whether the window is ever served to a phone at all. The agent
 listens on loopback and the window's address for it is a constant, so
-today a phone reaches this only through something a person sets up. The
+today a phone reaches this only through something a person sets up. (Answered
+in December 2026: "Enio from a phone", at the end of this file.) The
 layout was checked in a browser against a scratch agent, at 375, 700,
 768, 1000 and 1280 wide; the packaged window was not rebuilt.
 
@@ -12488,3 +12494,345 @@ to three letters behind its "measured here" badge and left a downloadable
 model with no name at all, which nobody had seen because that dialog was
 only ever opened wide. The badge is not drawn in a narrow window and the
 second kind of row wraps.
+
+---
+
+## The wake word (December 2026)
+
+The owner asked for a start command: "hey Enio, Hello Enio, Enio, to
+activate automatically, like a real assistant". The voice entry above had
+declined one until there was "an always-on detector that is not whisper",
+on two grounds: the wrong tool, and the wrong battery bill. It is built,
+with whisper, and both grounds were looked at again before it was.
+
+**The bill.** That sentence was written when a pass through the transcriber
+paid a second of process startup. The worker has been resident since, and a
+pass is the encoder once: measured here on the M4, 0.25 s for an utterance
+that is not the phrase and 0.45 s for one that is (the second pass reads
+what followed it). And the microphone was never going to be "hot through"
+it: the recorder already cuts speech into utterances with a level check
+that costs nothing, so a quiet room asks no model anything, and a room
+that talks asks once per utterance, one at a time, with the newest kept
+and the rest dropped. What stays true is the half gigabyte of weights held
+for as long as the switch is on, which is why it is a switch and why it is
+off.
+
+**The tool.** As a transcriber it IS the wrong tool, and measuring that is
+what shaped the design. Six system voices saying the three phrases, read
+back with no help: "Hey Anio", "Hello NEO", "NEO.", "Hey Inio", "Hello,
+Unio.", "See you in the next video.", and for one voice the word "eating"
+some three hundred times. Told the name in a prompt (five wordings tried)
+it wrote "Enio" every time it was said alone, and also for "India", "Neo",
+"And you?", "Hey you", "Video" and "Yeah" in one voice or another; one
+wording was written back whole for every clip of noise; and all five
+dropped the name from "Enio, what time is it?", so a request said in one
+breath with the bare name was never a wake. A transcript is the decoder's
+one best guess and the prompt is a thumb on that guess; neither is a
+measurement of whether the phrase was said.
+
+So the decoder is not asked what was said. It is handed each phrase of
+the closed list ("Enio", "Hey Enio", "Hello Enio", the last two with and
+without a comma) and asked how likely those tokens are as the opening of
+the audio: one pass of the encoder, five short passes of the decoder,
+nothing generated. Woken when the name's two tokens have a mean
+log-probability over a floor and, for a phrase with a greeting, the
+greeting's are over theirs. It is the move the rest of this project makes
+(a choice from a short closed list in place of open generation), applied
+to audio. On the first six voices every one of 30 wake clips scored above
+every one of 90 near-misses; over sixteen voices the two overlap at the
+edges, and the floor (-5.2) was put in the gap: the phrases woke it in 85
+clips of 96, other speech and noise in 2 of 522, a request said in the
+same breath was kept in 45 of 48, none was invented after a bare phrase in
+48, and a check took 0.29 s on average (at a floor of -4.9, the first run:
+80 of 96 and 1 of 522). The eleven misses were five of the older synthetic
+voices (Kathy, Ralph, Eddy, Sandy, Grandpa), six of them the bare name,
+down to -7.53. Both clips that woke it wrongly were Fred, the most robotic
+voice: "Hello, any update?" at -4.50, and "Henny, oh", written into the
+bench as the nearest thing to the phrase, at -5.12 as "Hey Enio". No floor
+separates those from the misses; a floor is a trade, and this one was set
+on clips nobody will ever say.
+
+What follows the phrase is transcribed with the phrase forced as the
+transcript's opening (`prefix`), so the decoder writes only the rest. Two
+things found doing it. Given a bare "Hello Enio" and the recorder's second
+of trailing silence, it wrote "Hello Enio" again as the rest, nine clips
+of sixteen: a phrase said back is taken off. And the default decode walks
+up five temperatures when a pass looks poor, which is what a clip that is
+all wake phrase looks like; one temperature keeps the check at 0.45 s
+where it had been 1.3.
+
+**Tried and left out.** Scoring under the Portuguese language token as
+well, for a name said the Portuguese way: lower for the Portuguese voices'
+own clips nearly everywhere. Other spellings of the name scored beside it
+("Ênio", "Ennio"): little gained, and "Emilio" and "Gênio" came up to the
+floor. A likelihood ratio against the free transcript in place of an
+absolute floor: overlapped where the absolute score did not. A dedicated
+keyword model (sherpa-onnx's open-vocabulary spotter is the candidate):
+not tried. It is a new dependency and a download, the main window's policy
+does not allow the WebAssembly it would run on, and whether it hears a
+name no English model was trained on is as unknown as it was for whisper
+before the afternoon above. If the scorer turns out badly on real voices
+that is what to try next, and the loop takes any `check` that answers
+`{ woke, rest }`.
+
+**In the window.** The loop has a second resting place, armed, and the
+half-duplex rule holds in it: muted while Enio reads anything aloud (its
+own "Enio" must not wake it), while a message is dictated and while a
+meeting records. The request's first words survive a pause after the
+phrase because the recorder is not paused for the check or for the chime,
+which is why the chime is 140 ms: under the recorder's onset debounce, so
+it cannot be taken for speech. A conversation goes back to armed after
+eight seconds with nobody speaking. With the wake word on, the control is
+drawn in the message box whenever no face is on screen, including where a
+face is installed and hidden: until now that combination had no control at
+all, which was fine while no microphone could be open in it.
+
+**Not known, and it is most of what matters.** Every clip was a synthetic
+voice, clean, at full level. Nobody's own voice has been scored, nor any
+voice across a room, over music, a television or a second person talking.
+The Portuguese voices were heard in 7 clips of 16, and the owner may well say
+the name that way. In the window it was driven in a plain browser with a
+stand-in microphone that plays clips into the real recorder, against a
+scratch agent: never the Electron window, never a real microphone, never
+with the face shown. Hours of an ordinary day in a room, counted for false
+wakes, is the measurement that says whether the floor is right, and
+nobody has made it. `scripts/wake-bench.py` takes recordings;
+`ENIO_WAKE_FLOOR` moves the floor; the window logs each check's score.
+
+Declined: waking on the name anywhere in a sentence ("I told Enio to do
+it" scored well under the floor at the start and should); a spoken "stop"
+while Enio speaks (declined here on the morning of the 13th, built that
+afternoon: next entry); bringing the
+window to the front on a wake; a tool, a step or a schedule that arms it;
+and keeping what was heard, for tuning or anything else.
+
+---
+
+## Stop, said aloud; Esc; and the wake word on with the face (December 2026)
+
+Three asks from the owner within an hour of the wake word working: "need a
+way to interrupt or ask to stop", "ESC to interrupt/stop audio too", and
+"make wake mode on by default when avatar is activated", then a fourth,
+that the bottom of the avatar should switch between the wake word and
+manual listening.
+
+**Stop by voice.** The voice entry declined barge-in until there was
+reference-signal echo cancellation, and the wake word's entry declined a
+spoken stop that morning for the same reason. What both were guarding is
+one failure: an open microphone under Enio's voice hands the transcriber
+Enio's own sentences and the agent answers itself. The wake word's scorer
+changes what an open microphone costs. Nothing heard while Enio answers is
+transcribed: each utterance is put to one question from a closed list,
+whether it began with "stop" or the wake phrase, and is forgotten. So the
+failure that remains is smaller in kind. Enio's voice cannot become a
+request; the worst it can do is score as the word and stop itself. That is
+a nuisance with a switch, where the other was the reason the mode was
+half-duplex, and the half-duplex rule is kept in the sense it was written
+for.
+
+What is not solved is hearing the word. With Enio's voice loud in the
+microphone the recorder's level check never finds the end of an utterance
+and "stop" is not cut out at all; the window asks Chromium for echo
+cancellation and whether that takes Enio's voice out is not known. Speech
+has played through one audio context since November, which is the same-page
+case the canceller is for, and the old entry's objection was written when
+it played through a new element per sentence. Nobody has tried it on a
+speaker. Where it fails this is the click and Esc again, with one request
+per sentence of Enio's own speech to the scorer for nothing.
+
+Measured with clips (`scripts/wake-bench.py --stop`): told to stop, it
+stopped in 138 clips of 144: the word alone or after "okay" or "please" in
+94 of 96, the name or "Enio, stop" in 44 of 48. Of 256 sentences of the
+kind a reply is made of, none stopped it (the nearest, "To stop the
+server, press…", scored -3.75 against a floor of -3.2). Of 33 clips of
+Enio's own voice, two did, both written to: a reply that opens "Stop by
+the store" and one that opens "Enio is". Other speech and noise stopped it
+in 3 of 522, all taken for the wake phrase ("India" twice, which the wake
+bench had not woken on: these clips carry the recorder's pre-roll and
+those did not). A word that sounds like it, said alone, stopped it in 31
+of 112. With Enio's voice mixed under the word at what a canceller might
+leave (RMS 0.004, 0.008 and 0.014, the word at 0.05) it stopped in 43, 40
+and 36 of 48, where clean it was 46; at 0.015 the recorder calls Enio's
+voice speech and the word is never cut out. A check took 0.35 s.
+
+Choices made on the way. The word alone or after "okay" or "please", and
+the wake phrase, which over a reply means the same thing; not "cancel",
+"quiet", "wait" or "enough", each of which is a word a reply's listener
+says to the room. A near word said alone ("top", "stock") and a sentence
+that opens with it ("stopped by the store") do stop it: an end-of-phrase
+check would have told those apart and would have thrown out "stop it" and
+"stop talking" with them. What follows the word or the phrase is not sent
+("Enio, what about tomorrow?" over a reply only stops it): a transcript of
+it would hold Enio's own words, and that is the old failure by another
+door. The recorder ends an utterance after 450 ms of quiet and keeps one
+of 250 ms while it listens this way, where a request needs a second and
+400 ms: "stop" is barely longer than the onset debounce and was dropped as
+a cough, and the hang is how long Enio talks on. No sound says it stopped;
+the silence does. A dictation and a meeting stay a muted microphone.
+
+**Esc.** It already stopped the sentence being read, and to the owner it
+did nothing, because the reply went on arriving and the next sentence was
+read. It is now the same act as the word: the pill's interrupt in a
+conversation, and for a reply being read as it is written the Stop button
+and the speech together. Considered: silence the rest of the reply and let
+the text finish. Declined because a person who says stop to an assistant
+doing the wrong thing means the doing, and because two meanings for one
+key by context is what "the state pill interrupts, × ends" was written to
+get away from. A reply that is not being read aloud is not touched by Esc:
+nobody asked, and Esc closing a dialog over a long answer must not cost
+the answer (the key is also ignored while a dialog or menu is open, and in
+the terminal).
+
+**On with the face.** The wake word was off until turned on in Settings,
+and the notes said so in the words "off until a person turns it on". The
+owner's ask replaces that default, not the rule under it: the microphone
+is still opened only by a person's act, and turning the face on is one.
+The face is where the open microphone is said and where its switch now
+is. The choice is three-valued so that the cases come out right: nothing
+chosen goes by the face; "off" holds over the face and across a relaunch
+(or the face would reopen the microphone at every launch on somebody who
+closed it); picked under the face it does not outlive the face; and only
+the switch in Settings makes it listen with no face on screen. One thing
+this costs: the first time somebody turns the face on, macOS asks for the
+microphone, where before the face asked for nothing until Talk.
+
+**The switch under the face.** Two icons in the thumbnail, two words in
+the panel: Wake word, Manual. "Manual" and not "Talk", because the button
+above it reads Talk in that mode and two controls with one word is the
+confusion the face's own notes are about.
+
+Not built: a spoken stop for a reply nobody started a conversation for
+with the wake word off (there is no microphone open to hear it); "stop"
+ending the conversation and not only the reply; a word for "go on".
+
+## Enio from a phone: reach, and no second way to act (December 2026)
+
+The owner drew an "agent control layer": one tool interface over three
+backends (the accessibility tree, VNC or RDP, a USB KVM box), and asked
+for Enio to work the way Chrome Remote Desktop does: from anywhere, with
+the computer at home doing the work. Asked four things, they chose a
+phone app as the client, plans they approve as the way Enio acts, the
+logged-in desktop as the only screen, and screenshots in the conversation
+as the way to see it.
+
+With those answers the layer in the drawing needed almost no code. Its
+first backend is what Enio has: plan steps that click, type and press by
+name, `take_screenshot`, and approval over HTTP. What was missing was
+reach, in four places: the agent died with the window; the window's
+address for the agent was a constant in thirty-three files; a picture
+reached the window only through the Mac app's own bridge; and there was
+one key.
+
+**What was built.** `lib/host.js` is the one file of the window that says
+where the agent is and what key goes with it (a test reads the sources).
+`GET /files/preview` hands out a picture's bytes. The Mac app can stay up
+with its window closed, opens at login, and starts the agent again when
+it exits (`desktop/background.js`). A device has a key of its own
+(`src/auth.ts`, `/devices`), handed over once as a QR code. And `mobile/`
+is a Capacitor project that builds the window's own sources.
+
+**Considered and declined.**
+
+- *VNC or RDP as a second backend.* It reaches what accessibility cannot:
+  the login window, another machine. Both were answered out of scope, and
+  a frame buffer is pixels: acting through it is clicking by coordinate,
+  which this file has declined more than once. It becomes worth building
+  when the owner asks for the lock screen or a second machine by name.
+  Where it would attach is `compileAction` in `src/tools/ax.ts`, where a
+  named step becomes the script that runs, with a target on the plan
+  saying which machine. A plan would still be what is approved.
+- *A USB KVM box.* The same, one level down: it works before the
+  operating system does (BIOS, FileVault's unlock). It needs hardware
+  nobody here has. Worth it only for a machine that must be brought back
+  from a reboot with nobody near it.
+- *An unlock tool that types the login password from the keychain.* It
+  was in the notes the owner pasted. Declined with the lock screen: a
+  tool that holds the login password is the widest thing on the machine,
+  and "the model cannot read it" is a claim about every tool beside it.
+- *Chrome Remote Desktop as a backend.* It has no interface for a third
+  party to send input or read frames; it is an app for a person. It stays
+  what it is: the owner's own way to drive the Mac by hand, and the way
+  past a locked screen.
+- *A relay of Enio's own, or an account with Enio.* What a Google account
+  does for Chrome Remote Desktop is two jobs. Finding the computer and
+  getting through the router is Tailscale's here; proving the device is
+  the device key's. A relay would be a server to run and to trust, and
+  "nothing of Enio's is on the open internet" would stop being true.
+- *Binding the agent wider for the phone.* The remote access page's
+  Tailscale advice was `ENIO_AGENT_HOST=0.0.0.0` and plain http. iOS and
+  Android refuse plain http to another device, and a key sent in the
+  clear on a network is a key anybody on it can read. `tailscale serve`
+  puts HTTPS in front and leaves the agent on loopback.
+- *launchd for the agent.* macOS charges Accessibility, Automation and
+  Screen Recording to the process tree that was granted them
+  ("Accessibility belongs to the process tree, not the toggle"). A
+  `node` born of launchd would need grants of its own and fail silently
+  until it had them. So the Mac app is the thing that stays up.
+- *A second layout for the phone.* Declined before, and again: the tabs
+  under 900 wide and the checks at 375 were already there. The phone
+  build is the same tree with another entry file.
+- *A device key that can do less.* A read-only key, or one that cannot
+  approve, was considered. Approving is the point of the phone, and any
+  key that can send a message can have the coder run a command. The one
+  thing held back is `/devices`, so a stolen phone cannot make itself a
+  second key; the docs say that this is a guard and not a wall, and to
+  rotate Enio's own key when somebody else may have used the phone.
+- *A push notification for a waiting plan.* It needs Apple's and Google's
+  servers and something of Enio's to call them. The computer never calls
+  the phone; a waiting plan is found when the app is opened.
+
+**The locked screen is said, not handled.** A capture of a locked Mac
+succeeds, and the reading is of a lock screen told to the person as their
+desktop. `take_screenshot` asks first (`scripts/ax_bridge.py locked`, the
+session dictionary, no permission needed) and says the screen is locked.
+A plan step that fails while it is locked says the lock may be why.
+Nothing is refused ahead of time: which steps work under a lock is not
+known.
+
+**Two things found on the way.** A screenshot had not been drawn in the
+Mac app since the asset store: the tool handed the widget the file's bare
+name, and the file is in the turn's folder. And with no bridge every Copy
+button ticked and copied nothing, and every link did nothing
+(`lib/outside.js`).
+
+**Seen.** In a plain browser at 375 wide against a scratch agent and a
+stand-in model: paired by a pasted code, a reply, a screenshot drawn
+through the new route, a plan reviewed and run and its outcome written
+into the conversation, Forget this computer; and with curl, a device's
+key refused on `/devices` and refused everywhere once removed. In the iOS
+Simulator against the same agent: paired by typing the address and the
+key, the pairing still there after a relaunch, a reply streamed, a
+screenshot drawn, the page clear of the status bar with the keyboard up.
+
+**Not seen.** A real phone. Anything through Tailscale: the address Enio
+suggests is read from `tailscale status --json`, which was never run
+here, and whether a streamed reply arrives intact through `tailscale
+serve` is unknown. The camera scan (the Simulator has none). The Android
+project, which was generated and never built. Opening at login, in any
+build: the installed app was not rebuilt, and the one login item macOS
+did show (next paragraph) was listed as not hidden, so `openAsHidden` may
+do nothing on macOS 26 and the window may open at login. And a Mac with
+its screen locked, which here has only ever answered "not locked".
+
+**Seen in the real dev window, and what it found.** With the switch on:
+the window closed and `/ping` went on answering; the agent killed with
+`kill -9` and answering again four seconds later, one agent, with its
+grants; the window drawn again by the Dock's reopen; the sleep assertion
+held and let go with the switch; the Remote access panel, an address
+saved, a pairing code drawn, the device removed. Two faults, neither of
+which a test could have seen. The switch registered
+`node_modules/electron/dist/Enio.app` as a login item: the dev bundle is
+renamed Enio, so `app.isPackaged` is true in a dev run, and at login that
+item would have opened Electron's welcome window. Only an app that was
+not handed to Electron as an argument registers itself now (`INSTALLED`
+in `desktop/main.js`). And a second launch did nothing with the window
+closed, because the handler returned when there was no window; it draws
+one. Removing a device is one press with no question, which was left:
+it takes a key away and pairing again gives it back.
+An unsigned Simulator build cannot use the keychain and forgets its
+pairing at every launch; that was the first thing the Simulator showed,
+and a signed build is the fix.
+
+**Not built:** attaching a photo from the phone, dictation and the face
+there, a notification for a waiting plan, the phone app in a store, any
+of it on Linux or Windows as the computer.

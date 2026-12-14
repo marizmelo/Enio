@@ -473,7 +473,9 @@ async function main(): Promise<void> {
       }
       const all = acc.listAccounts();
       if (all.length === 0) {
-        console.log("No accounts connected. Open the app → Connections → Accounts, or see docs/accounts.md.");
+        // None ships: the address Enio sends from is one each person makes
+        // for it, so "none" here is the state of every new install.
+        console.log("No accounts connected, and none comes with Enio. In the app, Settings connects an address of Enio's own and Connections connects yours. See docs/accounts.md.");
         break;
       }
       const dflt = acc.defaultAccountId();

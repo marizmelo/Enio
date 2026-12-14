@@ -7,7 +7,7 @@
  * a tool that does not exist.
  */
 
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken, hasBridge } from "./host.js";
 
 const EMPTY = { tools: [], skills: [], agents: [], servers: [], files: [] };
 
@@ -17,8 +17,8 @@ const EMPTY = { tools: [], skills: [], agents: [], servers: [], files: [] };
  *  Off had no caller for a long while: the consent was one click to give
  *  and took a hand-edited file to take back. */
 export async function setDesktopControl(enabled) {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}/settings/desktop`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}/settings/desktop`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -34,17 +34,41 @@ export const enableDesktopControl = () => setDesktopControl(true);
 
 export async function fetchCapabilities() {
   try {
-    const token = await window.maple?.getToken();
-    const res = await fetch(`${AGENT_BASE}/capabilities`, {
+    const token = await agentToken();
+    const res = await fetch(`${agentBase()}/capabilities`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return EMPTY;
-    return { ...EMPTY, ...(await res.json()) };
+    const all = { ...EMPTY, ...(await res.json()) };
+    return hasBridge() ? all : fromAfar(all);
   } catch {
     // The menus just come up empty. This is a nicety on top of a chat box that
     // works without it, so a failure here must not surface as an error.
     return EMPTY;
   }
+}
+
+/**
+ * What the agent can do, as a window that is not on its computer may offer
+ * it (the phone app, a browser).
+ *
+ * The agent answers for the computer it runs on: it can transcribe, it has
+ * a face, it can listen for its name. Each of those is drawn by the Mac
+ * app with that computer's microphone, files and second window, and none
+ * of them has been made to work from anywhere else. Offered there, each is
+ * a button that does nothing. So they are taken out of what the window is
+ * told, in the one place it is told, and every control that asks "can
+ * Enio do this" hides itself as it does for an agent that cannot.
+ *
+ * Reading a reply aloud stays: the clip is made by the agent and played by
+ * the page, with nothing of the computer's in between.
+ */
+export function fromAfar(capabilities) {
+  const rest = { ...capabilities };
+  delete rest.avatar;
+  delete rest.voice;
+  const speech = capabilities?.voice?.speech;
+  return speech ? { ...rest, voice: { speech } } : rest;
 }
 
 /**

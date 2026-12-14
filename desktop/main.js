@@ -9,7 +9,7 @@
 "use strict";
 
 const {
-  app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, session, shell,
+  app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, session, shell,
   systemPreferences,
 } = require("electron");
 const path = require("node:path");
@@ -20,6 +20,7 @@ const os = require("node:os");
 const { createTerminals } = require("./terminal");
 const { watch: watchTerminals } = require("./terminal-watch");
 const { readAppearance, writeAppearance } = require("./appearance");
+const { readBackground, writeBackground, restartDelay } = require("./background");
 
 // The parent project (../ from this folder) is where `node dist/index.js ...`
 // lives. It must already be built (`npm run build` there) — this app is only
@@ -434,6 +435,7 @@ function spawnBackend(args, label) {
     if (!shuttingDown && lastStatus.phase === "ready") {
       sendStatus("failed", `${label === "model" ? "Model" : "Agent"} server stopped unexpectedly (code ${code}).`);
     }
+    bringBack(`${label} exited`);
   });
 
   child.on("error", (err) => {
@@ -609,6 +611,43 @@ async function startBackends() {
 }
 
 /**
+ * A backend that stopped is started again, while Enio is kept running in
+ * the background and only then.
+ *
+ * With a window open and somebody at it, a stopped agent is a status they
+ * can read and act on. Kept running for a phone, there is nobody: the
+ * agent is the one thing that has to be there, and the person who would
+ * restart it is somewhere else. startBackends is asked, which looks before
+ * it starts anything, so a server that is still up is left alone.
+ */
+let restarts = [];
+let restartTimer = null;
+// A start takes as long as a model takes to load, and a child can exit
+// during it: one start at a time, or two agents race for the one port.
+let bringing = false;
+function bringBack(why) {
+  if (!keepRunning || shuttingDown || restartTimer || bringing) return;
+  const wait = restartDelay(restarts, Date.now());
+  if (wait === null) {
+    console.error(`[launcher] ${why}; not started again: it has stopped too often in the last ten minutes`);
+    return;
+  }
+  console.log(`[launcher] ${why}; starting it again in ${wait / 1000}s`);
+  restartTimer = setTimeout(() => {
+    restartTimer = null;
+    if (shuttingDown || !keepRunning) return;
+    restarts = [...restarts, Date.now()].slice(-10);
+    bringing = true;
+    startBackends()
+      .catch((err) => console.error("[launcher] could not be started again:", err))
+      .finally(() => {
+        bringing = false;
+      });
+  }, wait);
+  restartTimer.unref?.();
+}
+
+/**
  * Keep the status honest after startup.
  *
  * It was latched: startBackends ran once, and the only thing that could change
@@ -659,6 +698,9 @@ function watchBackends(toolCount) {
         "failed",
         `${!model ? "Model" : "Agent"} server is not responding.`,
       );
+      // One this app did not start has no child to exit, so this is the
+      // only place its going is seen.
+      bringBack(`${!model ? "model" : "agent"} server not responding`);
     }
   }, 5000);
   // Never hold the app open on its own account.
@@ -1975,6 +2017,68 @@ ipcMain.handle("request-accessibility", async () => {
   return { granted, opened };
 });
 
+// Kept running with the window closed, and started at login (background.js).
+const BACKGROUND_PATH = path.join(DATA_DIR, "background.json");
+let keepRunning = readBackground(BACKGROUND_PATH, fs);
+let awake = null;
+
+/**
+ * Makes the system agree with the setting: the login item, and the Mac
+ * held awake. The display may still sleep; it is the machine that has to
+ * stay reachable.
+ *
+ * The login item is set for the packaged app only. Unpackaged, the program
+ * that would be registered is Electron itself, opened at login with no
+ * idea what to run.
+ */
+// Whether this is the app a person installed, which is the only thing that
+// may be registered to open at login. Not `app.isPackaged` alone: that asks
+// whether the executable is called "electron", and the dev bundle is renamed
+// Enio so macOS shows the right name (scripts/name-dev-bundle.mjs). Read
+// that way, turning the switch on in a dev run registered
+// node_modules/electron/dist/Enio.app as a login item, which at login opens
+// Electron's own welcome window and no Enio. `defaultApp` is set when the
+// app was handed to Electron as an argument (`electron .`).
+const INSTALLED = app.isPackaged && !process.defaultApp;
+
+function applyBackground() {
+  if (keepRunning && awake === null) awake = powerSaveBlocker.start("prevent-app-suspension");
+  if (!keepRunning && awake !== null) {
+    powerSaveBlocker.stop(awake);
+    awake = null;
+  }
+  if (!INSTALLED) return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: keepRunning, openAsHidden: keepRunning });
+  } catch (err) {
+    console.error("[background] the login item could not be set:", err);
+  }
+}
+
+const backgroundState = () => ({ on: keepRunning, atLogin: INSTALLED });
+ipcMain.handle("get-background", () => backgroundState());
+ipcMain.handle("set-background", (event, on) => {
+  if (!fromWindow(event)) return backgroundState();
+  try {
+    keepRunning = writeBackground(BACKGROUND_PATH, fs, on === true);
+  } catch (err) {
+    // Held for this session even when it could not be kept.
+    keepRunning = on === true;
+    console.error("[background] could not be saved:", err);
+  }
+  applyBackground();
+  return backgroundState();
+});
+
+/** True when macOS opened the app at login and not a person. */
+function openedAtLogin() {
+  try {
+    return app.getLoginItemSettings().wasOpenedAtLogin === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * One instance, because a second one is never what was meant.
  *
@@ -1988,7 +2092,13 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
+    // Kept running with its window closed, Enio is still this instance: a
+    // second launch has to draw the window again, or opening Enio from a
+    // terminal did nothing at all.
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      if (app.isReady()) createWindow();
+      return;
+    }
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
@@ -2042,7 +2152,10 @@ app.whenReady().then(() => {
   );
 
   createTray();
-  createWindow();
+  applyBackground();
+  // Opened by the login item, Enio is wanted running and not in front: the
+  // menu bar item is how its window is asked for.
+  if (!(keepRunning && openedAtLogin())) createWindow();
   bootLauncher();
 
   app.on("activate", () => {
@@ -2051,6 +2164,9 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  // Kept running, the agent outlives its window: that is the setting. Quit
+  // is still what stops everything (before-quit, below).
+  if (keepRunning) return;
   stopBackends();
   if (process.platform !== "darwin") app.quit();
 });

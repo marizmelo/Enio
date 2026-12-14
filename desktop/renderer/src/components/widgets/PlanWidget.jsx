@@ -10,8 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "@/lib/host";
 
 const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python" };
 
@@ -91,8 +90,8 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
   const edited = asRun(steps) !== asRun(proposed);
 
   const post = async (path, body) => {
-    const token = await window.maple?.getToken();
-    const res = await fetch(`${AGENT_BASE}${path}`, {
+    const token = await agentToken();
+    const res = await fetch(`${agentBase()}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

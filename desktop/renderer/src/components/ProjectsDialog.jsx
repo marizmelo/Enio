@@ -22,6 +22,7 @@ import {
   openProject,
   updateProject,
 } from "@/lib/projects";
+import { hasBridge } from "@/lib/host";
 
 const TYPES = ["general", "code", "planning"];
 
@@ -216,9 +217,12 @@ export function ProjectsDialog({ open, onOpenChange, activeId, onOpened, onClose
       <div className="flex flex-col gap-1.5">
         <span className="flex items-center justify-between text-xs text-muted-foreground">
           Attached files and folders
-          <Button size="sm" variant="outline" className="h-6 gap-1 px-2 text-xs" onClick={pickPaths}>
-            <FolderPlus className="size-3" /> Add…
-          </Button>
+          {/* A folder is picked on the computer it is on. */}
+          {hasBridge() && (
+            <Button size="sm" variant="outline" className="h-6 gap-1 px-2 text-xs" onClick={pickPaths}>
+              <FolderPlus className="size-3" /> Add…
+            </Button>
+          )}
         </span>
 
         {detail.attachments.length === 0 && pending.length === 0 && (

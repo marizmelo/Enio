@@ -124,6 +124,15 @@ a folder from anywhere on disk to a
 [conversation](chatting.md#files-and-attachments) or a [project](projects.md):
 the file tools then read and write there too.
 
+## An address for Enio (optional)
+
+Enio can have an email address and a calendar of its own: what it sends
+from, and what it can be invited to. None comes with it. If you want one,
+make a new Google account for Enio and connect it under **Settings → Connect
+Enio's account**; [Accounts](accounts.md#an-address-for-enio) has the steps.
+Skip it and nothing else changes: Enio works without any account, and your
+own connect under **Connections** whenever you like.
+
 ## What Enio found on this computer
 
 **Settings → This computer** lists, job by job, the places a thing could be

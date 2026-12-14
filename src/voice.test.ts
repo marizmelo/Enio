@@ -191,3 +191,25 @@ test("what it cannot read, or has nothing to cut from, comes back as it was", as
   eightBit.writeUInt16LE(8, 34);
   assert.equal(trimSilence(eightBit), eightBit, "a format it does not know");
 });
+
+test("a wake answer is held to its shape, and stop is part of it only when asked", async () => {
+  const { wakeAnswerFrom } = await import("./voice.js");
+  // Another process's JSON: woken and stopped each need the literal true.
+  assert.deepEqual(wakeAnswerFrom({ woke: true, phrase: "Hey Enio", score: -2, rest: " hi " }), {
+    woke: true,
+    phrase: "Hey Enio",
+    score: -2,
+    rest: "hi",
+  });
+  assert.equal(wakeAnswerFrom({ woke: "true", phrase: "Hey Enio" }).woke, false);
+  assert.equal("stop" in wakeAnswerFrom({ woke: false, stop: true }), false, "nobody asked whether it was told to stop");
+
+  const told = wakeAnswerFrom({ woke: false, stop: true, stopScore: -0.3 }, { stop: true });
+  assert.equal(told.stop, true);
+  assert.equal(told.stopScore, -0.3);
+  for (const raw of [null, {}, { stop: "true" }, { stop: 1 }, "stop"]) {
+    assert.equal(wakeAnswerFrom(raw, { stop: true }).stop, false);
+  }
+  // Heard over Enio's own voice, what followed the phrase is nobody's request.
+  assert.equal(wakeAnswerFrom({ woke: true, phrase: "Enio", rest: "what about tomorrow" }, { stop: true }).rest, "");
+});

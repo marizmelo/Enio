@@ -21,6 +21,7 @@
 // Relative, not the @/ alias: this module is imported by the node test
 // suite, which has no bundler to resolve aliases.
 import { WARM_MS, createPrimer, outputContext } from "./audio-out.js";
+import { agentBase, agentToken } from "./host.js";
 
 /**
  * How many sentences to synthesise ahead.
@@ -178,8 +179,8 @@ export function clearSpeechSink(which) {
 export function warmVoice() {
   (async () => {
     try {
-      const token = await window.maple?.getToken();
-      await fetch("http://127.0.0.1:8787/v1/audio/warm", {
+      const token = await agentToken();
+      await fetch(`${agentBase()}/v1/audio/warm`, {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -202,8 +203,8 @@ export function stopSpeaking() {
 }
 
 async function synthesise(text) {
-  const token = await window.maple?.getToken();
-  const res = await fetch("http://127.0.0.1:8787/v1/audio/speech", {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}/v1/audio/speech`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

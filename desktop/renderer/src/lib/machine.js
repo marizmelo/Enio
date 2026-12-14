@@ -4,11 +4,11 @@
  * page opens and not kept, because the answer follows what is connected
  * and switched on at that moment.
  */
-const AGENT_BASE = "http://127.0.0.1:8787";
+import { agentBase, agentToken } from "./host.js";
 
 export async function getMachine() {
-  const token = await window.maple?.getToken();
-  const res = await fetch(`${AGENT_BASE}/machine`, {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}/machine`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   const body = await res.json().catch(() => ({}));

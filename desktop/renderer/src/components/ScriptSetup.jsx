@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { saveScript, scriptSource } from "@/lib/accounts";
+import { openExternal } from "@/lib/outside";
 
 /**
  * Connecting Google by deploying a script, rather than registering an app.
@@ -53,7 +54,7 @@ export function ScriptSetup({ grants, owner, label, onConnected, onError }) {
           1. Copy the code below, then open{" "}
           <button
             className="underline hover:text-foreground"
-            onClick={() => window.maple?.openExternal?.("https://script.new")}
+            onClick={() => openExternal("https://script.new")}
           >
             script.new
           </button>{" "}
@@ -81,7 +82,7 @@ export function ScriptSetup({ grants, owner, label, onConnected, onError }) {
       <button
         className="text-[11px] text-muted-foreground underline hover:text-foreground"
         onClick={() =>
-          window.maple?.openExternal?.(
+          openExternal(
             "https://github.com/marizmelo/Enio/blob/master/docs/accounts.md#connecting-with-a-script",
           )
         }

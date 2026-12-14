@@ -97,6 +97,7 @@ and old variables still work.
 | `ENIO_TESSERACT_LANG_PATH` | unset — a folder to read OCR language data from, in place of the copy installed with Enio |
 | `ENIO_VISION_KEEP_ALIVE` | `0` — unload immediately after answering |
 | `ENIO_VOICE_MODEL` / `ENIO_VOICE_MODEL_FAST` | `mlx-community/whisper-small-mlx` for both — the dictation model, and the one used for the passes made while you are still speaking |
+| `ENIO_WAKE_FLOOR` | unset, which is the built-in `-5.2` — how sure the [wake word](chatting.md#wake-word) has to be, as a log-probability: nearer zero is stricter. Lower it a little at a time (`-5.8`, `-6.5`) if your "Hey Enio" is not heard; raise it (`-4.5`) if other words wake it |
 | `ENIO_VOICE` | unset — a macOS system voice for `say`, not dictation. Replies are read by the built-in voice, which `ENIO_TTS_VOICE` picks, so this one changes nothing you hear |
 | `ENIO_TTS` / `_MODEL` / `_VOICE` | speech |
 | `ENIO_AVATAR` | a GLB to use as the app's face, when it is not the default or the one you installed with `enio avatar use` (see [Avatar](avatar.md)) |

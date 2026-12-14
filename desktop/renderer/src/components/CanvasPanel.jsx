@@ -27,6 +27,7 @@ import { NoteComments } from "@/components/NoteComments";
 import { createThread, transformSelection } from "@/lib/notes";
 import { readSkillSource, saveSkillSource } from "@/lib/skills";
 import { getApps, openInEditor, setEditor } from "@/lib/computer-apps";
+import { copyText } from "@/lib/outside";
 
 /**
  * The canvas: a generated file, pinned beside the conversation.
@@ -793,7 +794,7 @@ export function CanvasPanel({ path, rev, full, onToggleFull, onClose, onDiscarde
             className="h-7 gap-1 px-2 text-xs"
             title="Copy the whole document — e.g. to paste into a web app"
             onClick={async () => {
-              await window.maple?.copyText?.(buffer);
+              await copyText(buffer);
               flash("Copied.");
             }}
           >

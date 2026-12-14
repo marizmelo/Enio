@@ -1,4 +1,5 @@
 import { servingNow } from "./terminal.js";
+import { agentBase, agentToken } from "./host.js";
 
 /**
  * HTTP client for the agent endpoint. This is the only place the renderer
@@ -6,7 +7,6 @@ import { servingNow } from "./terminal.js";
  * chat traffic.
  */
 
-const AGENT_BASE = "http://127.0.0.1:8787";
 const MODEL_ID = "enio";
 
 /**
@@ -135,21 +135,20 @@ export function parseSseEvent(block) {
 }
 
 /**
- * The token is fetched lazily and cached, but a null result is NOT cached: on a
- * cold start the file is written only once the agent server boots, so an early
- * miss has to be retried rather than remembered.
+ * The key is asked for on every request and never kept here: on a cold
+ * start the file is written only once the agent server boots, so an early
+ * miss has to be retried, and off the Mac the key is a pairing's, which a
+ * person can take away and give again while the page is open.
  */
-let cachedToken = null;
 async function authHeaders() {
-  if (!cachedToken) {
-    try {
-      cachedToken = await window.maple?.getToken();
-    } catch {
-      cachedToken = null;
-    }
+  let token = null;
+  try {
+    token = await agentToken();
+  } catch {
+    token = null;
   }
   const headers = { "Content-Type": "application/json" };
-  if (cachedToken) headers.Authorization = `Bearer ${cachedToken}`;
+  if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
@@ -187,7 +186,7 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
   if (learn) learnNext = null;
   const by = cloudNext && cloudNext.request === plain(asked?.content) ? cloudNext.by : null;
   cloudNext = null;
-  const res = await fetch(`${AGENT_BASE}/v1/chat/completions`, {
+  const res = await fetch(`${agentBase()}/v1/chat/completions`, {
     method: "POST",
     headers: await authHeaders(),
     body: JSON.stringify({

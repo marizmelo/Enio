@@ -29,6 +29,7 @@
   "build": {
     "appId": "dev.enio.desktop",
     "productName": "Enio",
+    "npmRebuild": false,
     "directories": {
       "output": "build"
     },
@@ -40,6 +41,7 @@
       "appearance.js",
       "terminal.js",
       "terminal-watch.js",
+      "background.js",
       "renderer/**/*"
     ],
     "mac": {
@@ -73,6 +75,7 @@
     "cmdk": "^1.1.1",
     "lucide-react": "^1.30.0",
     "node-pty": "^1.1.0",
+    "qrcode-generator": "2.0.4",
     "radix-ui": "^1.6.7",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

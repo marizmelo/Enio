@@ -9,6 +9,7 @@ import { recordTurn } from "./memory/traces.js";
 import { currentModelId } from "./model-settings.js";
 import { stem } from "./suggest.js";
 import { config } from "./config.js";
+import { screenLocked, withLockNote } from "./screen-lock.js";
 
 /**
  * Proposed actions, waiting for a person to say yes.
@@ -313,7 +314,9 @@ export interface ApprovalOutcome {
  */
 export async function approvePlan(
   plan: Plan,
-  opts: { saveAs?: string; safe?: boolean } = {},
+  // `locked` is the question "is the screen locked", asked only after a
+  // step has failed; a test gives its own answer.
+  opts: { saveAs?: string; safe?: boolean; locked?: () => Promise<boolean | null> } = {},
 ): Promise<ApprovalOutcome> {
   const steps = planSteps(plan);
   const results: StepResult[] = [];
@@ -323,11 +326,16 @@ export async function approvePlan(
     // Each step by its own kind: a plan may open an app with AppleScript and
     // then do the real work in Python, which is the point of having kinds.
     const run = await runScript(step.script, step.kind ?? "applescript");
-    results.push({ step: i + 1, summary: step.summary, output: run.output, ok: run.ok });
     if (!run.ok) {
+      // Approved from a phone, nobody may be at the computer. A locked
+      // screen is then the first thing to know about a step that failed,
+      // and the step's own error ("no window") does not say it.
+      const locked = await (opts.locked ?? screenLocked)().catch(() => null);
+      results.push({ step: i + 1, summary: step.summary, output: withLockNote(run.output, locked), ok: false });
       failed = true;
       break;
     }
+    results.push({ step: i + 1, summary: step.summary, output: run.output, ok: run.ok });
   }
 
   let savedAs: string | null = null;

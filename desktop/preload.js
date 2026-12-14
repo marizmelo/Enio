@@ -225,6 +225,18 @@ contextBridge.exposeInMainWorld("maple", {
     };
   },
 
+  /**
+   * Whether Enio is kept running with its window closed and started at
+   * login. Resolves { on, atLogin }: atLogin is false in a build that
+   * cannot register a login item (an unpackaged one).
+   */
+  getBackground() {
+    return ipcRenderer.invoke("get-background");
+  },
+  setBackground(on) {
+    return ipcRenderer.invoke("set-background", on === true);
+  },
+
   /** "system", "light" or "dark": how the window is drawn. */
   getAppearance() {
     return ipcRenderer.invoke("get-appearance");
