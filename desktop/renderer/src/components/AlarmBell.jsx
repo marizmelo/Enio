@@ -13,7 +13,9 @@ import { cn } from "@/lib/utils";
  *
  * Always there. It was drawn only while an alarm was set, so there was
  * nothing to press to set the first one, and the owner asked for it to be
- * visible and to add several by hand. With none set it is the clock alone;
+ * visible and to add several by hand. With none set it is the icon alone,
+ * like the buttons beside it (it said "Alarms" for a day; the owner asked
+ * for the icon only);
  * with some, the next one's time beside it.
  *
  * The form takes the time in words and the agent reads them, with the
@@ -167,16 +169,19 @@ export function AlarmBell({ ready }) {
           <button
             data-testid="alarm-bell"
             className={cn(
-              "flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] tabular-nums [-webkit-app-region:no-drag]",
-              isRinging
-                ? "border-destructive/60 bg-destructive/10 text-destructive"
-                : "border-border text-muted-foreground hover:bg-muted",
+              "flex shrink-0 items-center gap-1 text-[11px] tabular-nums [-webkit-app-region:no-drag]",
+              // The icon alone, as the record button beside it is, until
+              // something is set: then the next one's time is said too.
+              !first
+                ? "size-7 justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                : "rounded-full border px-2 py-0.5",
+              first && (isRinging ? "border-destructive/60 bg-destructive/10 text-destructive" : "border-border text-muted-foreground hover:bg-muted"),
             )}
             title={isRinging ? "An alarm is ringing" : alarms.length === 0 ? "Alarms and timers" : `${alarms.length} alarm${alarms.length === 1 ? "" : "s"} set`}
             aria-label="Alarms and timers"
           >
-            {isRinging ? <BellRing className="size-3 animate-pulse" /> : first?.timer ? <Timer className="size-3" /> : <AlarmClock className="size-3" />}
-            {isRinging ? "Ringing" : !first ? "Alarms" : nextIn !== null && nextIn < 3_600_000 && first.timer ? untilOf(first.at, now).replace(/^in /, "") : clockOf(first.at)}
+            {isRinging ? <BellRing className="size-3 animate-pulse" /> : first?.timer ? <Timer className="size-3" /> : <AlarmClock className={first ? "size-3" : "size-4"} />}
+            {isRinging ? "Ringing" : !first ? null : nextIn !== null && nextIn < 3_600_000 && first.timer ? untilOf(first.at, now).replace(/^in /, "") : clockOf(first.at)}
             {alarms.length > 1 && !isRinging ? ` +${alarms.length - 1}` : ""}
           </button>
         </DropdownMenuTrigger>

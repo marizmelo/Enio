@@ -214,6 +214,9 @@ export function StatusBar({
             {meeting.status === "transcribing" ? "transcribing…" : "writing notes…"}
           </span>
         )}
+        {/* Alarms and timers: what is set, a form to set another, and Stop
+            for one that is ringing. Always there, as the way to set one. */}
+        <AlarmBell ready={loaded && phase === "ready"} />
         <TipButton tip="Files" className="size-7" onClick={onFiles}>
           <FolderOpen className="size-3.5" />
         </TipButton>
@@ -248,9 +251,6 @@ export function StatusBar({
             <ScanFace className="size-4" />
           </TipButton>
         )}
-        {/* Alarms and timers: what is set, a form to set another, and Stop
-            for one that is ringing. Always there, as the way to set one. */}
-        <AlarmBell ready={loaded && phase === "ready"} />
         {/* Only when something is actually running. A process an agent started
             outlives its turn, so the one thing this bar must never do is let
             it run unseen -- but an always-present icon for the empty case
