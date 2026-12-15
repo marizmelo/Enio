@@ -151,39 +151,51 @@ export function writeStopSetting(on, storage = globalThis.localStorage) {
   }
 }
 
-// The chime is played into a microphone that is open: the loop does not
-// pause for it, so that a request begun straight after the phrase keeps its
-// first word. It therefore has to end before the recorder could take it for
-// speech, which needs three loud blocks in a row (ONSET_BLOCKS, about 256 ms
-// at 48 kHz). wake-word.test.ts holds this number under that one.
-export const CHIME_MS = 140;
+// The chime says "listening now": the loop closes the microphone, plays it,
+// and opens the microphone when it has ended (voice-loop.js). So nothing of
+// it is heard as speech, and it is as long and as loud as a cue has to be
+// to be noticed from across a room. The first one was 140 ms at a third of
+// this level, kept short and faint because it played into an open
+// microphone, and the owner's next request was for a chime.
+export const CHIME_MS = 300;
+// Quiet after the last note before the microphone opens: what the room
+// gives back of it.
+export const CHIME_TAIL_MS = 60;
+const CHIME_LEVEL = 0.22;
+// A suspended context is given this long to start before the chime is
+// scheduled anyway: its clock does not run until it has.
+const RESUME_MS = 250;
 
 /**
- * Two short rising notes: "I heard you, go on". Quiet, because it plays
- * beside a person about to speak. Never throws; a chime that cannot play
- * costs only the chime.
+ * Two rising notes: "I heard you, go on". Resolves when the chime has
+ * ended and the room has had a moment to go quiet, which is when the
+ * microphone may open. Never throws; a chime that cannot play costs only
+ * the chime, and resolves at once.
  */
-export function wakeChime(context) {
+export async function wakeChime(context, { later = setTimeout } = {}) {
   try {
     if (!context || context.state === "closed") return;
-    if (context.state === "suspended") context.resume().catch(() => {});
-    const now = context.currentTime;
-    const half = CHIME_MS / 2000;
+    if (context.state === "suspended") {
+      await Promise.race([context.resume(), new Promise((r) => later(r, RESUME_MS))]).catch(() => {});
+    }
+    const now = context.currentTime + 0.01;
+    const note = CHIME_MS / 2000;
     [660, 880].forEach((hz, i) => {
       const osc = context.createOscillator();
       const gain = context.createGain();
-      const at = now + i * half;
+      const at = now + i * note;
       osc.type = "sine";
       osc.frequency.value = hz;
       // A ramp on each side: a tone that starts at full level is a click.
       gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(0.08, at + 0.012);
-      gain.gain.linearRampToValueAtTime(0, at + half);
+      gain.gain.linearRampToValueAtTime(CHIME_LEVEL, at + 0.012);
+      gain.gain.linearRampToValueAtTime(0, at + note);
       osc.connect(gain);
       gain.connect(context.destination);
       osc.start(at);
-      osc.stop(at + half + 0.01);
+      osc.stop(at + note + 0.01);
     });
+    await new Promise((r) => later(r, CHIME_MS + CHIME_TAIL_MS));
   } catch {
     // No audio output is no chime.
   }

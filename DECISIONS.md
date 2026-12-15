@@ -12581,7 +12581,12 @@ own "Enio" must not wake it), while a message is dictated and while a
 meeting records. The request's first words survive a pause after the
 phrase because the recorder is not paused for the check or for the chime,
 which is why the chime is 140 ms: under the recorder's onset debounce, so
-it cannot be taken for speech. A conversation goes back to armed after
+it cannot be taken for speech. (Changed 14 December 2026: the owner
+heard no chime and asked for one, and for listening to start after it. The
+microphone is now closed under a chime of 300 ms and opened when it has
+ended, so a request begun before the chime loses its start; the check
+itself still does not pause the recorder. A wake also brings the window to
+the front.) A conversation goes back to armed after
 eight seconds with nobody speaking. With the wake word on, the control is
 drawn in the message box whenever no face is on screen, including where a
 face is installed and hidden: until now that combination had no control at

@@ -71,7 +71,7 @@ import { AppIcon } from "@/components/AppIcon";
 import { pendingForms } from "@/lib/apps";
 import { liveAlarms } from "@/lib/alarms";
 import { SkillsDialog } from "@/components/SkillsDialog";
-import { onSpeaking, primeSpeech, speak, stopSpeaking, takeFirstClause, takeSentences, warmVoice } from "@/lib/speech";
+import { onSpeaking, primeSpeech, speak, stopSpeaking, takeFirstClause, takeSentences, warmSharedOutput, warmVoice } from "@/lib/speech";
 import { transcribe as transcribeAudio } from "@/lib/dictation";
 import { startUtteranceRecorder } from "@/lib/utterance-recorder";
 import { createVoiceLoop } from "@/lib/voice-loop";
@@ -88,6 +88,7 @@ import {
   writeStopSetting,
   writeWakeChoice,
 } from "@/lib/wake-word";
+import { bringForward } from "@/lib/outside";
 import { outputContext } from "@/lib/audio-out";
 import { AvatarPane } from "@/components/AvatarPane";
 import { createAvatarDirector } from "@/lib/avatar-director";
@@ -1549,14 +1550,31 @@ export function App() {
       wake: withWake
         ? {
             check: async (wav) => {
+              // Something was said: if it is the phrase the chime is a
+              // third of a second away, and the output it plays through
+              // has as often been idle for an hour. Woken now, it is up
+              // by the time the check answers. It lets go in seconds.
+              void warmSharedOutput();
               const found = await checkWake(wav);
               // The one way to see why "Hey Enio" did or did not land: the
               // score beside the floor it is held to (docs/chatting.md).
               if (found.score !== null) console.debug(`[wake] ${found.woke ? "woke" : "no"} score=${found.score}`);
               return found;
             },
-            acknowledge: () => wakeChime(outputContext()),
-            onWake: forceSpeech,
+            // Resolves when the chime has ended: the loop opens the
+            // microphone then, so the chime is the cue to speak.
+            acknowledge: async () => {
+              await warmSharedOutput();
+              await wakeChime(outputContext());
+            },
+            // Heard from across the room, Enio is as often behind another
+            // app: the window comes forward so the face and the reply are
+            // seen. A press of the control lands here too, in a window
+            // that is already in front.
+            onWake: () => {
+              bringForward();
+              return forceSpeech();
+            },
             onSleep: releaseSpeech,
           }
         : null,

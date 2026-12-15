@@ -154,6 +154,22 @@ export function primeSpeech(ms = 6000) {
   else sharedPrimer.prime(ms);
 }
 
+/**
+ * Wake the shared output and resolve when a sound started into it will be
+ * heard from its first sample. The wake chime's: it plays through the
+ * shared context whether or not a face is shown, after hours in which
+ * nothing was said, and a chime played into an output still coming up is
+ * a chime nobody hears. Called when an utterance is put to the wake check
+ * (so the check's own third of a second is the warm-up) and awaited before
+ * the chime. Resolves at once where there is no Web Audio.
+ */
+export async function warmSharedOutput(ms = 3000) {
+  if (!outputContext()) return;
+  sharedPrimer.prime(ms);
+  const cold = WARM_MS - sharedPrimer.warmFor();
+  if (cold > 0) await new Promise((r) => setTimeout(r, cold));
+}
+
 /** How long the output about to be used has been awake. Infinity when
  *  there is nothing to wake (no Web Audio): the element needs no wait. */
 function warmFor() {

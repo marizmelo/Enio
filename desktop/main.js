@@ -1980,6 +1980,31 @@ ipcMain.handle("copy-text", (_event, text) => {
   return true;
 });
 
+/**
+ * The wake word was heard: Enio comes to the front.
+ *
+ * Whoever says "Hey Enio" is as often looking at another app, and the face,
+ * the "listening" and the reply were all drawn in a window they could not
+ * see. Hidden by the menu bar item or minimised, it is shown again first.
+ * `show()` is what takes the front from another app on macOS; run alone in
+ * a scratch window behind Finder, minimised and hidden, it did each time,
+ * and `app.focus({ steal: true })` added nothing.
+ *
+ * Only the main window may ask, and it asks nothing else: no window is
+ * made here, so with the window closed there is nothing to bring. This is
+ * not a way for a model to raise the window either: the page sends it when
+ * its own wake check answered yes, and no tool reaches the bridge.
+ */
+function bringToFront() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+ipcMain.on("bring-to-front", (event) => {
+  if (fromWindow(event)) bringToFront();
+});
+
 ipcMain.handle("open-external", (_event, url) => {
   // Only allow http(s) links out — this is the one bit of OS access the
   // renderer gets, and it goes through the main process, never direct.

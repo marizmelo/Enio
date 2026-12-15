@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 const LIB = "../desktop/renderer/src/lib/voice-loop.js";
 const WAKE = "../desktop/renderer/src/lib/wake-word.js";
 const REC = "../desktop/renderer/src/lib/utterance-recorder.js";
+const OUTSIDE = "../desktop/renderer/src/lib/outside.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -122,18 +123,94 @@ describe("the voice loop with a wake word", () => {
     assert.equal(calls.chime, 0);
   });
 
-  test("the phrase alone chimes and listens, without pausing the microphone", async () => {
-    const { loop, states, calls, sent, utter } = await build({}, { check: async () => ({ woke: true, rest: "" }) });
+  test("the phrase alone chimes, and the microphone opens when the chime has ended", async () => {
+    const chime = gate<void>();
+    let chimes = 0;
+    const { loop, states, calls, sent, mic, utter } = await build(
+      {},
+      {
+        check: async () => ({ woke: true, rest: "" }),
+        acknowledge: () => {
+          chimes++;
+          return chime.promise;
+        },
+      },
+    );
     await loop.start();
-    await utter()("hey enio");
-    assert.deepEqual(states, ["armed", "listening"]);
-    assert.equal(calls.chime, 1);
+    void utter()("hey enio");
+    await tick();
+    assert.equal(chimes, 1);
     assert.equal(calls.onWake, 1);
-    assert.equal(calls.pause, 0, "a request begun during the check keeps its first word");
+    assert.equal(mic.open, false, "nothing of the chime is heard as speech");
+    assert.deepEqual(states, ["armed"], "it is not listening until the chime says so");
+
+    chime.open();
+    await tick();
+    assert.equal(mic.open, true);
+    assert.deepEqual(states, ["armed", "listening"]);
 
     await utter()("the request");
     assert.deepEqual(sent, ["what time is it"]);
     assert.deepEqual(states, ["armed", "listening", "transcribing", "thinking", "speaking", "listening"]);
+  });
+
+  test("a chime that never ends, or throws, costs the chime and not the conversation", async () => {
+    const hung = await build({}, { check: async () => ({ woke: true, rest: "" }), acknowledge: () => new Promise(() => {}) });
+    await hung.loop.start();
+    void hung.utter()("hey enio");
+    await tick();
+    assert.equal(hung.loop.state, "armed");
+    assert.equal(hung.mic.open, false);
+    const { CHIME_CAP_MS } = (await import(LIB)) as any;
+    const cap = hung.waits.find((w) => w.ms === CHIME_CAP_MS);
+    assert.ok(cap, "the wait for a chime has a cap");
+    cap.done();
+    await tick();
+    assert.equal(hung.loop.state, "listening");
+    assert.equal(hung.mic.open, true);
+
+    const thrown = await build(
+      {},
+      {
+        check: async () => ({ woke: true, rest: "" }),
+        acknowledge: () => {
+          throw new Error("no output");
+        },
+      },
+    );
+    await thrown.loop.start();
+    await thrown.utter()("hey enio");
+    assert.equal(thrown.loop.state, "listening");
+    assert.equal(thrown.mic.open, true);
+    assert.equal(thrown.calls.errors, 0);
+  });
+
+  test("pressed or stopped under the chime, the chime's end changes nothing", async () => {
+    const chime = gate<void>();
+    const woke = { check: async () => ({ woke: true, rest: "" }), acknowledge: () => chime.promise };
+    const pressed = await build({}, woke);
+    await pressed.loop.start();
+    void pressed.utter()("hey enio");
+    await tick();
+    // The loop is armed with its microphone closed: the press is the wake.
+    pressed.loop.wakeNow();
+    assert.equal(pressed.loop.state, "listening");
+    const resumes = pressed.calls.resume;
+
+    const chime2 = gate<void>();
+    const stopped = await build({}, { ...woke, acknowledge: () => chime2.promise });
+    await stopped.loop.start();
+    void stopped.utter()("hey enio");
+    await tick();
+    stopped.loop.stop();
+
+    chime.open();
+    chime2.open();
+    await tick();
+    assert.equal(pressed.calls.resume, resumes, "the microphone was not opened a second time");
+    assert.deepEqual(pressed.states, ["armed", "listening"]);
+    assert.equal(stopped.loop.state, "idle");
+    assert.equal(stopped.mic.open, false);
   });
 
   test("a request in the same breath is sent as the rest, never transcribed again", async () => {
@@ -260,6 +337,7 @@ describe("the voice loop with a wake word", () => {
     await tick();
     assert.deepEqual(t.sent, ["what time is it"]);
     assert.equal(n, 1, "it was not put to the wake check as a second phrase");
+    assert.equal(t.calls.chime, 0, "the request was already said: there is nothing to cue");
   });
 
   test("a check that never answers does not stop the loop from being stopped", async () => {
@@ -428,13 +506,78 @@ describe("the wake word in the window", () => {
     assert.equal(auth, "Bearer t");
   });
 
-  test("the chime ends before the recorder could take it for speech", async () => {
-    const { CHIME_MS } = (await import(WAKE)) as any;
-    const { ONSET_BLOCKS } = (await import(REC)) as any;
-    // The loop leaves the microphone open under the chime. At 48 kHz a block
-    // is 85 ms; at 44.1 kHz it is longer, so 48 is the tight case.
-    const onsetMs = ONSET_BLOCKS * (4096 / 48000) * 1000;
-    assert.ok(CHIME_MS + 60 < onsetMs, `${CHIME_MS} ms of chime against ${onsetMs.toFixed(0)} ms of onset`);
+  test("the chime resolves when it has ended, and one that cannot play resolves at once", async () => {
+    const { wakeChime, CHIME_MS, CHIME_TAIL_MS } = (await import(WAKE)) as any;
+    const timers: { ms: number; run: () => void }[] = [];
+    const later = (run: () => void, ms: number) => timers.push({ ms, run });
+    const notes: { hz: number; start: number; stop: number; peak: number }[] = [];
+    let resumed = 0;
+    const context = {
+      state: "suspended",
+      currentTime: 5,
+      destination: {},
+      resume: async () => {
+        resumed++;
+        context.state = "running";
+      },
+      createOscillator: () => {
+        const note = { hz: 0, start: 0, stop: 0, peak: 0 };
+        notes.push(note);
+        return {
+          frequency: {
+            set value(hz: number) {
+              note.hz = hz;
+            },
+          },
+          connect: () => {},
+          start: (at: number) => (note.start = at),
+          stop: (at: number) => (note.stop = at),
+        };
+      },
+      createGain: () => ({
+        gain: {
+          setValueAtTime: () => {},
+          linearRampToValueAtTime: (level: number) => {
+            notes[notes.length - 1]!.peak = Math.max(notes[notes.length - 1]!.peak, level);
+          },
+        },
+        connect: () => {},
+      }),
+    };
+
+    let ended = false;
+    const playing = wakeChime(context, { later }).then(() => (ended = true));
+    await tick();
+    await tick();
+    assert.equal(resumed, 1, "a suspended output is started first: its clock does not run until it is");
+    assert.deepEqual(
+      notes.map((n) => n.hz),
+      [660, 880],
+    );
+    // One after the other, and all of it inside the time the loop waits.
+    assert.ok(notes[1]!.start >= notes[0]!.start + CHIME_MS / 2000 - 1e-9);
+    assert.ok(notes[1]!.stop <= notes[0]!.start + (CHIME_MS + CHIME_TAIL_MS) / 1000);
+    assert.ok(notes[0]!.peak >= 0.15, "loud enough to be a cue: the first chime was 0.08 and went unheard");
+    assert.equal(ended, false, "the microphone waits for the chime");
+    const end = timers.find((t) => t.ms === CHIME_MS + CHIME_TAIL_MS);
+    assert.ok(end, "it ends when the chime has, and the room has had a moment");
+    end.run();
+    await playing;
+    assert.equal(ended, true);
+
+    // Nothing to play through, or an output that throws: no chime, no wait.
+    await wakeChime(null, { later });
+    await wakeChime({ state: "closed" }, { later });
+    await wakeChime(
+      {
+        state: "running",
+        currentTime: 0,
+        createOscillator: () => {
+          throw new Error("no device");
+        },
+      },
+      { later },
+    );
   });
 
   test("held for Enio's own voice is not the mute a dictation or a meeting is", async () => {
@@ -450,6 +593,61 @@ describe("the wake word in the window", () => {
     assert.deepEqual(holdFor({ armed: true, meeting: true, speaking: true, replying: true }), { held: true, mute: true });
     // In a conversation the loop's own reply being read is its own state.
     assert.deepEqual(holdFor({ speaking: true }), { held: false, mute: false });
+  });
+
+  test("a wake brings the window forward, asked by the main window only, and never costs the wake", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    // From src/ and from dist/ alike: the sources are one folder up.
+    const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
+    const read = (...parts: string[]): string => readFileSync(join(repo, ...parts), "utf8");
+    const main = read("desktop", "main.js");
+    const preload = read("desktop", "preload.js");
+    const app = read("desktop", "renderer", "src", "App.jsx");
+
+    // The window's wake is what asks, in the same breath as the rest of it.
+    assert.match(app, /onWake: \(\) => \{\s*bringForward\(\);\s*return forceSpeech\(\);\s*\}/);
+    // Sent, not invoked: a woken turn awaits onWake and must not wait on a window.
+    assert.match(preload, /bringToFront\(\) \{\s*ipcRenderer\.send\("bring-to-front"\);/);
+    // Any other window asking is ignored, and nothing is made to be shown.
+    assert.match(main, /ipcMain\.on\("bring-to-front", \(event\) => \{\s*if \(fromWindow\(event\)\) bringToFront\(\);/);
+    const raise = main.slice(main.indexOf("function bringToFront()"), main.indexOf('ipcMain.on("bring-to-front"'));
+    assert.match(raise, /if \(!mainWindow \|\| mainWindow\.isDestroyed\(\)\) return;/);
+    assert.doesNotMatch(raise, /createWindow/);
+    // The agent has no way to it: the bridge is the window's.
+    const sources = readdirSync(join(repo, "src"), { recursive: true })
+      .map(String)
+      .filter((f) => /\.ts$/.test(f) && !/\.test\.ts$/.test(f));
+    assert.ok(sources.length > 100, "the walk found the agent's sources");
+    for (const file of sources) assert.ok(!read("src", file).includes("bring-to-front"), file);
+
+    const { bringForward } = (await import(OUTSIDE)) as any;
+    const g = globalThis as any;
+    const before = g.window;
+    try {
+      // No bridge (a browser, the phone): nothing to raise, nothing thrown.
+      g.window = {};
+      assert.doesNotThrow(() => bringForward());
+      // A window packaged before this has a bridge without the call.
+      g.window = { maple: {} };
+      assert.doesNotThrow(() => bringForward());
+      let asked = 0;
+      g.window = { maple: { bringToFront: () => void asked++ } };
+      bringForward();
+      assert.equal(asked, 1);
+      g.window = {
+        maple: {
+          bringToFront: () => {
+            throw new Error("no window");
+          },
+        },
+      };
+      assert.doesNotThrow(() => bringForward(), "a window that will not come forward costs only that");
+    } finally {
+      if (before === undefined) delete g.window;
+      else g.window = before;
+    }
   });
 
   test("stop needs the literal true, from the word or from the wake phrase", async () => {

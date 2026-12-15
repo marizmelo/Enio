@@ -51,6 +51,12 @@ export const GUARD_MS = 300;
 // minute later, is not taken for one.
 export const FOLLOW_MS = 8000;
 
+// The longest a wake waits for its chime before the microphone opens
+// without it. A chime is a third of a second after an output that may need
+// as long again to come up; past this something is wrong with the sound,
+// and a person who said the phrase is still owed a microphone.
+export const CHIME_CAP_MS = 1500;
+
 export function createVoiceLoop({
   startRecorder, // async ({ onUtterance, onLevel }) => { pause(), resume(), stop() }
   transcribe, // async (wavBlob) => string; "" means silence — keep listening
@@ -64,7 +70,9 @@ export function createVoiceLoop({
   delay = (ms) => new Promise((r) => setTimeout(r, ms)),
   // Null is the loop as it was before there was a wake word.
   //   check        async (wavBlob) => ({ woke, rest }); anything else is "no"
-  //   acknowledge  () => void; the chime for a wake with nothing after it
+  //   acknowledge  () => void | Promise; the chime for a wake with nothing
+  //                after it. The microphone opens when it resolves.
+  //   chimeCapMs   see CHIME_CAP_MS
   //   onWake       async () => void; awaited before a woken turn is sent
   //   onSleep      () => void; the conversation went back to armed
   //   followMs     see FOLLOW_MS
@@ -94,6 +102,7 @@ export function createVoiceLoop({
   let stopOpen = false;
   let stopTick = 0;
   const followMs = wake?.followMs ?? FOLLOW_MS;
+  const chimeCapMs = wake?.chimeCapMs ?? CHIME_CAP_MS;
 
   const setState = (next) => {
     state = next;
@@ -133,6 +142,19 @@ export function createVoiceLoop({
     stopOpen = false;
     stopTick++;
     recorder?.pause();
+  };
+
+  /**
+   * The chime for a wake, waited for. A chime that throws, or never says it
+   * ended, costs the chime and not the conversation: the wait has a cap.
+   */
+  const chimed = async () => {
+    try {
+      const done = wake.acknowledge?.();
+      if (done && typeof done.then === "function") await Promise.race([done, delay(chimeCapMs)]);
+    } catch {
+      // No chime; the microphone opens all the same.
+    }
   };
 
   /** Back to waiting for the wake word. */
@@ -286,19 +308,29 @@ export function createVoiceLoop({
     const rest = typeof found.rest === "string" ? found.rest.trim() : "";
     if (!rest || isBusy()) {
       // The phrase alone, or said over a reply to something typed: listen
-      // for what comes next. The chime is not waited for and the recorder
-      // is not paused for it, so it has to stay shorter than the recorder's
-      // onset debounce (see wakeChime).
-      try {
-        wake.acknowledge?.();
-      } catch {
-        // A chime that cannot play costs the chime.
-      }
+      // for what comes next.
       void Promise.resolve(wake.onWake?.()).catch(() => {});
+      if (next) {
+        // Said so soon after the phrase that it ended while the phrase was
+        // still being checked: that is the request, not a second wake, and
+        // there is no chime because nothing more is being waited for.
+        listen();
+        void handleUtterance(next);
+        return;
+      }
+      // The chime says "listening now", so the microphone opens when it
+      // has ended and not before: closed under it, nothing of the chime is
+      // heard as speech, and what a person says after it is whole. What it
+      // costs is a request begun before the chime, which loses its start;
+      // the owner asked for the cue and for listening to start after it.
+      epoch++;
+      const turn = epoch;
+      closeMic();
+      await chimed();
+      // Pressed, stopped or held while it played: whoever did that has
+      // already said what the microphone is.
+      if (turn !== epoch || state !== "armed") return;
       listen();
-      // Said so soon after the phrase that it ended while the phrase was
-      // still being checked: that is the request, not a second wake.
-      if (next) void handleUtterance(next);
       return;
     }
 

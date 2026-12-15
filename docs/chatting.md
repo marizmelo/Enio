@@ -224,10 +224,16 @@ Voice**; Esc and the click stop it either way.
 With the wake word on you no longer press anything: say **"Hello Enio"**,
 **"Hey Enio"** or just **"Enio"**, and the conversation opens. Say the
 request in the same breath ("Hey Enio, what time is it?") and it is
-answered straight away; say the phrase alone and a short chime tells you
-Enio is listening for what comes next. After the answer it listens for a
-follow-up, and with nobody speaking for eight seconds it goes back to
-waiting for the phrase.
+answered straight away; say the phrase alone and you hear a chime of two
+rising notes. **Speak after the chime**: the microphone opens when it has
+ended, so the chime is the cue, and something said before or over it loses
+its start. After the answer it listens for a follow-up, and with nobody
+speaking for eight seconds it goes back to waiting for the phrase.
+
+Hearing the phrase also brings Enio's window to the front, over whatever
+app you were using, so the face and the answer are where you can see them.
+The keyboard goes with it: what you type next is typed into Enio until you
+switch back.
 
 **It is on while the face is shown.** Turning the [avatar](avatar.md) on
 turns the wake word on with it, and hiding the face closes the microphone.

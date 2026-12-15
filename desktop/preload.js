@@ -260,6 +260,15 @@ contextBridge.exposeInMainWorld("maple", {
     return ipcRenderer.invoke("stop-speaking");
   },
 
+  /**
+   * Bring this window in front of whatever app is being used: the wake word
+   * was heard. Sent and not awaited, because a woken turn must not wait on
+   * a window.
+   */
+  bringToFront() {
+    ipcRenderer.send("bring-to-front");
+  },
+
   /** Open a link in the user's default browser instead of navigating in-app. */
   openExternal(url) {
     return ipcRenderer.invoke("open-external", url);

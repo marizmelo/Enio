@@ -5,7 +5,7 @@ A local AI agent: tools, memory, skills, automations. Runs against Maple
 
 ```sh
 npm run typecheck
-npm test          # 2840 tests, no model server needed — the model is stubbed
+npm test          # 2843 tests, no model server needed — the model is stubbed
 npm run build     # tsc; dist/ is what actually runs
 npm run lint      # the renderer only; tsc does not see desktop/renderer
 npm run reference # writes docs/reference.md from the code; run it after adding anything
@@ -2245,10 +2245,26 @@ otherwise, which is the one place the "conversation is started from the
 face" rule gives way. A conversation goes back to armed after eight
 seconds of nobody speaking; ending one by hand cuts the reply, where
 `stop()` lets it finish, because armed leaves the microphone open. The
-chime plays into that open microphone and so stays shorter than the
-recorder's onset debounce; a test holds the two numbers apart. Whether a
+chime is the cue to speak: for the phrase alone the loop closes the
+microphone, plays it, and opens the microphone when it has ended
+(`chimed` in `voice-loop.js`, `wakeChime`), so nothing of it is heard as
+speech and a request begun before it loses its start. It was 140 ms at a
+third of the level, played into the open microphone and so kept under the
+recorder's onset debounce, with the request's first words kept; the owner
+heard none and asked for a chime and for listening to start after it. The
+output it plays through is woken when an utterance is put to the check
+(`warmSharedOutput`), because a sound started into an idle output is not
+heard. A chime that throws or never ends costs the chime: the wait has a
+cap. No chime for a request in the same breath, or one already said while
+the phrase was being checked: nothing more is being waited for. Whether a
 reply is spoken is read from a ref by `send` and not from state: a wake
-sets it and sends in the same breath. Measured (`scripts/wake-bench.py`,
+sets it and sends in the same breath. A wake also brings the window to
+the front (`bringForward` in `lib/outside.js`, `bring-to-front` in
+`desktop/main.js`), because whoever says the phrase is as often looking at
+another app; the keyboard goes with it, so a false wake takes the next
+keys typed, and `docs/chatting.md` says so. It is sent and never awaited,
+answered to the main window only, makes no window, and is the page's own
+act on its own check: no tool reaches the bridge. Measured (`scripts/wake-bench.py`,
 sixteen macOS voices, 13 December 2026): the phrases woke it in 85 clips
 of 96, other speech and noise in 2 of 522 (both the most robotic voice:
 "Hello, any update?" and "Henny, oh"), a request said in the same breath
@@ -2268,6 +2284,15 @@ a television; not seen in the Electron window, with the face shown, or
 during a meeting. Seen there since, same way: the face turned on armed it
 with nothing stored, Manual closed it and wrote "off", Wake word under the
 face opened it again and stored nothing, and hiding the face closed it.
+The window coming forward was run as its mechanism alone, in a
+scratch Electron window behind Finder, minimised and hidden (in front and
+focused each time); not seen on a real wake, and whether a minimised or
+hidden window goes on hearing the phrase was not tried.
+The chime was rendered by Chromium's own Web Audio into an offline
+context: sound from 10 ms to 306 ms, peak 0.22, silence after, and the
+call back after 360 ms. Nobody has heard it: whether it is loud enough
+across a room, and whether the output is awake for its first note, are
+the owner's ears to say.
 Not built: a phrase of the person's own, teaching it one person's voice,
 and any of it off Apple Silicon.
 
