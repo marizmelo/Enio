@@ -43,6 +43,7 @@ permalink: /
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Enio: a local AI agent that does things on your computer, beside the Enio window.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@enioagent">
 <meta name="twitter:image:alt" content="Enio: a local AI agent that does things on your computer, beside the Enio window.">
 <style>
   /* Nothing on this page is fetched from anywhere else: no web fonts, no
@@ -85,6 +86,12 @@ permalink: /
   .brand img { height: 28px; width: auto; }
   nav.links { display: flex; gap: 2px; }
   nav.links a { text-decoration: none; color: var(--muted); font-size: 14px; padding: 6px 12px; border-radius: 8px; }
+  /* GitHub, Product Hunt and X are marks, drawn inline like the GitHub
+     mark on the button so the page still fetches nothing. Each link says
+     its name in aria-label and in a tooltip. */
+  nav.links .social { display: flex; margin-left: 4px; }
+  nav.links .social a { display: inline-flex; align-items: center; padding: 6px 8px; }
+  nav.links .social svg { width: 18px; height: 18px; }
   nav.links a:hover { color: var(--text); background: var(--bg-soft); }
   /* The menu button, for narrow screens. Three bars that turn into a cross
      while the menu is open. */
@@ -197,6 +204,9 @@ permalink: /
   footer a { color: var(--muted); text-decoration: none; }
   footer a:hover { color: var(--text); }
   footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
+  footer nav .social { display: flex; align-items: center; gap: 16px; }
+  footer nav .social a { display: inline-flex; }
+  footer nav .social svg { width: 16px; height: 16px; }
 
   @media (max-width: 960px) {
     .split, .split.flip { grid-template-columns: 1fr; gap: 36px; }
@@ -211,6 +221,10 @@ permalink: /
     .js nav.links { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; gap: 2px; padding: 8px 14px 14px; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 16px 24px -18px rgba(17,17,17,.3); }
     .js header.top.open nav.links { display: flex; }
     .js nav.links a, .js nav.links a.hide-sm { display: block; padding: 12px 10px; font-size: 16px; color: var(--text); }
+    /* In the phone menu the marks are one row under the words. */
+    .js nav.links .social { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--line); gap: 4px; }
+    .js nav.links .social a { display: inline-flex; padding: 12px 10px; }
+    .js nav.links .social svg { width: 20px; height: 20px; }
     .hero { padding-top: 56px; }
     .hero .mark { width: 52px; margin-bottom: 22px; }
     section { padding: 64px 0; }
@@ -255,7 +269,11 @@ permalink: /
       <a href="docs/">Docs</a>
       <a class="hide-sm" href="how-it-fits.html">How it fits</a>
       <a href="case-studies.html">Case studies</a>
-      <a href="https://github.com/marizmelo/Enio">GitHub</a>
+      <span class="social">
+        <a href="https://github.com/marizmelo/Enio" aria-label="Enio on GitHub" title="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+        <a href="https://www.producthunt.com/products/enio" aria-label="Enio on Product Hunt" title="Product Hunt"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.604 8.4h-3.405V12h3.405c.995 0 1.801-.806 1.801-1.801 0-.993-.805-1.799-1.801-1.799zM12 0C5.372 0 0 5.372 0 12s5.372 12 12 12 12-5.372 12-12S18.628 0 12 0zm1.604 14.4h-3.405V18H7.801V6h5.804c2.319 0 4.2 1.88 4.2 4.199 0 2.321-1.881 4.201-4.201 4.201z"/></svg></a>
+        <a href="https://x.com/enioagent" aria-label="Enio on X, @enioagent" title="X (@enioagent)"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></a>
+      </span>
     </nav>
     <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-links"><span></span><span></span><span></span></button>
   </div>
@@ -461,7 +479,11 @@ bash install.sh</pre>
       <a href="docs/">Docs</a>
       <a href="troubleshooting.html">Troubleshooting</a>
       <a href="reference.html">Reference</a>
-      <a href="https://github.com/marizmelo/Enio">GitHub</a>
+      <span class="social">
+        <a href="https://github.com/marizmelo/Enio" aria-label="Enio on GitHub" title="GitHub"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+        <a href="https://www.producthunt.com/products/enio" aria-label="Enio on Product Hunt" title="Product Hunt"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.604 8.4h-3.405V12h3.405c.995 0 1.801-.806 1.801-1.801 0-.993-.805-1.799-1.801-1.799zM12 0C5.372 0 0 5.372 0 12s5.372 12 12 12 12-5.372 12-12S18.628 0 12 0zm1.604 14.4h-3.405V18H7.801V6h5.804c2.319 0 4.2 1.88 4.2 4.199 0 2.321-1.881 4.201-4.201 4.201z"/></svg></a>
+        <a href="https://x.com/enioagent" aria-label="Enio on X, @enioagent" title="X (@enioagent)"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></svg></a>
+      </span>
     </nav>
   </div>
 </footer>

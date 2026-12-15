@@ -24,6 +24,10 @@ heading_anchors: true
 aux_links:
   "Source on GitHub":
     - "https://github.com/marizmelo/Enio"
+  "Product Hunt":
+    - "https://www.producthunt.com/products/enio"
+  "X (@enioagent)":
+    - "https://x.com/enioagent"
 
 color_scheme: enio
 

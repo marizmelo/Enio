@@ -28,3 +28,21 @@
 .main-content a:not(.anchor-heading):hover {
   text-decoration-color: #111111;
 }
+
+// The marks in the header (GitHub, Product Hunt, X), drawn by
+// _includes/components/aux_nav.html at the landing page's size.
+.aux-nav .site-button {
+  padding-right: 10px;
+  padding-left: 10px;
+  color: #5c5f66;
+}
+
+.aux-nav .site-button:hover {
+  color: #111111;
+}
+
+.aux-nav .site-button svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
