@@ -355,6 +355,42 @@ describe("streaming and <think> handling", () => {
     }
   });
 
+  test("recovers a call written as the tool's name with its JSON under it, when it is the whole reply", async () => {
+    // Watched on the 4B: sent back to propose, the operator's whole reply
+    // to "Can you open Safari for me?" was these two lines.
+    const PLAN = [
+      {
+        type: "function" as const,
+        function: { name: "propose_plan", description: "", parameters: { type: "object" as const, properties: { summary: { type: "string" }, steps: { type: "array" } }, required: ["summary", "steps"] } },
+      },
+    ];
+    const args = { summary: "Open Safari", app: "Safari", steps: [{ summary: "Open Safari", open: "Safari" }] };
+    for (const text of [
+      `propose_plan:  \n${JSON.stringify(args)}`,
+      `propose_plan\n${JSON.stringify(args)}`,
+      `\`propose_plan\`:\n\`\`\`json\n${JSON.stringify(args, null, 2)}\n\`\`\``,
+    ]) {
+      stubStream([text]);
+      const result = await complete([{ role: "user", content: "?" }], PLAN);
+      assert.equal(result.toolCalls.length, 1, text);
+      assert.equal(result.toolCalls[0]!.function.name, "propose_plan", text);
+      assert.deepEqual(JSON.parse(result.toolCalls[0]!.function.arguments), args, text);
+      assert.equal(result.content, "", text);
+    }
+    // Shown among prose, followed by more, not an object, or not a tool: text.
+    for (const text of [
+      `Here is the plan:\npropose_plan:\n${JSON.stringify(args)}`,
+      `propose_plan:\n${JSON.stringify(args)}\nShall I run it?`,
+      `propose_plan:\n[${JSON.stringify(args)}]`,
+      `make_plan:\n${JSON.stringify(args)}`,
+      "propose_plan:\n{not json at all",
+    ]) {
+      stubStream([text]);
+      const result = await complete([{ role: "user", content: "?" }], PLAN);
+      assert.equal(result.toolCalls.length, 0, `must not fire on: ${text}`);
+    }
+  });
+
   test("a bare value is not guessed into a tool that needs more than one argument", async () => {
     const twoRequired = [
       {

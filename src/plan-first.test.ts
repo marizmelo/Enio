@@ -186,6 +186,12 @@ describe("a request only to open an app is opened, with no model", () => {
       ["Can you open Safari?", "Safari"],
       ["Could you please open Chess?", "Chess"],
       ["  start Xcode  ", "Xcode"],
+      // The owner's second try, spoken: "for me" left a name nobody has.
+      ["Can you open Safari for me?", "Safari"],
+      ["Hey Enio, can you open up Safari for me, please?", "Safari"],
+      ["Enio, open Notes now.", "Notes"],
+      ["Go ahead and launch Calculator.", "Calculator"],
+      ["Would you open Safari, thanks", "Safari"],
     ];
     for (const [message, name] of named) assert.equal(openOnlyName(message), name, message);
 
@@ -199,6 +205,7 @@ describe("a request only to open an app is opened, with no model", () => {
       ["open Safari and go to apple.com", "Safari and go to apple.com"],
       ["Open Safari, then search for cats.", "Safari, then search for cats"],
       ["open my calendar", "my calendar"],
+      ["Can you open Safari for me and find the news?", "Safari for me and find the news"],
       ["how do I open Safari?", null],
       ["is Safari open?", null],
       ["why won't Safari open", null],
@@ -212,7 +219,7 @@ describe("a request only to open an app is opened, with no model", () => {
   });
 
   test('a spoken "Open Chess." opens Chess and asks no model', { skip: notMac }, async () => {
-    for (const said of ["Open Chess.", "Can you please open Chess?", "please open chess!"]) {
+    for (const said of ["Open Chess.", "Can you please open Chess?", "please open chess!", "Can you open Chess for me?"]) {
       machine(false);
       const chat = conversation();
       const out = await chat(said, [{ content: "Opening Chess." }]);
@@ -226,25 +233,42 @@ describe("a request only to open an app is opened, with no model", () => {
   test("a plan that only opens an app the person named opens it, and waits for nobody", { skip: notMac }, async () => {
     machine(false);
     const chat = conversation();
-    const out = await chat("can you open chess for me", [
+    const out = await chat("open chess so I can play", [
       { tool: { name: "propose_plan", args: { summary: "Open Chess", steps: [{ summary: "Open Chess", open: "Chess" }] } } },
       { content: "Chess is open." },
     ]);
     assert.deepEqual(opened(), ["-a Chess"]);
     assert.equal(chat.waiting().length, 0, "no card to approve");
     assert.deepEqual(out.widgets, []);
-    assert.equal(out.asked.length, 2, "the model is told what happened and says so");
-    assert.equal(out.reply, "Chess is open.");
+    assert.equal(out.asked.length, 1, "the turn ends on what opened, as a plan's card ends it");
+    assert.equal(out.reply, "Opened Chess — running.");
 
     // The bare shape the plan tool reads as an open step is the same.
     machine(false);
     const bare = conversation();
-    await bare("can you open chess for me", [
+    await bare("open chess so I can play", [
       { tool: { name: "propose_plan", args: { summary: "Open Chess", steps: [{ summary: "Open Chess", app: "Chess" }] } } },
       { content: "Chess is open." },
     ]);
     assert.deepEqual(opened(), ["-a Chess"]);
     assert.equal(bare.waiting().length, 0);
+  });
+
+  test("the plan written out as text, after a reply that only said it was opening, opens the app", { skip: notMac }, async () => {
+    // The owner's turn: said, "Opening Safari."; sent back, the plan's
+    // call written out under its name with nothing called. Recovered, it
+    // is a plan that only opens what was asked for, so it opens.
+    machine(false);
+    const chat = conversation();
+    const out = await chat("open chess so I can play", [
+      { content: "Opening Chess." },
+      { content: 'propose_plan:  \n{"summary": "Open Chess", "app": "Chess", "steps": [{"summary": "Open Chess", "open": "Chess"}]}' },
+      { content: "Chess is now open." },
+    ]);
+    assert.deepEqual(opened(), ["-a Chess"]);
+    assert.equal(chat.waiting().length, 0);
+    assert.equal(out.reply, "Opened Chess — running.");
+    assert.equal(out.asked.length, 2);
   });
 
   test("a step inside the app, or an app nobody named, keeps the whole plan for approval", { skip: notMac }, async () => {
@@ -261,7 +285,7 @@ describe("a request only to open an app is opened, with no model", () => {
     // Two apps, one of them not asked for.
     machine(false);
     const other = conversation();
-    await other("can you open chess for me", [
+    await other("open chess so I can play", [
       { tool: { name: "propose_plan", args: { summary: "Open apps", steps: [{ summary: "Open Chess", open: "Chess" }, { summary: "Open Calculator", open: "Calculator" }] } } },
     ]);
     assert.deepEqual(opened(), []);
@@ -836,6 +860,10 @@ describe("asked to do something, the operator proposes it or says plainly that i
     const chat = conversation();
     const out = await chat(EVERY_WEEKDAY, [{ content: PROMISE }, { content: "I will now open Reminders and add it." }]);
     assert.equal(out.reply, "I did not manage to write the steps for that, so nothing is proposed and nothing has run. Ask again, or tell me the app and the steps and I will propose exactly those.");
+    // The floor is the whole of what the conversation keeps of the turn,
+    // as it is the whole of what the bubble showed. The retry it replaced
+    // was kept once, and the next turn gave it back word for word.
+    assert.deepEqual(chat.thread().map((m) => [m.role, m.content]), [["user", EVERY_WEEKDAY], ["assistant", out.reply]]);
     assert.equal(out.widgets.length, 0);
     assert.equal(chat.waiting().length, 0);
     assert.deepEqual(opened(), []);

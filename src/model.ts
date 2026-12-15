@@ -540,8 +540,33 @@ function bareWordCall(text: string, byName: Map<string, WireTool>): ToolCall["fu
   return { name: m[1]!, arguments: JSON.stringify({ [required[0]]: value }) };
 }
 
+/**
+ * `tool_name:` and a JSON object under it, when that is the WHOLE reply.
+ *
+ * The fifth shape, watched on the 4B: sent back to propose, the
+ * operator's whole reply to "Can you open Safari for me?" was
+ * `propose_plan:` on one line and the plan's JSON on the next, every
+ * argument right. The line form below takes `tool_name {json}` on one
+ * line only, so this one was shown as the reply. Whole reply only, a
+ * known tool, and an object that parses; a fence round the object is
+ * the model's markdown and is taken off by `repairJson`. One line of it
+ * among prose is a thing being shown, and stays text.
+ */
+function namedObjectCall(text: string, byName: Map<string, WireTool>): ToolCall["function"] | null {
+  const m = /^`?([a-z_][a-z0-9_]{0,63})`?[ \t]*:?[ \t]*\r?\n\s*((?:```(?:json)?\s*)?\{[\s\S]*\}(?:\s*```)?)$/i.exec(text.trim());
+  if (!m || !byName.has(m[1]!)) return null;
+  try {
+    const args = JSON.parse(repairJson(m[2]!)) as unknown;
+    if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+    return { name: m[1]!, arguments: JSON.stringify(args) };
+  } catch {
+    return null;
+  }
+}
+
 /** A line that is only `tool_name {json}` or `tool_name "arg"`, or a
- *  whole reply that is `tool_name key="value"` or `tool_name Value`. */
+ *  whole reply that is `tool_name key="value"`, `tool_name Value` or
+ *  `tool_name:` with its JSON under it. */
 function scavengeBareCalls(
   text: string,
   tools: WireTool[],
@@ -551,7 +576,7 @@ function scavengeBareCalls(
   const byName = new Map(tools.map((t) => [t.function.name, t]));
   const calls: ToolCall[] = [];
 
-  const whole = complete ? (keyValueCall(text, byName) ?? bareWordCall(text, byName)) : null;
+  const whole = complete ? (keyValueCall(text, byName) ?? bareWordCall(text, byName) ?? namedObjectCall(text, byName)) : null;
   if (whole) {
     return { calls: [{ id: "call_scavenged_0", type: "function", function: whole }], remaining: "" };
   }

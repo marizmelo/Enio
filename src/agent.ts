@@ -82,7 +82,7 @@ import { notesOnTurn } from "./turn-context.js";
 import { extractPdfText, looksLikePdf } from "./pdf.js";
 import { activeProject, attachmentMissing } from "./project.js";
 import { editorRequest, effectiveEditor, openInEditor, type EditorRequest } from "./computer-apps.js";
-import { appOpenRequest, claimsRowWritten, enterReply, pickApp, tellsApp, whichAppQuestion } from "./app-pick.js";
+import { appOpenRequest, claimsRowWritten, enterReply, pickApp, plainRequest, tellsApp, whichAppQuestion } from "./app-pick.js";
 import { KEEPER, KEEPER_TOOLS } from "./apps/keeper.js";
 import { appsThatRun } from "./apps/owner.js";
 import { ranReply, runAsk, type RanStep } from "./apps/run-ask.js";
@@ -259,20 +259,19 @@ export function openAsked(message: string, app: string, lastReply = ""): boolean
  * installed, so a phrase that is not an app's name opens nothing and goes
  * to the model as before.
  *
- * In the shape the grammar for Enio's own apps already takes (OPEN in
- * app-pick.ts): a "please" or "can you" in front, a full stop or a
- * question mark after. Without them a spoken "Open Safari." -- a
- * transcript always ends in one -- resolved "Safari." to nothing, and the
- * 4B, asked instead, answered "Opening Safari." twice with nothing called
- * and the turn ended on "I did not manage to write the steps". Kept as
- * narrow as that grammar and no wider: "open my calendar" is not here,
- * because whether it means the app is the model's to read, and a word
- * after the name ("open Safari and go to…") is a request for more than
- * opening, which is a plan.
+ * Read through `plainRequest` (app-pick.ts), as the grammar for Enio's
+ * own apps is, so "Hey Enio, can you open Safari for me?" and a spoken
+ * "Open Safari." are "open Safari". Without it a transcript's full stop
+ * made the name "Safari.", which resolved to nothing, and "for me" left
+ * a name nobody has; both went to the 4B, which answered "Opening
+ * Safari." with nothing called. "My" is not taken off: whether "open my
+ * calendar" means the app is the model's to read. And a word after the
+ * name ("open Safari and go to…") is a request for more than opening,
+ * which is a plan.
  */
-const OPEN_ONLY = /^(?:please\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?)?(?:open|launch|start)\s+(?:the\s+)?(.{1,40}?)(?:\s+app)?\s*[.!?]?$/i;
+const OPEN_ONLY = /^(?:open|launch|start)\s+(?:the\s+)?(.{1,40}?)(?:\s+app)?$/i;
 export function openOnlyName(message: string): string | null {
-  const m = OPEN_ONLY.exec(message.trim());
+  const m = OPEN_ONLY.exec(plainRequest(message));
   return m ? m[1]!.trim() || null : null;
 }
 
@@ -4964,6 +4963,9 @@ async function runTurnInner(
     // different": a rewrite can come back word for word, and then it is
     // already in the transcript and the log.
     let rewritten = false;
+    // The retry's own reply, once it is in the transcript and the log: a
+    // floor below may be put in its place.
+    let retryLogged: string | null = null;
     try {
       // A client that could not restart still needs the seam between the
       // withdrawn text and the retry; one that did restart starts clean.
@@ -5031,6 +5033,7 @@ async function runTurnInner(
             rewritten = true;
             history.push({ role: "assistant", content: reply });
             logMessage(sessionId, "assistant", reply);
+            retryLogged = reply;
           }
           break;
         }
@@ -5280,6 +5283,17 @@ async function runTurnInner(
       }
     }
     if (floorNeeded && !harnessFinal) {
+      // A held reply goes out as the floor alone (below), so the retry it
+      // replaces is taken out of the transcript and the log as well: kept,
+      // a reload showed "Opening Safari. 1. Open Safari — done. Safari is
+      // now open." above "nothing has run", and the next turn, asked to
+      // open Safari again, gave that line back word for word as its
+      // answer. Only when the retry is still the last thing said; a
+      // streamed reply was seen, and stays.
+      if (held && retryLogged !== null && history.at(-1)?.role === "assistant" && history.at(-1)?.content === retryLogged) {
+        history.pop();
+        retractLastAssistantMessage(sessionId, retryLogged);
+      }
       // Two failures, two honest floors. The "propose a plan" line is the
       // operator's — offered to a researcher that refused to search, it read
       // as nonsense ("what news today?" → "say propose a plan to…"). For a

@@ -1548,12 +1548,16 @@ const proposeTool: BuiltinTool = {
     // plan of nothing but opens, each of an app the person named, which
     // the harness says (agent.ts, `asked`) and the model cannot: one step
     // in an app, or one app they did not ask for, and the whole plan
-    // waits for approval as before. Not `final`: as after open_app, the
-    // model reads what happened and says so, or proposes the rest.
+    // waits for approval as before. It ends the turn on what opened, as
+    // a plan does on its card and as the same request answered with no
+    // model does: the operator is held to having done something, and a
+    // plan proposed never counted, so a reply after this was floored with
+    // "I did not manage to write the steps" under an app that had opened.
     if (args.asked === true && opens.length === steps.length) {
       const said: string[] = [];
       for (const app of opens) said.push(await openNow(app.name, app.note));
-      return said.join("\n");
+      const text = said.join("\n");
+      return { text: `${text}\n\nNothing else was asked. Do not call another tool.`, final: text };
     }
 
     const plan = proposePlan({

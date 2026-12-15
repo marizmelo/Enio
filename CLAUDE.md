@@ -499,15 +499,21 @@ opening is as reversible as ever, and that plan alone can be run with
 desktop control off — it is that the person did not choose it. Asked for,
 an open is greenlit and the inside of the app is the plan (the owner's
 rule, 15 December 2026): a `propose_plan` whose every step only opens an
-app the person named is marked `asked` by the harness (`markPlanOpens`)
-and opens them as `open_app` would, with no card; one step in an app, or
-one app nobody named, and the whole plan waits as before, and a model
-that writes `asked` itself is written over. A message that is only an
-open ("Open Safari.", "can you open Safari?") is opened before any model
-(`openOnlyName`), in the shape the grammar for Enio's own apps takes.
-Without the full stop a spoken one carries, the name was read as
-"Safari.", resolved to nothing, and the 4B answered "Opening Safari."
-twice with nothing called. A proposed
+app the person named is marked `asked` by the harness (`markPlanOpens`),
+opens them as `open_app` would, with no card, and ends the turn on what
+opened (`final`: the operator's floor does not count a plan as work, and
+floored "Safari is open" under an app that had opened); one step in an
+app, or one app nobody named, and the whole plan waits as before, and a
+model that writes `asked` itself is written over. A message that is only
+an open ("Open Safari.", "hey Enio, can you open Safari for me?") is
+opened before any model (`openOnlyName`). Both grammars for opening, the
+computer's and Enio's own apps', read the message through one function
+that takes off what is said round a request (`plainRequest` in
+`app-pick.ts`), so they cannot read one message as two apps; change it
+for one and it changes for both. Without it a spoken request's full stop
+made the name "Safari.", and "for me" made it "Safari for me", each
+resolved to nothing, and the 4B answered "Opening Safari." with nothing
+called, twice in two turns. A proposed
 plan of any kind ends the turn (`final` again): the model does not get to
 report on steps that have not run. What a run did is written into the
 thread from the steps' own results (`recordPlanOutcome`). A plan keeps the
@@ -2786,6 +2792,16 @@ for staleness.
   tells a draft from arrived mail by its look. Replay
   `scripts/whose-account-live.mjs 3 out.json send` before changing any of
   it: it runs with sending on and fails if a turn reaches the transport.
+- A floored retry stayed in the conversation. When the operator was sent
+  back and failed again, the floor's sentence went to the window alone
+  (the reply is held) and the retry's text went into the transcript and
+  the log above it: "Opening Safari. 1. Open Safari — done. Safari is now
+  open." over "nothing has run". The next turn, asked to open Safari
+  again, answered with that line word for word. A held reply's retry is
+  taken out when a floor replaces it (`retryLogged`). The same turn's
+  retry was the right call written as text, `propose_plan:` with its JSON
+  on the next line, a shape the recovery did not read (`namedObjectCall`
+  in `model.ts`).
 - A reply the harness wrote was judged like a model's. Two messages
   written in one turn share their closing lines, the repetition check
   called that a model stuck in a loop, and the reply was replaced with "I

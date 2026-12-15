@@ -267,9 +267,15 @@ describe("open, said of an app", () => {
     assert.deepEqual(kind("open follow-ups in enio"), ["enter", "followups"]);
     assert.deepEqual(kind("open contacts on this computer"), ["computer", "contacts"]);
     assert.deepEqual(kind("show my books"), ["either", "books"]);
+    // Said as a person says it, and as speech arrives: what is round the
+    // request is taken off as the computer's grammar takes it off, so the
+    // two cannot read one message as two different apps.
+    assert.deepEqual(kind("Can you open Contacts for me?"), ["either", "contacts"]);
+    assert.deepEqual(kind("Hey Enio, open up contacts in Enio, please."), ["enter", "contacts"]);
+    assert.deepEqual(kind("Open contacts."), ["either", "contacts"]);
   });
   test("anything else is not this", () => {
-    for (const said of ["open safari", "how do I open contacts?", "open contacts and add Ana", "contacts", "open the contacts for Acme and email them", "can you open a contact for Bob"]) {
+    for (const said of ["open safari", "how do I open contacts?", "open contacts and add Ana", "contacts", "open the contacts for Acme and email them", "can you open a contact for Bob", "Can you open contacts for me and add Ana?"]) {
       assert.equal(kind(said), null, said);
     }
   });

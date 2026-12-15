@@ -225,7 +225,37 @@ export type AppOpen =
   | { kind: "either"; app: InstalledApp; name: string };
 
 const OPEN =
-  /^(?:please\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?)?(?:open|launch|start|show|go to|take me to|enter)\s+(?:the\s+|my\s+)?(.{1,40}?)(?:\s+app)?(\s+(?:in|inside|from)\s+enio|\s+on\s+(?:this|my|the)\s+(?:computer|mac|machine))?\s*[.!?]?$/i;
+  /^(?:open|launch|start|show|go to|take me to|enter)\s+(?:the\s+|my\s+)?(.{1,40}?)(?:\s+app)?(\s+(?:in|inside|from)\s+enio|\s+on\s+(?:this|my|the)\s+(?:computer|mac|machine))?$/i;
+
+/**
+ * A request to open something, with what is said round it taken off: the
+ * name Enio is called by, "can you", "please", "for me", "now", a stop.
+ * "Hey Enio, can you open up Safari for me, please?" is "open Safari".
+ *
+ * Both grammars for opening read the message through this, this one for
+ * Enio's apps and the one for the computer's (`openOnlyName` in agent.ts),
+ * so a way of asking one of them hears is heard by the other: heard only
+ * by the second, "open contacts for me" would open the computer's
+ * Contacts over Enio's. Each piece is said round a request and changes
+ * nothing about what it asks. What is left still has to be the whole
+ * of a request to open a name, so "open Safari and go to apple.com"
+ * keeps its second half and is not this.
+ *
+ * Spoken requests come with more of it than typed ones, and their full
+ * stop always: "Open Safari." and "Can you open Safari for me?" both went
+ * to the 4B, which answered "Opening Safari." with nothing called.
+ */
+export function plainRequest(message: string): string {
+  return message
+    .trim()
+    .replace(/^(?:(?:hey|hi|hello|ok|okay)[\s,]+)?enio\s*[,.!:]?\s+/i, "")
+    .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:go\s+ahead\s+and\s+)?/i, "")
+    .replace(/^open\s+up\s+/i, "open ")
+    .replace(/\s*[.!?]+$/, "")
+    .replace(/(?:,?\s+(?:for\s+me|please|now|right\s+now|thanks|thank\s+you))+$/i, "")
+    .replace(/\s*[.!?,]+$/, "")
+    .trim();
+}
 
 /**
  * "Open contacts": a request to open something whose name is one of
@@ -235,7 +265,7 @@ const OPEN =
  * always was.
  */
 export function appOpenRequest(message: string): AppOpen | null {
-  const m = OPEN.exec(message.trim());
+  const m = OPEN.exec(plainRequest(message));
   if (!m) return null;
   const name = m[1]!.trim();
   const app = installedApps().find((a) => new RegExp(`^${loosely(a.manifest.name)}$`).test(name.toLowerCase()) || a.id === name.toLowerCase());
