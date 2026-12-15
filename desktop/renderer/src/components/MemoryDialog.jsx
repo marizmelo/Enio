@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { fetchPersonality, setCuriosity, setPersonality } from "@/lib/personality";
 import { TipButton } from "@/components/TipButton";
+import { AboutEnioTab } from "@/components/AboutEnioTab";
 import { computePackedLayout } from "@/lib/forceLayout";
 import {
   fetchMemory,
@@ -80,20 +81,23 @@ export function MemoryDialog({ open, onOpenChange }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[80vh] w-[80vw] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
-        <header className="flex shrink-0 items-center gap-4 border-b px-4 py-3">
-          <DialogTitle className="text-sm font-medium">Memory</DialogTitle>
-          <nav className="flex gap-1 text-xs">
+        {/* Five tabs do not fit a phone's width: the strip scrolls sideways
+            and stops short of the dialog's close button. */}
+        <header className="flex shrink-0 items-center gap-4 border-b py-3 pr-12 pl-4">
+          <DialogTitle className="shrink-0 text-sm font-medium">Memory</DialogTitle>
+          <nav className="flex min-w-0 gap-1 overflow-x-auto text-xs">
             {[
               ["knows", "What it knows"],
               ["gaps", "What it lacked"],
               ["behavior", "Behavior"],
+              ["enio", "About Enio"],
               ["graph", "Graph"],
             ].map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`rounded px-2.5 py-1 ${
+                className={`shrink-0 rounded px-2.5 py-1 whitespace-nowrap ${
                   tab === id ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/50"
                 }`}
               >
@@ -210,6 +214,8 @@ export function MemoryDialog({ open, onOpenChange }) {
           </div>
         ) : tab === "behavior" ? (
           <BehaviorTab open={open && tab === "behavior"} onError={setError} />
+        ) : tab === "enio" ? (
+          <AboutEnioTab open={open && tab === "enio"} onError={setError} />
         ) : tab === "gaps" ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             {/* The gap ledger: questions the turn answered from nothing —

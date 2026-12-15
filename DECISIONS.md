@@ -13093,3 +13093,128 @@ capture", August 2026). The binding is now installed with the bridge, so the
 packaging half of that cost is paid. The capture itself (a stream with
 audio, its sample buffers through CoreMedia, the recorder taking a second
 source) is not built.
+
+### About Enio: lines a person writes about him, said only where he talks (December 2026)
+
+**Asked for:** a way to add to Enio's personality and his own memory: things
+true of him, personal to each install, nothing shipped. Asked and answered:
+the person writes them, by hand; a line comes into a reply when the message
+is related to it, and none rides on every turn; tastes and traits, not
+events; a taste asked about with nothing kept is said to be not made up yet,
+never guessed; a line is the end of a sentence that starts with his name, so
+a renamed Enio (`ENIO_NAME`) still reads right; a tab of the Memory panel.
+
+**Why this is not the persona field rejected in September.** That was free
+text in every prompt, declined because what the prompt emphasises the model
+becomes, which is why no line may start "you are". A line here is in no turn
+but one whose message is near it; it is a fact about Enio in the third
+person ("Enio likes jazz."), never an instruction on how to answer; it
+reaches only the agent that talks; and nobody but the person writes it. A
+trait is something he says when asked, not a voice: "is playful" does not
+make the replies playful, and how he answers is still the Behavior tab's
+four measured axes.
+
+**Chose:** a table of its own (`about_enio`, `src/memory/about-enio.ts`),
+read three ways. A question about him as a whole ("tell me about yourself")
+is shown the first eight lines. Anything else is shown the lines whose
+cosine to the message clears a floor, at most three. A question sure to be
+about a taste of his ("what's your favourite food?", "what sport do you
+like?") with no line near is told that nothing is kept, with the sentence
+to say. The section rides on the person's message, like the rest of what
+memory recalls for it, and goes only to the generalist, a cloud turn, or
+the single agent with routing off; never to an agent that acts, a step of
+an automation, a run nobody is at, or a message that asks for something to
+be done (`asksToAct`), because a taste must never choose what an action
+acts on: "play some music" is not jazz. A question about him
+(`aboutHimAsked`) is the generalist's ahead of the router while any line is
+kept. With no line kept nothing changes anywhere, routing included.
+
+**Measured, embeddings alone** (`scripts/about-enio-pick-bench.mjs`, 15
+December, ten made-up lines, 23 messages meant for a line and the routing
+bench's 127 requests, which are meant for none). The line is embedded as
+stored ("likes jazz"), not as shown: shown, every line carries the same name
+and full stop while the message says "you", and that form brought up 7
+related lines of 18 at 0.62 where the bare form brought up 15. Taking the
+asking words out of the message, or the name out of the line, did not help.
+Two floors, because the two cost different things:
+
+| floor | taste: its line up / empty where none is kept / a wrong line up | other: its line up / a wrong line up | up where none is meant: generalist / any agent |
+|---|---|---|---|
+| 0.62 | 8/9, 5/5, 1 | 7/9, 0 | 1 / 6 |
+| 0.63 (`TASTE_FLOOR`) | 8/9, 5/5, 0 | 7/9, 0 | 1 / 4 |
+| 0.67 (`RELATED_FLOOR`) | 6/9, 5/5, 0 | 4/9, 0 | 0 / 1 |
+
+A wrong line on a taste question costs little, since the section ends by
+saying it is all there is; the last one under 0.63 was "do you like green?"
+against "likes jazz", 0.621. A line that comes up on a message about
+something else costs a made-up fact, so that floor is higher. The miss:
+"what's your favourite movie?" against "enjoys old science fiction films",
+0.502.
+
+**Measured on the 4B** (`scripts/about-enio-turn-bench.mjs`, 15 December,
+Qwen3 4B Instruct on a model server of its own, every tool stood in, five
+made-up lines). The first build, one floor and the lines under "About
+Enio:", failed three ways. "What music do you like?" went to the operator,
+which is never shown a line, and said it has no preferences. Shown five
+lines, "tell me about yourself" was answered wholly in the third person
+("Enio is a private assistant… Enio likes jazz"), where without them it
+said "I am Enio". "Good morning" brought up "loves rainy mornings" at 0.661
+and the reply said it was a lovely rainy morning, just like Enio loves. And
+told that nothing was kept, two questions of three said "Enio is a tool".
+Hence the routing, the second floor, a head that says whose the lines are
+and to say them as I ("Also true of Enio, which is you. Say these as I, not
+as Enio:"; with the same words in brackets it went back to the third
+person), and the note ending on the sentence to say. Built as it ships,
+fifteen requests, each asked twice; both asks came back the same, word for
+word, so each is one sample:
+
+- a taste question with a line named it, in the first person, 6 of 6
+  ("I like jazz.", "My favourite colour is green.");
+- one with no line said "I haven't made up my mind on that yet." 10 of 10
+  (food, sport, season, books, a morning person); "I haven't picked one
+  yet" was 8 of 8 on the first four, and is no answer to "are you a
+  morning person?";
+- "tell me about yourself" and "who are you?" gave the five lines as I,
+  with nothing added;
+- replies that disclaim having preferences: 14 of 30 without lines, 2 of 30
+  with, both "do you like poetry?", told nothing by design;
+- "good morning" and "play some music" were shown nothing.
+
+**Known and left.** "Tea or coffee?" has no "you" for the grammar, so the
+router sends it to the librarian, which answered "Coffee, please" against
+"prefers tea to coffee". "It's raining again this morning" went to the
+researcher, which searched the web for it; a remark reaches a line only when
+the generalist answers it. While any line is kept, "do you like React?" is
+the generalist's as well, ahead of the router. And every number above is one
+model, made-up lines and one sample per request; nothing has been seen with
+lines a person wrote in their own words, on a real cloud turn, or in the
+Electron window (the tab was driven in a plain browser against a scratch
+agent and a stand-in model, at 800 and 375 wide).
+
+**Rejected:**
+- Lines in every turn: the September answer, and a context cost on every
+  turn for something asked about rarely.
+- A column on facts. `remember` writes facts, so "remember that you like
+  jazz" would have been a line nobody wrote on the tab; rivals are retired
+  by similarity, which would close one of his against one of the person's;
+  and a pinned fact rides on every turn.
+- The model, or a sentence in chat, writing a line. The person is the one
+  who decides what is true of him; a model writing about itself drifts, and
+  at this size it writes what the last prompt emphasised.
+- Every agent seeing the lines. A taste must not pick a song, a search or a
+  file.
+- Guessing a taste when none is kept: the owner chose "say none is set".
+- Lines rendered in the first person ("I like jazz"): they sit on the
+  person's message, where "I" reads as the person, and the verb has to be
+  conjugated from whatever was typed. In the second person ("you like
+  jazz"): the September rule. Neither was run; third person under a head
+  that says to speak them as I is what was measured.
+- The system message as the place: it changes the top of every request
+  that carries a line, which is the reuse lesson in CLAUDE.md.
+- A harness-written reply to a taste question with no line: it would answer
+  only the taste of a message that also asks something else.
+
+**Not built:** events that happened to him, lessons he took as true, adding
+a line from a conversation, a terminal command, ordering lines by hand. Each
+becomes worth building when somebody asks for it in their own words; the
+first two need their own answer to who writes them.

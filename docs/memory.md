@@ -19,6 +19,10 @@ them.
 that exchange is shown as a demonstration. The fastest way to change how it
 writes.
 
+What you write about Enio himself, his tastes and traits, is kept apart from
+all three: see [What you tell it about Enio](#what-you-tell-it-about-enio).
+It is written, never extracted, so `enio reindex` leaves it as it is.
+
 ```sh
 enio stats              # counts
 enio graph "acme"       # what it knows about something
@@ -166,6 +170,48 @@ remember that" rather than guess is not something a setting should soften.
 If a custom agent's instructions say one thing and an axis says another,
 both are in the prompt and the axis, coming later, tends to win at this
 model size; the tab lists any standing preference a choice argues with.
+
+## What you tell it about Enio
+
+Facts are about you. **About Enio**, a tab of the Memory panel, is where
+you write what is true of Enio himself: his tastes and traits, as the end
+of a sentence that starts with his name. "likes jazz", "is curious about
+space", "'s favourite colour is green". Each is one line, kept on this
+computer and nowhere else, and forgotten with its bin. Nothing comes with
+Enio: until you write a line, nothing about how he answers changes.
+
+A line comes into a reply when the message is about it. A question about
+him ("what music do you like?", "are you into astronomy?") brings up the
+lines near it, and while any line is kept it is answered by the part of
+Enio that talks with you, whatever it is about. A question about him as a
+whole ("tell me about yourself", "who are you?") brings up the first
+eight, in the order you wrote them. A question about a taste you wrote
+nothing for ("what's your favourite food?", "what sport do you like?") is
+told that nothing is kept, and he says he hasn't made up his mind rather
+than making one up. "Do you like poetry?" is not told that, because "do
+you like…" is as often about your thing as about his taste: it gets a
+line only when one is near.
+
+A remark that only comes close ("I love old maps", beside a line about old
+maps) brings a line up too, but the bar is higher, because a taste that
+rides along on a message about something else gets worked into the reply:
+"good morning" is no reason to bring up rainy mornings. ×N beside a line
+counts the turns it came up in.
+
+Three things to expect. Only you write here: nothing Enio does adds,
+changes or removes a line, so telling him in chat "you like jazz" is a
+conversation, not a line. A line is something he knows about himself and
+says when asked, not a voice: "is playful" does not make his replies
+playful, and how he answers is the **Behavior** tab's. And a line reaches
+the part of Enio that talks with you, never the agents that act, a step of
+an automation, or a message that asks for something to be done: "play
+some music" is not jazz because he likes it. Who made him and which model
+he runs on are said by Enio already, and a line that says otherwise is
+refused.
+
+The lines are in **Memory** when you export your data, and with a cloud
+model turned on for chat, the lines a message brings up go with that
+message like the rest of what memory holds.
 
 ## Teaching it from a reply that missed
 

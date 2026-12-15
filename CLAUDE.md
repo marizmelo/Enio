@@ -217,6 +217,48 @@ belongs in `facts`, which is free text.
 makes `enio reindex` safe and lets a better model rebuild memory later. Never
 make the graph authoritative.
 
+**What a person writes about Enio is theirs, and only the agent that talks
+says it.** Memory → About Enio keeps lines a person writes about Enio
+himself ("likes jazz"), each the end of a sentence that starts with his
+name (`src/memory/about-enio.ts`, the `about_enio` table). None ships, and
+with no line kept nothing changes anywhere, routing included. Eight things
+not to undo. Only the person writes one: no tool, turn, automation or
+schedule adds, changes or forgets a line, and `about-enio.test.ts` walks
+the sources for it (the turn loop takes three names from the file, none of
+which writes). A line rides on the message it is near, like what memory
+recalls, and never on every turn: that was the persona field DECISIONS.md
+declined in September. Near is cosine against the line as stored, not as
+shown (as shown, every line carries the same name and full stop, and 7
+related lines of 18 came up where the bare form found 15), over two floors
+read off `scripts/about-enio-pick-bench.mjs`: `TASTE_FLOOR` for a question
+about a taste of his, and a higher `RELATED_FLOOR` for anything else,
+because a taste that rides along on another message is worked into the
+reply ("good morning" became a lovely rainy morning on the 4B). It goes
+only to the agent that talks (the generalist, a cloud turn, the single
+agent with routing off), never to an agent that acts, a step of an
+automation, a run nobody is at, or a message that asks for something to be
+done (`asksToAct`): a taste must never choose what an action acts on. A
+question about him (`aboutHimAsked`) is the generalist's ahead of the
+router while a line is kept, because the router sent "what music do you
+like?" to the operator. The lines stay third-person facts, under a head
+that says whose they are and to say them as I (`SECTION_HEAD`), never "you
+are". A question sure to be about a taste of his, with no line near, is
+told nothing is kept and given the sentence to say (`NOTHING_KEPT`); "do
+you like X?" is as often about the person's thing, so it is told nothing
+then. And a line about who made him or which model he runs on is refused,
+because IDENTITY says those. `enio reindex` leaves the lines, which are not
+derived; the Memory group of an export carries them. Measured on the 4B
+(15 December 2026, five made-up lines, fifteen requests asked twice, both
+asks identical, so one sample each): a taste question with a line named it
+6 of 6, one with none said it had not made up its mind 10 of 10, and
+replies disclaiming preferences went from 14 of 30 to 2 of 30, both "do you
+like poetry?". Not seen: a person's own lines, a real cloud turn, the
+Electron window (a plain browser at 800 and 375 wide, a scratch agent, a
+stand-in model). Known and left: "tea or coffee?" has no "you" and goes to
+the librarian, which answered "Coffee" against "prefers tea to coffee".
+Replay both benches and read the replies before moving a floor, a grammar
+or the wording.
+
 **Everything degrades, nothing fails.** No vision model → OCR. No OCR →
 dimensions. No embeddings → lexical matching. A tool that can only fail is
 *withheld* rather than offered, because a dead-end tool burns the model's
@@ -2602,6 +2644,7 @@ src/
   (desktop/renderer/src/lib/face/  the photo face's engine and player: plain JS the window and the builder both run)
   (face-builder/  the page a photo face is made in; served by the agent, opened in a window with no bridge)
   memory/         db, embeddings, extraction, store, traces, learning
+  memory/about-enio.ts  what the person wrote about Enio: the lines, which a message brings up, what a taste question with none is told
   (desktop/renderer/src/lib/voice-loop.js  the voice conversation's state machine: armed, listening, the half-duplex gate)
   (desktop/renderer/src/lib/wake-word.js   the wake word in the window: the setting, the question put to the agent, the chime)
   (scripts/wake_word.py   the wake word's detector: each phrase scored against the audio; wake-bench.py sets its floor)

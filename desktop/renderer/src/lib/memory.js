@@ -28,6 +28,13 @@ export const forgetSummary = (sessionId) =>
   call(`/memory/summaries/${sessionId}`, { method: "DELETE" });
 export const forgetGap = (id) => call(`/memory/gaps/${id}`, { method: "DELETE" });
 
+/** About Enio: the lines the person wrote about him. Every answer is the
+ *  whole list, with the name the lines begin with. */
+export const fetchAboutEnio = () => call("/memory/enio");
+export const addAboutEnio = (text) =>
+  call("/memory/enio", { method: "POST", body: JSON.stringify({ text }) });
+export const forgetAboutEnio = (id) => call(`/memory/enio/${id}`, { method: "DELETE" });
+
 /** "Remember this": the reply reduced to candidate facts, for the user to
  *  read and prune. Nothing is written by this call. */
 export const distilFacts = (question, answer) =>

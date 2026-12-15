@@ -5,6 +5,7 @@ import { answeredBy, chatRound, type ChatEntry } from "./cloud-chat.js";
 import { buildMemoryBlock, logMessage, retractLastAssistantMessage, saveFoldSummary } from "./memory/store.js";
 import { lastSpecialist, lastTurnsCalled, recordTurn, writesBySession, type StepRecord } from "./memory/traces.js";
 import { exemplarBlock, preferenceBlock } from "./memory/learning.js";
+import { aboutEnioFor, aboutHimAsked, joinAboutEnio } from "./memory/about-enio.js";
 import { allSpecialists, DEFAULT_SPECIALIST, getSpecialist, route, toolsFor, lastRouteDecision } from "./specialists.js";
 import { skillCatalogue } from "./skills.js";
 import { invokedSkillBlock } from "./mentions.js";
@@ -2985,7 +2986,7 @@ async function runTurnInner(
   // Whether the route below was only the conversation's last agent carried
   // forward: a one-word message says nothing about where it goes.
   let carried = false;
-  const [routed, memoryBlock, exemplars, attachments] = await Promise.all([
+  const [routed, memoryFound, exemplars, attachments, aboutEnio] = await Promise.all([
     // A cloud turn has no route: one model holds every tool, and the
     // router is Enio's own model, which this turn does not ask.
     cloud
@@ -3000,6 +3001,11 @@ async function runTurnInner(
       // by the card's button. Scripting an app is the operator's.
       : noteHome === "app" && appCanAct
         ? Promise.resolve("operator")
+      // A question about Enio himself while lines about him are kept
+      // (memory/about-enio.ts): talk, and his lines reach only the agent
+      // that talks. Routed, "what music do you like?" went to the operator.
+      : config.routingEnabled && aboutHimAsked(userInput)
+        ? Promise.resolve(DEFAULT_SPECIALIST)
       // "Launch the app", where the app is the one this conversation made
       // (run-made.ts): the coder's, whatever the word "launch" suggests.
       : config.routingEnabled && runsWhatItMade(userInput, sessionId) && registry.byName.has("run_command")
@@ -3027,6 +3033,9 @@ async function runTurnInner(
     ),
     exemplarBlock(userInput),
     readAttachments(overrides.files ?? [], attachmentNotes, overrides.canvasPath ?? null),
+    // What the person wrote about Enio (memory/about-enio.ts), looked up
+    // while the route is decided and used below only if the agent talks.
+    aboutEnioFor(userInput),
   ]);
   // Which connected account this conversation means. The person's choice,
   // kept on the session; "use my work email" in the message itself switches
@@ -3306,6 +3315,20 @@ async function runTurnInner(
     // specific — and at this size a later line wins, which is documented.
     persona.block,
   ];
+  // His lines ride with the agent that talks: the generalist, a cloud turn,
+  // or the one agent when routing is off. Not an agent that acts, a step of
+  // an automation or a run nobody is at: a taste of his must never choose
+  // what an action acts on ("play some music" is not jazz because he likes
+  // it), and nobody is in a conversation with a step. A cloud turn and the
+  // single agent both talk and act, so there the message decides: one that
+  // asks for something to be done (asksToAct) gets none of his lines.
+  const memoryBlock =
+    !overrides.assembled &&
+    !overrides.unattended &&
+    (cloud || !specialistName || specialistName === DEFAULT_SPECIALIST) &&
+    !asksToAct(userInput)
+      ? joinAboutEnio(memoryFound, aboutEnio)
+      : memoryFound;
   // What is chosen for this message. Coverage before the facts: "what is
   // there" frames "what was found", and the not-listed rule has to precede
   // the list it refers to.

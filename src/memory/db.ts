@@ -103,6 +103,18 @@ function migrate(d: Database.Database): void {
       created_at  INTEGER NOT NULL
     );
 
+    -- What the person wrote about Enio (memory/about-enio.ts): the end of a
+    -- sentence that starts with his name, as typed. Authored like
+    -- preferences, never derived, so reindex leaves it alone. Not a column
+    -- on facts: those are about the person, the model can write them, and
+    -- a correction to one closes its nearest neighbours by similarity.
+    CREATE TABLE IF NOT EXISTS about_enio (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      text        TEXT NOT NULL UNIQUE,
+      embedding   BLOB,
+      created_at  INTEGER NOT NULL
+    );
+
     -- Diagnostic record, distinct from the messages table (the conversational
     -- record). Captures what the model was shown and what it emitted before
     -- any repair, which is where small-model failures are visible.

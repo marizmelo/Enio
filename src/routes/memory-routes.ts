@@ -14,6 +14,7 @@ import { graphView } from "../memory/traces.js";
 import { listPreferences, removePreference } from "../memory/learning.js";
 import { forgetGap, listGaps } from "../memory/gaps.js";
 import { sourceLedger } from "../memory/sources-ledger.js";
+import { aboutEnioView, addAboutEnio, forgetAboutEnio } from "../memory/about-enio.js";
 
 /** True when this feature owned the request. Moved verbatim from server.ts —
  *  the routes stay thin, the feature module owns every decision. */
@@ -132,6 +133,34 @@ export async function handle(
   const gapRoute = /^\/memory\/gaps\/(\d+)$/.exec(url.pathname);
   if (gapRoute && req.method === "DELETE") {
     sendJson(res, forgetGap(Number(gapRoute[1])) ? 200 : 404, { ok: true });
+    return true;
+  }
+  /**
+   * About Enio: the lines the person writes about Enio himself. This route
+   * is the only way in; no tool, turn, automation or schedule writes them
+   * (memory/about-enio.ts, and a test that walks the sources). Every answer
+   * is the whole list, so the window never draws one it has to guess at.
+   */
+  if (url.pathname === "/memory/enio" && req.method === "GET") {
+    sendJson(res, 200, aboutEnioView());
+    return true;
+  }
+  if (url.pathname === "/memory/enio" && req.method === "POST") {
+    let text: unknown;
+    try {
+      text = (JSON.parse((await readBody(req)) || "{}") as { text?: unknown }).text;
+    } catch {
+      sendJson(res, 400, { error: { message: "That could not be read." } });
+      return true;
+    }
+    const result = await addAboutEnio(typeof text === "string" ? text : "");
+    sendJson(res, result.added ? 200 : 400, result.added ? aboutEnioView() : { error: { message: result.reason } });
+    return true;
+  }
+  const aboutRoute = /^\/memory\/enio\/(\d+)$/.exec(url.pathname);
+  if (aboutRoute && req.method === "DELETE") {
+    const gone = forgetAboutEnio(Number(aboutRoute[1]));
+    sendJson(res, gone ? 200 : 404, gone ? aboutEnioView() : { error: { message: "No such line." } });
     return true;
   }
   const summaryRoute = /^\/memory\/summaries\/([A-Za-z0-9-]+)$/.exec(url.pathname);

@@ -100,8 +100,8 @@ export const GROUPS: readonly Group[] = [
   {
     id: "memory",
     label: "Memory",
-    says: "The facts Enio keeps about you, your preferences, the examples you kept and the graph built from them.",
-    tables: ["facts", "entities", "edges", "preferences", "exemplars", "gaps"],
+    says: "The facts Enio keeps about you, your preferences, the examples you kept, what you wrote about Enio and the graph built from them.",
+    tables: ["facts", "entities", "edges", "preferences", "exemplars", "gaps", "about_enio"],
     counts: { table: "facts", one: "fact", many: "facts" },
   },
   {
