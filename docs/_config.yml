@@ -37,9 +37,21 @@ exclude:
 
 # README.md is the site root via its own permalink, so Jekyll should not also
 # publish it at /README.
+#
+# The image is the picture a docs page shows when a link to it is shared.
+# The theme's SEO tag writes it out as a whole address with a large card;
+# with none, a shared docs page showed no picture at all. A page can set
+# its own `image` in front matter. The landing page (index.html) writes its
+# tags by hand.
 defaults:
   - scope: { path: "" }
-    values: { layout: default }
+    values:
+      layout: default
+      image:
+        path: /assets/social.png
+        width: 1200
+        height: 630
+        alt: "Enio: a local AI agent that does things on your computer, beside the Enio window."
 
 callouts:
   note:

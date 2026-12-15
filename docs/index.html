@@ -10,6 +10,9 @@
 # The first one, home.png, is the exception: the owner's own window, as
 # they chose to show it, with the real title bar, so the hero draws no
 # frame bar over it. It names the apps they made and nothing else of theirs.
+# assets/social.png, the picture a shared link shows, is drawn from it and
+# from the headline by scripts/social-card.mjs: when either changes, run that
+# again so the card does not show an older window than the page.
 layout: null
 permalink: /
 ---
@@ -22,9 +25,25 @@ permalink: /
 <meta name="description" content="Enio runs a model on your own machine and gives it tools, memory and, on a Mac, the ability to act in your apps. No account, no API key. Nothing leaves your computer unless you ask.">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="assets/icon.png">
-<meta property="og:title" content="Enio">
-<meta property="og:description" content="A local AI agent that does things on your computer. Nothing leaves your machine unless you ask.">
-<meta property="og:image" content="assets/screens/coder.png">
+<!-- What a link to this page shows when it is shared. These are the one
+     place the page uses Liquid instead of a relative link: X, LinkedIn,
+     Slack and iMessage ignore an og:image that is not a whole address, and
+     a relative one is why links to the site showed no picture.
+     absolute_url follows the address Pages serves from, so it stays right
+     if the site moves to a custom domain. The picture is drawn by
+     scripts/social-card.mjs. -->
+<link rel="canonical" href="{{ '/' | absolute_url }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Enio">
+<meta property="og:url" content="{{ '/' | absolute_url }}">
+<meta property="og:title" content="Enio — a local AI agent that does things on your computer">
+<meta property="og:description" content="Enio runs a model on your own machine and gives it tools, memory and, on a Mac, a way to act in your apps. No account, no API key. Nothing leaves your computer unless you ask.">
+<meta property="og:image" content="{{ '/assets/social.png' | absolute_url }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Enio: a local AI agent that does things on your computer, beside the Enio window.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="Enio: a local AI agent that does things on your computer, beside the Enio window.">
 <style>
   /* Nothing on this page is fetched from anywhere else: no web fonts, no
      scripts from a CDN, no analytics. A page about a local agent that phoned
