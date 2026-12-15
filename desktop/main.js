@@ -738,7 +738,8 @@ function createTray() {
         { type: "separator" },
         {
           label: "Documentation",
-          click: () => shell.openExternal("https://github.com/marizmelo/Enio/tree/master/docs"),
+          // The same address as the top bar's button (StatusBar.jsx).
+          click: () => shell.openExternal("https://enio.live/docs/"),
         },
         { type: "separator" },
         { label: "Quit Enio", click: () => app.quit() },

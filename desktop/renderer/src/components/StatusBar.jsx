@@ -8,14 +8,16 @@ import { cn } from "@/lib/utils";
 import { openExternal } from "@/lib/outside";
 
 /**
- * The documentation, on GitHub.
+ * The documentation, on the published site.
  *
- * The repository folder rather than a Pages URL: /docs renders there today
- * whether or not Pages is ever switched on, so the link cannot be dead. If
- * Pages is enabled, change this to the published site — the pages are the
- * same files either way.
+ * It was the repository folder while Pages was off, so the link could not be
+ * dead. The site is up now, and it is the same files with a sidebar and
+ * search. enio.live and not the github.io address: today it redirects there
+ * with the path kept, and if it becomes the site's custom domain it is the
+ * address itself. The tray's Documentation item (desktop/main.js) says the
+ * same; change both together.
  */
-const DOCS_URL = "https://github.com/marizmelo/Enio/tree/master/docs";
+const DOCS_URL = "https://enio.live/docs/";
 
 const DOT = {
   ready: "bg-emerald-500",
