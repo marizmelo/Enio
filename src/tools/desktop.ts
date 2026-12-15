@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join, relative, sep } from "node:path";
+import { statSync } from "node:fs";
 import { config } from "../config.js";
 import { LOCKED_SCREEN, screenLocked } from "../screen-lock.js";
 import { detectPlatform } from "../platform.js";
@@ -131,7 +132,7 @@ function unescapeQuotes(script: string): string {
 }
 
 /**
- * The name of enio's own app, hidden for the duration of a capture.
+ * The name of enio's own app, left out of every screenshot.
  *
  * A screenshot answers "what is on the user's screen", and the one window
  * that is never the answer is enio's own -- it is in front precisely
@@ -140,10 +141,11 @@ function unescapeQuotes(script: string): string {
  * evidence about the screen, and a request to "look at what I'm doing"
  * returns a description of enio.
  *
- * By app name rather than window id: it covers every window the app has,
- * needs no Quartz binding, and works for the packaged app and a dev
- * Electron alike (both report "Enio" to System Events; the desktop passes
- * its real name in ENIO_APP_NAME rather than leaving it to a guess).
+ * By app name rather than window id: it covers every window the app has
+ * (the Automations window and the face builder too), and works for the
+ * packaged app and a dev Electron alike. Both report "Enio" to System
+ * Events and to ScreenCaptureKit; the desktop passes its real name in
+ * ENIO_APP_NAME rather than leaving it to a guess.
  */
 export const ownAppName = (): string =>
   (process.env.ENIO_APP_NAME ?? "Enio").replace(/[^A-Za-z0-9 ._-]/g, "").trim() || "Enio";
@@ -152,7 +154,11 @@ export const ownAppName = (): string =>
  *  failure. A window left hidden by a crashed screenshot would look like the
  *  app had quit. Hiding needs Automation permission; without it the capture
  *  simply happens with the window in frame, because a screenshot that
- *  refuses is worse than one with enio in the corner. */
+ *  refuses is worse than one with enio in the corner.
+ *
+ *  The fallback since ScreenCaptureKit leaves the app out of the picture
+ *  without touching the screen (`captureLeavingOut`): this is what a Mac
+ *  without it, or an install from before it, still gets. */
 async function withoutOwnWindow<T>(capture: () => Promise<T>): Promise<T> {
   const name = ownAppName();
   const visibility = async (visible: boolean) => {
@@ -179,6 +185,46 @@ async function withoutOwnWindow<T>(capture: () => Promise<T>): Promise<T> {
   } finally {
     if (hidden) await visibility(true).catch(() => {});
   }
+}
+
+/**
+ * The screenshot with enio's own app left out of the picture, through
+ * ScreenCaptureKit (`ax_bridge.py capture`), or null when that cannot be
+ * had and the caller should hide the app and use `screencapture` instead.
+ *
+ * Nothing on the screen moves: no hide, no 350 ms wait for the fade, no
+ * restore that has to run whatever happens, and no Automation permission,
+ * which is what hiding through System Events needed and a capture without
+ * it went ahead with enio in frame. Window mode captures the frontmost
+ * window that is not enio's by itself, so what overlaps it is not in it.
+ *
+ * Null on anything short of a written file: no bridge, ScreenCaptureKit not
+ * installed (it is in requirements-bridge.txt, so an install made before
+ * that has it from its next update), a macOS before 14, a refusal. One case
+ * more: when the desktop launched this agent (ENIO_APP_NAME is set, so its
+ * window is somewhere) and no running app had that name, the picture may
+ * have enio in it, and the old path, which hides the app by its process
+ * name, is the better answer.
+ */
+async function captureLeavingOut(
+  file: string,
+  window: boolean,
+): Promise<{ window: boolean } | null> {
+  const name = ownAppName();
+  const out = (await axBridge(["capture", file, ...(window ? ["--window"] : []), "--leave-out", name])) as {
+    ok: boolean;
+    window?: unknown;
+    left_out?: unknown;
+  };
+  if (!out.ok) return null;
+  try {
+    if (statSync(file).size === 0) return null;
+  } catch {
+    return null;
+  }
+  const leftOut = Array.isArray(out.left_out) ? out.left_out : [];
+  if (process.env.ENIO_APP_NAME && leftOut.length === 0) return null;
+  return { window: out.window === true };
 }
 
 /**
@@ -245,28 +291,34 @@ const screenshotTool: BuiltinTool = {
     // request that asked for it, instead of one more screen-<number>.png in
     // the workspace root with nothing saying what it was a screenshot of.
     const file = placeNewFile(`screen-${Date.now()}.png`);
+    const WHOLE_SCREEN = "\n\n(Captured the whole screen — the frontmost window's bounds were unreadable.)";
     let note = "";
-    try {
-      await withoutOwnWindow(async () => {
-        // -x suppresses the shutter sound. Window mode is a rect read from
-        // the AX tree, because screencapture's own -w waits for a click.
-        const flags = ["-x"];
-        if (args.window) {
-          // Read AFTER enio is hidden: the frontmost window is then the one
-          // the user was actually looking at, not the window they typed the
-          // request into.
-          const rect = await frontWindowRect();
-          if (rect) flags.push(`-R${rect}`);
-          else note = "\n\n(Captured the whole screen — the frontmost window's bounds were unreadable.)";
-        }
-        await run("screencapture", [...flags, file], { timeout: 15_000 });
-      });
-    } catch (err) {
-      return (
-        `Could not capture the screen: ${(err as Error).message}\n` +
-        `macOS needs Screen Recording permission for the terminal running enio ` +
-        `(System Settings → Privacy & Security → Screen Recording).`
-      );
+    const captured = await captureLeavingOut(file, Boolean(args.window));
+    if (captured) {
+      if (args.window && !captured.window) note = WHOLE_SCREEN;
+    } else {
+      try {
+        await withoutOwnWindow(async () => {
+          // -x suppresses the shutter sound. Window mode is a rect read from
+          // the AX tree, because screencapture's own -w waits for a click.
+          const flags = ["-x"];
+          if (args.window) {
+            // Read AFTER enio is hidden: the frontmost window is then the one
+            // the user was actually looking at, not the window they typed the
+            // request into.
+            const rect = await frontWindowRect();
+            if (rect) flags.push(`-R${rect}`);
+            else note = WHOLE_SCREEN;
+          }
+          await run("screencapture", [...flags, file], { timeout: 15_000 });
+        });
+      } catch (err) {
+        return (
+          `Could not capture the screen: ${(err as Error).message}\n` +
+          `macOS needs Screen Recording permission for the terminal running enio ` +
+          `(System Settings → Privacy & Security → Screen Recording).`
+        );
+      }
     }
 
     // Straight into the vision path, so the model gets text rather than a file

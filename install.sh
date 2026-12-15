@@ -197,8 +197,11 @@ fi
 
 # The accessibility bridge. Non-fatal on purpose: without it enio falls back to
 # AppleScript, which is what every app that already worked has been tested
-# against -- it only loses the apps System Events cannot see at all.
-( cd "$ENIO_DIR" && uv pip install pyobjc-framework-ApplicationServices >/dev/null 2>&1 ) \
+# against -- it only loses the apps System Events cannot see at all. Installed
+# from a file of exact pins (scripts/requirements-bridge.txt says why), and
+# re-run on every update, so an install made before a pin moved is brought to
+# it rather than left on whatever it got.
+( cd "$ENIO_DIR" && uv pip install -r "$AGENT_DIR/scripts/requirements-bridge.txt" >/dev/null 2>&1 ) \
   || warn "Could not install pyobjc — clicking will use AppleScript only."
 
 # Re-applied after every pull, because a pull is exactly what reverts it. The

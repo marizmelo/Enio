@@ -615,6 +615,18 @@ approval sheet keeps showing the text that actually runs, and names reaching
 the shell go through `quoted form of`. Actions are compiled at *propose* time
 so the sheet shows the text that will actually run.
 
+A screenshot goes through the bridge too (`capture`): ScreenCaptureKit leaves
+enio's app out of the picture, where the old path hid the app through System
+Events and showed it again, which stays as the fallback. The bridge's own
+packages, and mlx-whisper, whose internals the wake word imports, are
+installed only from files of exact pins (`scripts/requirements-bridge.txt`,
+`scripts/requirements-voice.txt`); `python-pins.test.ts` holds that. Both
+fail quietly when a release moves under them: a bridge command degrades to
+its fallback, and a wake check that fails is "did not wake", unreported. So
+a bare `pip install` of either is not a simplification, and a new version is
+bumped on purpose and run once (DECISIONS.md, "Screenshots leave enio out
+without hiding it").
+
 **A plan step can be AppleScript, shell or Python** (`kind` on the step,
 missing means AppleScript). The model writes Python far better than it writes
 AppleScript — that asymmetry is the point, since moving work down from GUI

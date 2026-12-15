@@ -974,9 +974,19 @@ async function main(): Promise<void> {
             process.exit(1);
           }
         }
+        // From a file of exact pins: the wake word reaches into mlx-whisper's
+        // internals, and a release that moves them silences it with nothing
+        // reported (scripts/requirements-voice.txt says which).
         const pip = spawn(
           uvBin(),
-          ["pip", "install", "--python", join(config.visionVenvDir, "bin", "python"), "mlx-whisper"],
+          [
+            "pip",
+            "install",
+            "--python",
+            join(config.visionVenvDir, "bin", "python"),
+            "-r",
+            join(projectRoot, "scripts", "requirements-voice.txt"),
+          ],
           { stdio: "inherit" },
         );
         const code = await spawnExit(pip);

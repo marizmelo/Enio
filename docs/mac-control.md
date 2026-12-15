@@ -130,11 +130,17 @@ Click it to open the full-size capture.
 **Screenshots leave enio out.** A screenshot is meant to answer "what is on
 my screen", and enio's own window is never that answer — it is in front
 because you just typed into it, and leaving it in means the model reads its
-own conversation back as evidence. So enio hides itself for the length of
-the capture and comes straight back, whatever the result. Hiding needs
-Automation permission; without it you get the shot with enio still in frame
-rather than no shot at all. Asking for just the front window captures the
-window you were actually looking at, for the same reason.
+own conversation back as evidence. So enio's windows are left out of the
+picture, through macOS's ScreenCaptureKit (macOS 14 and later), and nothing
+on your screen moves. Asking for just the front window captures the window
+you were looking at before you turned to enio, by itself, so whatever
+overlaps it is not in the shot.
+
+Where ScreenCaptureKit cannot be used (an older macOS, or an install from
+before it was added, until its next update), enio hides itself for the
+length of the capture and comes straight back, whatever the result. Hiding
+needs Automation permission; without it you get the shot with enio still in
+frame rather than no shot at all.
 
 ## Clicking by name, never by coordinate
 

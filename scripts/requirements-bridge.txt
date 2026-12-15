@@ -1,0 +1,19 @@
+# What scripts/ax_bridge.py runs on, in Enio's runtime venv
+# (install.sh installs this file).
+#
+# Every line is an exact pin, and the pyobjc packages each of these depends
+# on are pinned too: pyobjc's own requirements say ">=", so pinning the top
+# package alone would let a newer core in underneath it. The bridge clicks,
+# types and captures the screen on the person's computer, so what it runs on
+# is the version that was tried, and a new one is a change made on purpose:
+# bump every line together, run the bridge's commands once on a Mac, and
+# commit.
+pyobjc-core==12.2.1
+pyobjc-framework-Cocoa==12.2.1
+pyobjc-framework-Quartz==12.2.1
+pyobjc-framework-CoreText==12.2.1
+pyobjc-framework-ApplicationServices==12.2.1
+# The screenshot path that leaves Enio's own window out (ax_bridge.py capture).
+# CoreMedia is what ScreenCaptureKit itself requires.
+pyobjc-framework-CoreMedia==12.2.1
+pyobjc-framework-ScreenCaptureKit==12.2.1

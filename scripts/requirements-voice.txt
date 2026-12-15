@@ -1,0 +1,11 @@
+# Speech in, in the vision venv (`enio voice --install` installs this file).
+#
+# An exact pin, because scripts/wake_word.py reaches into mlx-whisper's
+# internals (transcribe.ModelHolder, tokenizer.get_tokenizer, and the audio
+# module's log_mel_spectrogram, pad_or_trim, N_FRAMES, N_SAMPLES), which are
+# not a published interface and can move in any release. When they move,
+# every wake check fails, and a failed check is "did not wake" by design and
+# is never reported: the wake word would go deaf with nothing in any log.
+# A new version is a change made on purpose: bump it, run
+# scripts/wake-bench.py, read its rows, and commit.
+mlx-whisper==0.4.3

@@ -804,7 +804,13 @@ side effect for a per-capture need, and it would need a server→desktop
 channel that does not exist (the agent is a spawned child). Rejected too:
 Quartz `kCGWindowListOptionOnScreenBelowWindow`, the exactly-right
 primitive, because it needs a pyobjc binding that is not installed and would
-make the common path depend on an optional dependency. Kept: hide by app
+make the common path depend on an optional dependency. (Corrected December
+2026: the binding was installed all along, pulled in by the
+ApplicationServices package the accessibility bridge is installed as. The
+primitive is still not used, for another reason: Apple deprecated
+`CGWindowListCreateImage` in macOS 14 for ScreenCaptureKit, which is what
+leaves enio out now. "Screenshots leave enio out without hiding it", below.)
+Kept: hide by app
 name through System Events, restore in a `finally` (a window left hidden by
 a failed capture reads as the app having quit), and capture anyway if
 Automation is not granted — degrade, never fail. The name comes from
@@ -13033,3 +13039,57 @@ every operator turn is shown, and it was not replayed on the model:
 whether the 4B uses it for "ring me at seven", and whether it moved any
 other plan. The grammar's lists are a guess at how people ask, checked
 against sentences written by hand.
+
+### Screenshots leave enio out without hiding it, and the Python side is pinned (December 2026)
+
+**What changed.** `take_screenshot` asks the bridge first
+(`ax_bridge.py capture`): ScreenCaptureKit composites the main display with
+every window of the app named `ENIO_APP_NAME` left out, or captures the
+frontmost window that is not enio's by itself. Nothing on the screen moves:
+no hide through System Events, no 350 ms wait for the fade, no restore that
+has to run in a `finally`, and no Automation permission, without which the
+old path took the shot with enio in frame. The old path is kept whole as the
+fallback, for a Mac before 14, an install from before the binding, and one
+more case: launched by the desktop (`ENIO_APP_NAME` set) with no running
+app of that name to leave out, where the picture may have enio in it and
+hiding by process name is the better answer. Window mode picks the first
+ordinary window, front to back by `CGWindowListCopyWindowInfo`, that is not
+enio's; captured alone, what overlaps it is no longer in the shot, which the
+cropped rectangle of the old path could not avoid.
+
+**Checked on the owner's Mac (macOS 26.6, two displays), from a script.**
+The capture answers in about half a second, both modes, exit 0 every time.
+That enio is really left out could not be read off the main display, where
+enio had no window; on the second display, with the other apps left out,
+enio's rectangle held enio's colours, and with enio left out as well it was
+wallpaper. Found doing it: ScreenCaptureKit aborts the process
+(`CGS_REQUIRE_INIT`, exit 134, nothing on stdout) when a capture is made
+before anything has opened this process's connection to the window server,
+so the command asks for the main display first, whatever mode it is in.
+Not checked: the tool end to end through a turn, the packaged app (the
+capture is a child of the agent, so Screen Recording is asked of whatever
+runs Enio, as `screencapture`'s was), a macOS before 14, and an install
+that has not yet run the update that adds the binding.
+
+**Pinned.** What the bridge runs on is a file of exact pins
+(`scripts/requirements-bridge.txt`), including the pyobjc packages the
+top ones pull in, since pyobjc's own requirements say `>=`; install.sh
+installs from it on every update. mlx-whisper is pinned the same way
+(`scripts/requirements-voice.txt`, installed by `enio voice --install`),
+because `wake_word.py` imports its internals and a release that moves them
+turns every wake check into "did not wake", which is never reported.
+`python-pins.test.ts` holds that both files are pins, that the pyobjc
+versions move together, that every module the bridge imports is pinned,
+that the installers name neither package bare, and that the voice file's
+reason names every internal the wake word imports; each was broken once to
+see its test fail. Rejected: hashes for every package, as a lock file would
+carry. The venvs also hold mlx, mlx-lm and mlx-vlm, whose trees would have
+to be hashed together, per wheel; both quiet failures this guards against
+are in packages pinned by name.
+
+**What this moves elsewhere.** System audio for meetings was declined until
+"a maintained ScreenCaptureKit tap worth the packaging cost" ("Meeting
+capture", August 2026). The binding is now installed with the bridge, so the
+packaging half of that cost is paid. The capture itself (a stream with
+audio, its sample buffers through CoreMedia, the recorder taking a second
+source) is not built.

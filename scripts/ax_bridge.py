@@ -30,11 +30,19 @@ private-API event posting (SLEventPostToPid) -- see DECISIONS.md.
 Output is JSON on stdout, always: the caller should never have to parse prose
 to find out whether something happened.
 
+Two commands are not the accessibility tree: whether the screen is locked,
+and a screenshot through ScreenCaptureKit that leaves Enio's own window out.
+They are here because they need the same interpreter and the same pyobjc,
+and each imports what it uses when it runs, so a Mac without ScreenCaptureKit
+still has every other command. What this file runs on is pinned in
+requirements-bridge.txt.
+
 Usage:
     ax_bridge.py tree    <app> [--depth N]
     ax_bridge.py press   <app> <element name>
     ax_bridge.py settext <app> <text> [--field <element name>]
     ax_bridge.py locked
+    ax_bridge.py capture <png path> [--window] [--leave-out <app name>]
 """
 
 import json
@@ -398,9 +406,152 @@ def do_locked():
     return 0
 
 
+def do_capture(path, window_mode, leave_out):
+    """A screenshot of the main display, or of the frontmost window, with
+    the apps named in leave_out not in it.
+
+    The app left out is Enio's own. It is in front because the person just
+    typed into it, and a picture with it in is a picture of the conversation,
+    which the model then reads back as what is on the screen. The other way
+    to keep it out (hide the app through System Events, capture, show it
+    again) needs Automation permission, a wait for the hide to animate, and
+    a restore that has to run whatever happens; ScreenCaptureKit leaves an
+    app out of the picture and touches nothing on the screen.
+
+    Needs macOS 14 (SCScreenshotManager) and the Screen Recording permission
+    `screencapture` already needed. Anything short of a written file is a
+    failure the caller answers with its old path, so a Mac without this
+    still gets a screenshot.
+    """
+    try:
+        import threading
+        import Quartz
+        import ScreenCaptureKit as SCK
+    except ImportError as err:
+        fail(f"ScreenCaptureKit is not installed: {err}")
+    if not hasattr(SCK, "SCScreenshotManager"):
+        fail("this macOS has no SCScreenshotManager (it needs macOS 14)")
+
+    # First, before anything of ScreenCaptureKit's: asking for the main
+    # display is also what opens this process's connection to the window
+    # server. A capture made before one is open does not fail, it aborts the
+    # process ("Assertion failed: (did_initialize), function CGS_REQUIRE_INIT")
+    # with nothing on stdout. Seen in a scratch script that captured a window
+    # without asking for a display first.
+    main_id = Quartz.CGMainDisplayID()
+
+    def answer(start):
+        """Calls an API that answers through a completion handler, and waits.
+
+        The handler runs on a queue of ScreenCaptureKit's own, so no run
+        loop is needed here; the wait has a cap so a request macOS never
+        answers is a failure and not a hang."""
+        done = threading.Event()
+        box = {}
+
+        def handler(*args):
+            box["args"] = args
+            done.set()
+
+        start(handler)
+        if not done.wait(10):
+            fail("ScreenCaptureKit did not answer")
+        return box["args"]
+
+    content, err = answer(
+        lambda h: SCK.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(
+            False, True, h
+        )
+    )
+    if content is None:
+        fail(f"could not read what is on screen: {err}")
+
+    wanted = {name.casefold() for name in leave_out if name}
+    left_out = [
+        app for app in content.applications() if (app.applicationName() or "").casefold() in wanted
+    ]
+    left_out_pids = {app.processID() for app in left_out}
+
+    filt = None
+    whole_screen = False
+    if window_mode:
+        # Front to back, as the window server stacks them. The first ordinary
+        # window (layer 0) that is not one of the apps left out is the window
+        # the person was looking at before they turned to Enio. Owner and
+        # number are readable without Screen Recording; only titles are not.
+        listed = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+            Quartz.kCGNullWindowID,
+        ) or []
+        front = None
+        for info in listed:
+            if info.get("kCGWindowLayer", 1) != 0:
+                continue
+            if info.get("kCGWindowOwnerPID") in left_out_pids:
+                continue
+            if (info.get("kCGWindowOwnerName") or "").casefold() in wanted:
+                continue
+            bounds = info.get("kCGWindowBounds") or {}
+            if bounds.get("Width", 0) < 40 or bounds.get("Height", 0) < 40:
+                continue
+            front = info.get("kCGWindowNumber")
+            break
+        for window in content.windows():
+            if front is not None and window.windowID() == front:
+                filt = SCK.SCContentFilter.alloc().initWithDesktopIndependentWindow_(window)
+                break
+        if filt is None:
+            whole_screen = True
+
+    if filt is None:
+        display = next((d for d in content.displays() if d.displayID() == main_id), None)
+        if display is None:
+            fail("could not find the main display")
+        filt = SCK.SCContentFilter.alloc().initWithDisplay_excludingApplications_exceptingWindows_(
+            display, left_out, []
+        )
+
+    # In pixels, as `screencapture` writes them: the filter's own rect in
+    # points, times its own scale (both macOS 14).
+    rect = filt.contentRect()
+    scale = filt.pointPixelScale() or 1.0
+    config = SCK.SCStreamConfiguration.alloc().init()
+    config.setWidth_(max(1, int(round(rect.size.width * scale))))
+    config.setHeight_(max(1, int(round(rect.size.height * scale))))
+    config.setShowsCursor_(False)
+
+    image, err = answer(
+        lambda h: SCK.SCScreenshotManager.captureImageWithFilter_configuration_completionHandler_(filt, config, h)
+    )
+    if image is None:
+        fail(f"the capture failed: {err}")
+
+    encoded = path.encode("utf-8")
+    url = Quartz.CFURLCreateFromFileSystemRepresentation(None, encoded, len(encoded), False)
+    dest = Quartz.CGImageDestinationCreateWithURL(url, "public.png", 1, None)
+    if dest is None:
+        fail(f"could not write {path}")
+    Quartz.CGImageDestinationAddImage(dest, image, None)
+    if not Quartz.CGImageDestinationFinalize(dest):
+        fail(f"could not write {path}")
+
+    print(json.dumps({
+        "ok": True,
+        "path": path,
+        "window": bool(window_mode) and not whole_screen,
+        "left_out": sorted({app.applicationName() for app in left_out}),
+    }))
+    return 0
+
+
 def main(argv):
     if len(argv) >= 2 and argv[1] == "locked":
         return do_locked()
+    if len(argv) >= 3 and argv[1] == "capture":
+        leave_out = []
+        if "--leave-out" in argv:
+            leave_out.append(argv[argv.index("--leave-out") + 1])
+        return do_capture(argv[2], "--window" in argv, leave_out)
     if len(argv) < 3:
         fail("usage: ax_bridge.py tree|press|settext <app> [value] [--field name]")
 
