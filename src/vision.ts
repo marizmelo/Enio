@@ -453,3 +453,20 @@ export function mlxVisionPort(): number {
     return 8082;
   }
 }
+
+/**
+ * How `enio vision --serve` starts mlx-vlm. The host is said because
+ * mlx-vlm's own default is 0.0.0.0, where mlx_lm.server's is 127.0.0.1: left
+ * to it, the vision server answered anyone on the network, with no key, for
+ * as long as it ran. Loopback always, as llama-server is started, never read
+ * from the URL: a URL naming another machine is where Enio calls, not where
+ * this machine should listen.
+ */
+export function mlxVisionServeArgs(): string[] {
+  return [
+    "-m", "mlx_vlm.server",
+    "--model", config.visionMlxModel,
+    "--host", "127.0.0.1",
+    "--port", String(mlxVisionPort()),
+  ];
+}

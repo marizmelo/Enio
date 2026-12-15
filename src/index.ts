@@ -1070,25 +1070,21 @@ async function main(): Promise<void> {
       }
 
       if (rest.includes("--serve")) {
-        const { mlxVisionPort } = await import("./vision.js");
+        const { mlxVisionPort, mlxVisionServeArgs } = await import("./vision.js");
         const python = join(config.visionVenvDir, "bin", "python");
         if (!existsSync(python)) {
           console.error(`mlx-vlm is not installed.\n  enio vision --install`);
           process.exit(1);
         }
         const port = mlxVisionPort();
-        console.log(`Starting mlx-vlm on :${port}`);
+        console.log(`Starting mlx-vlm on 127.0.0.1:${port}`);
         console.log(`  model ${config.visionMlxModel}`);
         console.log(`  first run downloads the weights; later runs load from cache\n`);
         // Foreground on purpose. It holds the model for as long as it runs --
         // there is no per-request unload the way Ollama has -- so stopping it
         // is how the memory comes back, and that should be a visible ctrl-C
         // rather than something buried in a background process.
-        const server = spawn(
-          python,
-          ["-m", "mlx_vlm.server", "--model", config.visionMlxModel, "--port", String(port)],
-          { stdio: "inherit" },
-        );
+        const server = spawn(python, mlxVisionServeArgs(), { stdio: "inherit" });
         await new Promise((r) => server.on("exit", r));
         break;
       }

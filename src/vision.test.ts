@@ -201,3 +201,19 @@ describe("read_image tool", () => {
     }
   });
 });
+
+describe("the vision server", () => {
+  // mlx-vlm's default host is 0.0.0.0. Nothing fails when the flag goes
+  // missing: the server still answers Enio, and everyone else on the network.
+  test("listens on loopback only", () => {
+    const args = vision.mlxVisionServeArgs();
+    const at = args.indexOf("--host");
+    assert.notEqual(at, -1, "the host must be said; mlx-vlm's own default is every interface");
+    assert.equal(args[at + 1], "127.0.0.1");
+  });
+
+  test("on the port of the URL Enio calls", () => {
+    const args = vision.mlxVisionServeArgs();
+    assert.equal(args[args.indexOf("--port") + 1], String(vision.mlxVisionPort()));
+  });
+});
