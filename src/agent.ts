@@ -254,6 +254,29 @@ export function openAsked(message: string, app: string, lastReply = ""): boolean
 }
 
 /**
+ * The app named by a message that asks only for an app to be opened, as
+ * written ("Safari"), or null. The caller resolves it against what is
+ * installed, so a phrase that is not an app's name opens nothing and goes
+ * to the model as before.
+ *
+ * In the shape the grammar for Enio's own apps already takes (OPEN in
+ * app-pick.ts): a "please" or "can you" in front, a full stop or a
+ * question mark after. Without them a spoken "Open Safari." -- a
+ * transcript always ends in one -- resolved "Safari." to nothing, and the
+ * 4B, asked instead, answered "Opening Safari." twice with nothing called
+ * and the turn ended on "I did not manage to write the steps". Kept as
+ * narrow as that grammar and no wider: "open my calendar" is not here,
+ * because whether it means the app is the model's to read, and a word
+ * after the name ("open Safari and go to…") is a request for more than
+ * opening, which is a plan.
+ */
+const OPEN_ONLY = /^(?:please\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?)?(?:open|launch|start)\s+(?:the\s+)?(.{1,40}?)(?:\s+app)?\s*[.!?]?$/i;
+export function openOnlyName(message: string): string | null {
+  const m = OPEN_ONLY.exec(message.trim());
+  return m ? m[1]!.trim() || null : null;
+}
+
+/**
  * Whether what is already known covers the question -- memory first, then
  * the web.
  *
@@ -2544,9 +2567,9 @@ async function runTurnInner(
   // memory instead of acting, and the machine changed since -- the user
   // closes things themselves. Only an unambiguous match short-circuits;
   // "open a new note in Notes" resolves nothing and flows to the model.
-  const quickOpen = /^(?:open|launch|start)\s+(?:the\s+)?(.{1,40}?)(?:\s+app)?\s*$/i.exec(
+  const quickOpen = openOnlyName(
     // "…on this computer" (app-pick.ts): the name is what is opened.
-    appOpen?.kind === "computer" ? `open ${appOpen.name}` : userInput.trim(),
+    appOpen?.kind === "computer" ? `open ${appOpen.name}` : userInput,
   );
   // "How do I connect Google Calendar?" (setup-help.ts): the steps, written
   // by the harness from what the panel says, and a link to the panel on a
@@ -2603,10 +2626,10 @@ async function runTurnInner(
     // "The browser" is not an app's name: which one is the person's is
     // open_app's question (browsers.ts). Resolved here against installed
     // names, it opened whichever app had "Browser" in its name.
-    const generic = anyBrowser(quickOpen[1]!);
+    const generic = anyBrowser(quickOpen);
     const resolved = generic
-      ? ({ ok: true, name: quickOpen[1]!.trim() } as const)
-      : resolveApp(quickOpen[1]!, await installedApps(), "installed");
+      ? ({ ok: true, name: quickOpen } as const)
+      : resolveApp(quickOpen, await installedApps(), "installed");
     if (resolved.ok) {
       handlers.onRoute?.("operator");
       handlers.onToolStart?.("open_app", { app: resolved.name });
@@ -3495,6 +3518,40 @@ async function runTurnInner(
     const again = unaskedOpens.some((o) => o.app.trim().toLowerCase() === String(args.app ?? "").trim().toLowerCase());
     return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked, propose: again }) } };
   };
+  /**
+   * A plan is marked `asked` when every step of it only opens an app and
+   * the person asked for each of those apps, and then the plan tool opens
+   * them rather than proposing (tools/desktop.ts). Written over whatever
+   * the call carried, on every plan: a model that writes `asked: true`
+   * itself, in a step of an automation as anywhere, has a plan that waits
+   * for approval. The shapes are the plan tool's own: an `open` step, and
+   * the bare {"summary": "Open Notes", "app": "Notes"} it reads as one. A
+   * step that carries anything else is a step in the app, and that is
+   * the plan.
+   */
+  const markPlanOpens = (call: ToolCall): ToolCall => {
+    let args: Record<string, unknown>;
+    try {
+      args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+    } catch {
+      return call; // refused for its JSON a line later
+    }
+    const opensOnly = (step: unknown): string | null => {
+      if (!step || typeof step !== "object" || Array.isArray(step)) return null;
+      const s = step as Record<string, unknown>;
+      const keys = Object.keys(s).filter((k) => s[k] !== undefined && s[k] !== null && s[k] !== "");
+      if (typeof s.open === "string" && s.open.trim() && keys.every((k) => k === "summary" || k === "open" || k === "app")) return s.open.trim();
+      const bare = typeof s.app === "string" && s.app.trim() && /^open(?:s|ing)?\b/i.test(String(s.summary ?? "").trim());
+      return bare && keys.every((k) => k === "summary" || k === "app") ? String(s.app).trim() : null;
+    };
+    const apps = Array.isArray(args.steps) ? args.steps.map(opensOnly) : [];
+    const asked =
+      !overrides.assembled &&
+      !args.script &&
+      apps.length > 0 &&
+      apps.every((app) => app !== null && openAsked(userInput, app, replyBefore));
+    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked }) } };
+  };
   /** Apps the model went to open unasked this turn, found closed, and was
    *  asked to plan for: which, and where in the steps. */
   const unaskedOpens: Array<{ app: string; at: number }> = [];
@@ -3647,8 +3704,9 @@ async function runTurnInner(
             // over whatever the call carried: this is the harness's
             // answer, not an argument the model may give. Not in a step of
             // an automation: the person ran that, and a plan proposed
-            // inside a run has no card to be approved on.
-            sendName === "open_app" && !overrides.assembled ? markAsked(call) : call,
+            // inside a run has no card to be approved on. A plan is marked
+            // too, with whether it is nothing but such opens.
+            sendName === "open_app" && !overrides.assembled ? markAsked(call) : sendName === "propose_plan" ? markPlanOpens(call) : call,
             registry,
             handlers,
             allowedToolNames,

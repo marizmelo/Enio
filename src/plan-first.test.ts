@@ -51,8 +51,9 @@ const notMac = process.platform !== "darwin";
 const plans = await import("./plans.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
-const { runTurn, openAsked, promisesActionWithoutActing, asksToAct } = await import("./agent.js");
+const { runTurn, openAsked, openOnlyName, promisesActionWithoutActing, asksToAct } = await import("./agent.js");
 const { buildDesktopTools, setPlanSession, planReply } = await import("./tools/desktop.js");
+const { resolveApp } = await import("./tools/ax.js");
 // What the reminders reading says above its rows is the Reminders pack's.
 const REMINDERS_NOTE = (await import("./packs.js")).loadPacks().packs.find((p) => p.id === "reminders")!.actions.find((a) => a.name === "open_reminders")!.note!;
 const { SPECIALISTS } = await import("./specialists.js");
@@ -168,6 +169,120 @@ describe("whether the person asked for an app to be opened", () => {
     assert.equal(openAsked("yes, open it", "Notes", "Here is the weather."), false);
     assert.equal(openAsked("yes, open it", "Notes"), false);
     assert.equal(openAsked("go on", "Notes", "To do that I would open Notes."), false);
+  });
+});
+
+describe("a request only to open an app is opened, with no model", () => {
+  test("the name is read off the words, punctuated as speech is", () => {
+    const named: Array<[string, string]> = [
+      ["open safari", "safari"],
+      // A transcript always ends in a stop: this one was the owner's, said
+      // aloud, and the name was read as "Safari." and resolved to nothing.
+      ["Open Safari.", "Safari"],
+      ["Open Safari!", "Safari"],
+      ["open safari?", "safari"],
+      ["Launch the Calculator app.", "Calculator"],
+      ["please open Notes", "Notes"],
+      ["Can you open Safari?", "Safari"],
+      ["Could you please open Chess?", "Chess"],
+      ["  start Xcode  ", "Xcode"],
+    ];
+    for (const [message, name] of named) assert.equal(openOnlyName(message), name, message);
+
+    // More than opening is a plan, and a question about an app is not a
+    // request to open it. What is read here is resolved against what is
+    // installed, and none of it is an app, so it goes to the model as
+    // before. So does "my", which the grammar for Enio's own apps takes
+    // and this one does not.
+    const installed = ["Safari", "Calendar", "Chess", "Notes", "Calculator"];
+    const notOnly: Array<[string, string | null]> = [
+      ["open Safari and go to apple.com", "Safari and go to apple.com"],
+      ["Open Safari, then search for cats.", "Safari, then search for cats"],
+      ["open my calendar", "my calendar"],
+      ["how do I open Safari?", null],
+      ["is Safari open?", null],
+      ["why won't Safari open", null],
+      ["open", null],
+      ["Open.", null],
+    ];
+    for (const [message, read] of notOnly) {
+      assert.equal(openOnlyName(message), read, message);
+      if (read) assert.equal(resolveApp(read, installed, "installed").ok, false, message);
+    }
+  });
+
+  test('a spoken "Open Chess." opens Chess and asks no model', { skip: notMac }, async () => {
+    for (const said of ["Open Chess.", "Can you please open Chess?", "please open chess!"]) {
+      machine(false);
+      const chat = conversation();
+      const out = await chat(said, [{ content: "Opening Chess." }]);
+      assert.equal(out.asked.length, 0, `${said}: no model was asked`);
+      assert.deepEqual(opened(), ["-a Chess"], said);
+      assert.match(out.reply, /^Opened Chess — running\.$/, said);
+      assert.equal(chat.waiting().length, 0, said);
+    }
+  });
+
+  test("a plan that only opens an app the person named opens it, and waits for nobody", { skip: notMac }, async () => {
+    machine(false);
+    const chat = conversation();
+    const out = await chat("can you open chess for me", [
+      { tool: { name: "propose_plan", args: { summary: "Open Chess", steps: [{ summary: "Open Chess", open: "Chess" }] } } },
+      { content: "Chess is open." },
+    ]);
+    assert.deepEqual(opened(), ["-a Chess"]);
+    assert.equal(chat.waiting().length, 0, "no card to approve");
+    assert.deepEqual(out.widgets, []);
+    assert.equal(out.asked.length, 2, "the model is told what happened and says so");
+    assert.equal(out.reply, "Chess is open.");
+
+    // The bare shape the plan tool reads as an open step is the same.
+    machine(false);
+    const bare = conversation();
+    await bare("can you open chess for me", [
+      { tool: { name: "propose_plan", args: { summary: "Open Chess", steps: [{ summary: "Open Chess", app: "Chess" }] } } },
+      { content: "Chess is open." },
+    ]);
+    assert.deepEqual(opened(), ["-a Chess"]);
+    assert.equal(bare.waiting().length, 0);
+  });
+
+  test("a step inside the app, or an app nobody named, keeps the whole plan for approval", { skip: notMac }, async () => {
+    // Opened, then something done in it: the plan, and nothing runs.
+    machine(false);
+    const inside = conversation();
+    const planned = await inside("can you open chess for me and start a new game", [
+      { tool: { name: "propose_plan", args: { summary: "New game", steps: [{ summary: "Open Chess", open: "Chess" }, { summary: "New game", menu: "Game > New Game", app: "Chess" }] } } },
+    ]);
+    assert.deepEqual(opened(), []);
+    assert.equal(inside.waiting().length, 1);
+    assert.match(planned.reply, /^Here is what I would do\./);
+
+    // Two apps, one of them not asked for.
+    machine(false);
+    const other = conversation();
+    await other("can you open chess for me", [
+      { tool: { name: "propose_plan", args: { summary: "Open apps", steps: [{ summary: "Open Chess", open: "Chess" }, { summary: "Open Calculator", open: "Calculator" }] } } },
+    ]);
+    assert.deepEqual(opened(), []);
+    assert.equal(other.waiting().length, 1);
+
+    // The model cannot say it was asked, here as on open_app.
+    machine(false);
+    const claimed = conversation();
+    await claimed("what does the chess board look like right now", [
+      { tool: { name: "propose_plan", args: { summary: "Open Chess", asked: true, steps: [{ summary: "Open Chess", open: "Chess" }] } } },
+    ]);
+    assert.deepEqual(opened(), []);
+    assert.equal(claimed.waiting().length, 1);
+
+    // Nor in a step of an automation, where nobody named an app.
+    machine(false);
+    const step = conversation();
+    await step("what does the chess board look like right now", [
+      { tool: { name: "propose_plan", args: { summary: "Open Chess", asked: true, steps: [{ summary: "Open Chess", open: "Chess" }] } } },
+    ], { specialist: "operator", assembled: true });
+    assert.deepEqual(opened(), []);
   });
 });
 

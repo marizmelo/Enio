@@ -225,7 +225,7 @@ export type AppOpen =
   | { kind: "either"; app: InstalledApp; name: string };
 
 const OPEN =
-  /^(?:please\s+)?(?:can you\s+|could you\s+)?(?:open|launch|start|show|go to|take me to|enter)\s+(?:the\s+|my\s+)?(.{1,40}?)(?:\s+app)?(\s+(?:in|inside|from)\s+enio|\s+on\s+(?:this|my|the)\s+(?:computer|mac|machine))?\s*[.!?]?$/i;
+  /^(?:please\s+)?(?:(?:can|could)\s+you\s+(?:please\s+)?)?(?:open|launch|start|show|go to|take me to|enter)\s+(?:the\s+|my\s+)?(.{1,40}?)(?:\s+app)?(\s+(?:in|inside|from)\s+enio|\s+on\s+(?:this|my|the)\s+(?:computer|mac|machine))?\s*[.!?]?$/i;
 
 /**
  * "Open contacts": a request to open something whose name is one of

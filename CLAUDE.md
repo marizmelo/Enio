@@ -496,7 +496,18 @@ not come back with a plan (or desktop control is off, so there is no
 `propose_plan`), the harness proposes the open alone and the turn ends on
 that card. This is not the irreversibility gate —
 opening is as reversible as ever, and that plan alone can be run with
-desktop control off — it is that the person did not choose it. A proposed
+desktop control off — it is that the person did not choose it. Asked for,
+an open is greenlit and the inside of the app is the plan (the owner's
+rule, 15 December 2026): a `propose_plan` whose every step only opens an
+app the person named is marked `asked` by the harness (`markPlanOpens`)
+and opens them as `open_app` would, with no card; one step in an app, or
+one app nobody named, and the whole plan waits as before, and a model
+that writes `asked` itself is written over. A message that is only an
+open ("Open Safari.", "can you open Safari?") is opened before any model
+(`openOnlyName`), in the shape the grammar for Enio's own apps takes.
+Without the full stop a spoken one carries, the name was read as
+"Safari.", resolved to nothing, and the 4B answered "Opening Safari."
+twice with nothing called. A proposed
 plan of any kind ends the turn (`final` again): the model does not get to
 report on steps that have not run. What a run did is written into the
 thread from the steps' own results (`recordPlanOutcome`). A plan keeps the

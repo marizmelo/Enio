@@ -1148,7 +1148,6 @@ const openAppTool: BuiltinTool = {
     if (!target.ok) return target.reason;
     const resolved = { name: target.name };
     const note = target.note;
-    const pattern = processPattern(resolved.name);
     const wasOpen = await appIsRunning(resolved.name);
 
     // The person did not ask for this app to be opened: the model chose
@@ -1197,32 +1196,35 @@ const openAppTool: BuiltinTool = {
       };
     }
 
-    try {
-      await run("open", ["-a", resolved.name], { timeout: 15_000 });
-    } catch (err) {
-      return `Could not open ${resolved.name}: ${(err as Error & { stderr?: string }).stderr?.trim() || (err as Error).message}`;
-    }
-    if (wasOpen) return `${resolved.name}${note} was already open — brought to the front.`;
-
-    // `open` exiting 0 means LaunchServices accepted the request, not that
-    // the app came up. The status check is the process table -- matched on
-    // the bundle path, which survives process names that differ from app
-    // names -- because "Opened X" from a tool should mean X is running, not
-    // that a launch was requested.
-    for (let i = 0; i < 6; i++) {
-      try {
-        await run("pgrep", ["-a", "-f", pattern], { timeout: 5_000 });
-        return `Opened ${resolved.name}${note} — running.`;
-      } catch {
-        await new Promise((r) => setTimeout(r, 500));
-      }
-    }
-    return (
-      `Told macOS to open ${resolved.name}, but its process has not appeared yet. ` +
-      `It may still be starting.`
-    );
+    return openNow(resolved.name, note, wasOpen);
   },
 };
+
+/** Opens an app the person asked for, and says whether it came up. */
+async function openNow(name: string, note = "", wasOpen?: boolean): Promise<string> {
+  const before = wasOpen ?? (await appIsRunning(name));
+  try {
+    await run("open", ["-a", name], { timeout: 15_000 });
+  } catch (err) {
+    return `Could not open ${name}: ${(err as Error & { stderr?: string }).stderr?.trim() || (err as Error).message}`;
+  }
+  if (before) return `${name}${note} was already open — brought to the front.`;
+
+  // `open` exiting 0 means LaunchServices accepted the request, not that
+  // the app came up. The status check is the process table -- matched on
+  // the bundle path, which survives process names that differ from app
+  // names -- because "Opened X" from a tool should mean X is running, not
+  // that a launch was requested.
+  for (let i = 0; i < 6; i++) {
+    try {
+      await run("pgrep", ["-a", "-f", processPattern(name)], { timeout: 5_000 });
+      return `Opened ${name}${note} — running.`;
+    } catch {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  return `Told macOS to open ${name}, but its process has not appeared yet. It may still be starting.`;
+}
 
 /** A step as the schema shows it: one line, spaced as a person writes JSON. */
 const stepExample = (step: Record<string, string>): string =>
@@ -1368,6 +1370,9 @@ const proposeTool: BuiltinTool = {
     // open step before it will have started the app.
     const opened: string[] = [];
     const openedAs = new Map<string, string>();
+    // The open steps as the person will be told of them, with the note
+    // that says when another browser than the one written is opened.
+    const opens: Array<{ name: string; note: string }> = [];
     // A step that holds one date (an alarm for a moment). A script saved
     // from such a plan must not be offered again for the same words on
     // another day, which is what a source does for a reminder's plan.
@@ -1449,6 +1454,7 @@ const proposeTool: BuiltinTool = {
           if (!target.ok) return `Cannot propose "${stepSummary}": ${target.reason}`;
           appName = target.name;
           opened.push(appName);
+          opens.push({ name: appName, note: target.note });
           // What the model wrote may be the short name; later steps that
           // say it again mean this app.
           const written = String(s[key]).trim();
@@ -1533,6 +1539,21 @@ const proposeTool: BuiltinTool = {
 
     if (!summary || steps.length === 0) {
       return "Error: a plan needs a summary and at least one step with a script.";
+    }
+
+    // Opening an app the person asked to open is not something to
+    // approve: written as a plan, it is the open_app call it amounts to,
+    // and runs now. The owner's rule (December 2026): an open is
+    // greenlit, and doing something inside the app is the plan. So only a
+    // plan of nothing but opens, each of an app the person named, which
+    // the harness says (agent.ts, `asked`) and the model cannot: one step
+    // in an app, or one app they did not ask for, and the whole plan
+    // waits for approval as before. Not `final`: as after open_app, the
+    // model reads what happened and says so, or proposes the rest.
+    if (args.asked === true && opens.length === steps.length) {
+      const said: string[] = [];
+      for (const app of opens) said.push(await openNow(app.name, app.note));
+      return said.join("\n");
     }
 
     const plan = proposePlan({

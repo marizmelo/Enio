@@ -67,7 +67,9 @@ you › open Spotify
 The name resolves against what is actually installed, so a typo is refused with
 the real list rather than guessed at. Partial names work — "chrome" finds
 Google Chrome. Quitting the app undoes it, which is the whole test the
-`ENIO_DESKTOP` gate applies.
+`ENIO_DESKTOP` gate applies. Said aloud, or as "please open Spotify" or "can
+you open Spotify?", it is the same. Anything done *in* the app once it is
+open is a plan for you to approve.
 
 **An app you did not ask for is not opened.** When Enio decides on its own
 that something needs an app — you asked for a note, and Notes is closed — it
