@@ -75,11 +75,14 @@ async function locateRepo() {
   const saved = rememberedRepo();
   if (repoLooksRight(saved)) return saved;
   const home = os.homedir();
+  // Documents last: macOS asks before an app looks inside it, so looking
+  // there first asked somebody whose Enio is in their home folder, where
+  // the install commands put it, for their documents, for nothing.
   const candidates = [
-    path.join(home, "Documents", "enio"),
-    path.join(home, "Documents", "GitHub", "enio"),
     path.join(home, "enio"),
     path.join(home, "Projects", "enio"),
+    path.join(home, "Documents", "enio"),
+    path.join(home, "Documents", "GitHub", "enio"),
   ];
   for (const c of candidates) {
     if (repoLooksRight(c)) {
