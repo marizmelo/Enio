@@ -721,9 +721,14 @@ export async function serverIsUp(): Promise<boolean> {
     // container and answered every probe with a 200 of something else;
     // `enio up` declared a server running that did not exist, and every
     // gate that asked "is the server up" got a yes. The OpenAI-compatible
-    // shape is a JSON object with a `data` array — ask for that.
-    const body = (await res.json().catch(() => null)) as { data?: unknown } | null;
-    return Boolean(body && Array.isArray(body.data));
+    // shape is a JSON object with a `data` array — ask for that. Ollama
+    // with nothing pulled answers `data: null` under `object: "list"`: a
+    // server with no models, which is up, so that what is missing is said
+    // as the model and not as a server to start a second copy of. The
+    // window asks the same in desktop/model-server.js, held to this by
+    // model-server.test.ts.
+    const body = (await res.json().catch(() => null)) as { object?: unknown; data?: unknown } | null;
+    return Boolean(body && (Array.isArray(body.data) || (body.object === "list" && body.data === null)));
   } catch {
     return false;
   }

@@ -92,21 +92,23 @@ Memory, the agents and the tools work the same.
    5GB), a model that can call tools. If you skip it, `ollama pull qwen3:8b`
    does it later.
 4. Start it with `enio start`, which starts Ollama first if it is not
-   already running.
+   already running, and offers to pull `qwen3:8b` if it is not there yet.
 
 The app on the release is built for Apple Silicon and does not open on an
 Intel Mac, and `cd desktop && npm run dist` builds the same kind. Run the
-window from the enio folder instead. It looks for Enio's own model server
-unless it is told otherwise, so open the Ollama app first and give the
-window Ollama's address:
+window from the enio folder instead:
 
 ```sh
-ENIO_BASE_URL=http://127.0.0.1:11434/v1 npm run desktop
+npm run desktop
 ```
 
-Not on an Intel Mac, because each needs Apple Silicon: Enio's own MLX
-models, Maple among them, and speech recognition, which dictation, the voice
-conversation, the wake word and recording a meeting all use.
+It finds Ollama the way `enio start` does, and starts it if it is not
+running. If the model is not pulled yet, the window says so and gives the
+command that pulls it.
+
+Not on an Intel Mac, because each needs Apple Silicon: Enio's own model
+server and the models it runs, and speech recognition, which dictation, the
+voice conversation, the wake word and recording a meeting all use.
 
 ## Run it
 

@@ -102,7 +102,9 @@ describe("no key ships with the code", () => {
     const build = (JSON.parse(readFileSync(join(ROOT, "desktop", "package.json"), "utf8")) as { build: { files: string[]; extraResources?: unknown; extraFiles?: unknown } }).build;
     // background.js is the keep-running setting and the restart delay: it
     // reads and writes one switch and holds nothing of a person's.
-    assert.deepEqual(build.files, ["assets/**/*", "main.js", "package.json", "preload.js", "appearance.js", "terminal.js", "terminal-watch.js", "background.js", "renderer/**/*"]);
+    // model-server.js is the table of model servers and which one the agent
+    // will use: addresses and a rule, nothing of a person's.
+    assert.deepEqual(build.files, ["assets/**/*", "main.js", "package.json", "preload.js", "appearance.js", "terminal.js", "terminal-watch.js", "background.js", "model-server.js", "renderer/**/*"]);
     assert.equal(build.extraResources, undefined);
     assert.equal(build.extraFiles, undefined);
   });

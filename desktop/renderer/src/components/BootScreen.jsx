@@ -72,7 +72,7 @@ export function BootScreen({ status }) {
           <p className="flex items-center gap-2 text-sm font-medium text-destructive">
             <TriangleAlert className="size-4" /> Could not start
           </p>
-          <p className="max-w-sm text-sm text-muted-foreground">{status.message}</p>
+          <p className="max-w-sm whitespace-pre-line text-sm text-muted-foreground">{status.message}</p>
           {hasBridge() ? (
             <p className="max-w-sm text-xs text-muted-foreground">
               Quit and reopen Enio to try again. If it keeps failing, run{" "}

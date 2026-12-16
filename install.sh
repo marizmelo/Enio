@@ -249,7 +249,7 @@ fi
 else
 # ------------------------------------------------------- non-Apple path
 say "Model backend"
-printf '    Maple needs Apple Silicon, so enio will use Ollama here.\n'
+printf "    Enio's own model server needs Apple Silicon, so enio will use Ollama here.\n"
 printf '    Everything else — memory, specialists, tools, inspector — is unchanged.\n\n'
 
 if command -v ollama >/dev/null; then
@@ -393,7 +393,7 @@ say "Writing configuration"
   fi
   echo "export ENIO_WORKSPACE=\"$WORKSPACE\""
   [ "$SEARXNG_ENABLED" = "1" ] && echo 'export SEARXNG_URL="http://127.0.0.1:8888"'
-  echo "# export ENIO_BACKEND=ollama    # to use Ollama instead of Maple"
+  echo "# export ENIO_BACKEND=ollama    # to use Ollama instead of Enio's own model server"
   echo "# export ENIO_ROUTING=0         # to disable specialist routing"
 } > "$ENV_FILE"
 printf '    %s\n' "$ENV_FILE"
@@ -425,10 +425,8 @@ cat <<EOF
 
 ${BOLD}Start it${OFF}
 
-    ollama serve &                 ${DIM}# if it isn't already running${OFF}
     cd $AGENT_DIR
-    source $ENV_FILE
-    $CLI chat                      ${DIM}# 'start' is for the Maple runtime only${OFF}
+    $CLI start                     ${DIM}# starts Ollama if it isn't running, then opens chat${OFF}
 EOF
 fi
 

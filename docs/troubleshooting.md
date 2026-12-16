@@ -13,9 +13,13 @@ reports transitions, so a backend that comes back clears the error on its own
 within about five seconds. If it does not:
 
 ```sh
-curl -s localhost:8080/v1/models   # the model server
+curl -s localhost:8080/v1/models   # Enio's own model server
+curl -s localhost:11434/v1/models  # or Ollama, on an Intel Mac
 curl -s localhost:8787/ping        # the agent
 ```
+
+Enio's own server moves to another port when something else holds 8080, and
+says where in `~/.enio/model.json`.
 
 The model server is shared by reference count — the last process to stop using
 it shuts it down. If you have a CLI session open, quitting the desktop app

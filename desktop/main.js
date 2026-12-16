@@ -21,6 +21,7 @@ const { createTerminals } = require("./terminal");
 const { watch: watchTerminals } = require("./terminal-watch");
 const { readAppearance, writeAppearance } = require("./appearance");
 const { readBackground, writeBackground, restartDelay } = require("./background");
+const { modelServer: whichModelServer, isModelList, reasonFrom } = require("./model-server");
 
 // The parent project (../ from this folder) is where `node dist/index.js ...`
 // lives. It must already be built (`npm run build` there) — this app is only
@@ -182,28 +183,27 @@ function childPath() {
   return parts.join(":");
 }
 
-// Follows ENIO_BASE_URL because the agent does. Hardcoding 8080 here while
-// the agent read the env meant a launch pointed at another model server
-// waited forever for a health check on a port nothing was asked to serve.
 /**
- * Where the model server is. An explicit ENIO_BASE_URL wins; otherwise the
- * machine file, which `enio up` writes when the default port was held by
- * something else (Docker Desktop on 8080 was the live case) and it moved;
- * otherwise the default. Read every time rather than once, because the move
- * happens AFTER this launcher has spawned `up` and started polling.
+ * The model server the agent will use, worked out from the settings it will
+ * be started with: the installer's env file under whatever this launch
+ * carried, as spawnBackend passes them on. Hardcoding 8080 while the agent
+ * read ENIO_BASE_URL once meant a launch pointed at another model server
+ * waited forever; reading the address and not the backend meant an Intel
+ * Mac did (model-server.js). Read every time rather than once, because
+ * `enio up` moves Enio's own server off a held port AFTER this launcher has
+ * started polling.
  */
-function modelBase() {
-  const explicit = process.env.ENIO_BASE_URL ?? process.env.MAPLE_BASE_URL;
-  if (explicit) return explicit.replace(/\/$/, "");
-  try {
-    const dir = process.env.ENIO_MACHINE_STATE_DIR || path.join(os.homedir(), ".enio");
-    const parsed = JSON.parse(fs.readFileSync(path.join(dir, "model.json"), "utf8"));
-    if (typeof parsed.baseUrl === "string" && /^https?:\/\//.test(parsed.baseUrl)) return parsed.baseUrl.replace(/\/$/, "");
-  } catch {
-    /* No file or no move recorded. */
-  }
-  return "http://127.0.0.1:8080/v1";
+function modelServer() {
+  return whichModelServer({
+    env: { ...installerEnv(), ...process.env },
+    platform: process.platform,
+    arch: process.arch,
+    home: os.homedir(),
+    read: (file) => fs.readFileSync(file, "utf8"),
+    exists: fs.existsSync,
+  });
 }
+const modelBase = () => modelServer().baseUrl;
 const modelHealthUrl = () => `${modelBase()}/models`;
 // /ping is unauthenticated and returns nothing but {ok:true}; /health needs the
 // API key. Liveness polling therefore uses /ping, because the token file may
@@ -330,7 +330,7 @@ function checkHealth(url, timeoutMs = 2000) {
       res.on("data", (c) => { if (body.length < 65536) body += c; });
       res.on("end", () => {
         try {
-          resolve(ok && Array.isArray(JSON.parse(body).data));
+          resolve(ok && isModelList(JSON.parse(body)));
         } catch {
           resolve(false);
         }
@@ -341,12 +341,12 @@ function checkHealth(url, timeoutMs = 2000) {
   });
 }
 
-/** Poll a health URL until it responds OK or the deadline passes. */
-async function waitForHealth(url, timeoutMs) {
+/** Poll a health URL until it responds OK, the deadline passes, or `gaveUp` says the start has. */
+async function waitForHealth(url, timeoutMs, gaveUp = () => false) {
   // `url` may be a function: the model address can move while we poll.
   const target = () => (typeof url === "function" ? url() : url);
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !gaveUp()) {
     if (await checkHealth(target())) return true;
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
   }
@@ -364,11 +364,18 @@ async function waitForHealth(url, timeoutMs) {
  * where the wait at least has a progress message over it.
  */
 async function modelActuallyAnswers(timeoutMs) {
+  const server = modelServer();
   try {
-    const listed = await fetch(`${modelBase()}/models`, { signal: AbortSignal.timeout(5000) });
-    const modelId = (await listed.json())?.data?.[0]?.id;
+    // Any other server lists every model it has (Ollama, each one pulled),
+    // and the first is not the one the agent will ask for: asking it would
+    // load a model nobody chose and say nothing about the one that matters.
+    let modelId = server.model;
+    if (server.own) {
+      const listed = await fetch(`${server.baseUrl}/models`, { signal: AbortSignal.timeout(5000) });
+      modelId = (await listed.json())?.data?.[0]?.id;
+    }
     if (!modelId) return false;
-    const res = await fetch(`${modelBase()}/chat/completions`, {
+    const res = await fetch(`${server.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -413,7 +420,21 @@ function spawnBackend(args, label) {
   });
 
   child.stdout?.on("data", (chunk) => process.stdout.write(`[${label}] ${chunk}`));
-  child.stderr?.on("data", (chunk) => process.stderr.write(`[${label}] ${chunk}`));
+  // The end of what it wrote to stderr, kept: when `enio up` gives up on a
+  // server it cannot start, that is the reason, and the window says it.
+  let errTail = "";
+  let closed = false;
+  child.stderr?.on("data", (chunk) => {
+    process.stderr.write(`[${label}] ${chunk}`);
+    errTail = (errTail + chunk).slice(-4000);
+  });
+  child.errTail = () => errTail;
+  // Exited with an error, and read to the end: "exit" can come before the
+  // last of what it wrote, and the last of it is the reason.
+  child.on("close", () => {
+    closed = true;
+  });
+  child.failed = () => closed && child.exitCode !== 0;
 
   child.on("exit", async (code, signal) => {
     console.log(`[${label}] exited (code=${code}, signal=${signal})`);
@@ -529,19 +550,33 @@ async function startBackends() {
   if (modelAlreadyUp) {
     sendStatus("starting", "Model server already running — reusing it.");
   } else {
+    const server = modelServer();
     sendStatus(
       "starting",
-      "Starting the model server. First load reads ~5GB from disk and takes about 30 seconds…",
+      server.own
+        ? "Starting the model server. First load reads ~5GB from disk and takes about 30 seconds…"
+        : `Starting ${server.name}…`,
     );
-    modelProc = spawnBackend(["up"], "model");
-    modelPid = modelProc.pid ?? null;
+    const up = spawnBackend(["up"], "model");
+    modelProc = up;
+    modelPid = up.pid ?? null;
     modelStartedByUs = true;
 
-    const modelReady = await waitForHealth(modelHealthUrl, MODEL_TIMEOUT_MS);
+    // An `enio up` that exits with an error has given up: no Ollama
+    // installed, the model not pulled, a server Enio cannot start. Its
+    // reason is said now, not after four minutes on a port nothing will
+    // answer on. One that exits cleanly found a server already running.
+    const modelReady = await waitForHealth(modelHealthUrl, MODEL_TIMEOUT_MS, up.failed);
     if (!modelReady) {
+      const now = modelServer();
+      const where = now.own ? "Details are in ~/.enio/model-server.log." : "Run enio up in a terminal to see why.";
       sendStatus(
         "failed",
-        "Model server did not respond in time. Check that the model runtime is installed (see install.sh); details are in ~/.enio/model-server.log.",
+        !up.failed()
+          ? now.own
+            ? "Model server did not respond in time. Check that the model runtime is installed (see install.sh); details are in ~/.enio/model-server.log."
+            : `Nothing answered at ${now.baseUrl}, where ${now.name} was expected. ${where}`
+          : reasonFrom(up.errTail()) || `${now.name} stopped while starting. ${where}`,
       );
       // Watched even though startup failed: a slow first load that finishes a
       // minute later, or a server started by hand afterwards, should clear
@@ -557,10 +592,15 @@ async function startBackends() {
   sendStatus("starting", "Model server answering. Loading the model…");
   const answers = await modelActuallyAnswers(MODEL_TIMEOUT_MS);
   if (!answers) {
+    const now = modelServer();
     sendStatus(
       "failed",
-      "The model server is up but the model itself failed to load — on small machines this is " +
-        "usually GPU memory. Try a smaller model (Models panel), or see ~/.enio/model-server.log.",
+      now.own
+        ? "The model server is up but the model itself failed to load — on small machines this is " +
+            "usually GPU memory. Try a smaller model (Models panel), or see ~/.enio/model-server.log."
+        : now.id === "ollama"
+          ? `Ollama is running, but ${now.model} did not answer. If it is not pulled yet:\nollama pull ${now.model}`
+          : `${now.name} is running, but ${now.model} did not answer. Load it there, or set ENIO_MODEL to one that is.`,
     );
     watchBackends(null);
     return;

@@ -70,16 +70,15 @@ export function platformLabel(id: PlatformId = detectPlatform()): string {
   }
 }
 
-/** Explains, in one sentence, why the local Maple runtime isn't an option here. */
+/** Explains, in one sentence, why Enio's own model server isn't an option here. */
 export function whyNoMaple(id: PlatformId = detectPlatform()): string {
   switch (id) {
     case "macos-intel":
-      return "Maple runs through MLX, which needs Apple Silicon — this Mac is Intel.";
+      return "Enio's own model server runs on MLX, which needs Apple Silicon — this Mac is Intel.";
     case "linux":
-      return "Maple runs through MLX, which is macOS-only.";
     case "windows":
-      return "Maple runs through MLX, which is macOS-only.";
+      return "Enio's own model server runs on MLX, which is macOS-only.";
     default:
-      return "Maple runs through MLX, which needs Apple Silicon.";
+      return "Enio's own model server runs on MLX, which needs Apple Silicon.";
   }
 }

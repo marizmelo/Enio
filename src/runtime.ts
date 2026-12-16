@@ -380,6 +380,11 @@ async function swap(id: string, previous: string, opts: EnsureOptions): Promise<
 export async function ensureBackend(opts: EnsureOptions): Promise<RunningBackend> {
   if (await serverIsUp()) {
     opts.log(`Using the ${config.backendId} server already running on ${config.modelBaseUrl}`);
+    // The Ollama app keeps a server running with or without the model in
+    // it, so one that was already up says nothing about the model; asked
+    // only of an Ollama Enio started, its absence was the first message's
+    // 404.
+    if (config.backendId === "ollama") await ensureModelPulled(opts);
     // Ollama is a system service somebody else manages; joining a count that
     // could decide to shut it down would be overreach. Our own server is
     // shared, so attaching to it is a claim like any other.
@@ -625,7 +630,12 @@ async function startOllama(opts: EnsureOptions): Promise<RunningBackend> {
   const child = spawn("ollama", ["serve"], { stdio: ["ignore", log, log] });
 
   await waitForServer(child, opts, 20, "Starting Ollama", logPath);
-  await ensureModelPulled(opts);
+  try {
+    await ensureModelPulled(opts);
+  } catch (err) {
+    kill(child); // started for a model that is not there: nothing will use it
+    throw err;
+  }
   return { stop: () => kill(child) };
 }
 

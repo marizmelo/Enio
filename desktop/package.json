@@ -42,6 +42,7 @@
       "terminal.js",
       "terminal-watch.js",
       "background.js",
+      "model-server.js",
       "renderer/**/*"
     ],
     "mac": {

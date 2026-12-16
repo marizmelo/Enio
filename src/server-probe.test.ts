@@ -36,4 +36,12 @@ describe("the model-server probe", () => {
     answer(503, JSON.stringify({ data: [] }));
     assert.equal(await serverIsUp(), false);
   });
+  test("an Ollama with nothing pulled is a model server with no models", async () => {
+    // Counted as nothing running, Enio started a second Ollama beside the
+    // app's, which could not bind, and said Ollama had failed to start.
+    answer(200, JSON.stringify({ object: "list", data: null }));
+    assert.equal(await serverIsUp(), true);
+    answer(200, JSON.stringify({ data: null }));
+    assert.equal(await serverIsUp(), false);
+  });
 });

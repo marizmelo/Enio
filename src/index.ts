@@ -1838,12 +1838,10 @@ function requireRuntime(): string {
   if (!canRunMaple()) {
     console.error(
       `\n${whyNoMaple()}\n\n` +
-        `Everything else in enio works here — run it against a local server instead:\n\n` +
-        `    ollama serve\n` +
+        `Everything else in enio works here. Use Ollama instead:\n\n` +
         `    ollama pull qwen3:8b\n` +
-        `    ENIO_BACKEND=ollama ENIO_MODEL=qwen3:8b enio chat\n\n` +
-        `'enio start' only manages the Maple runtime; use 'enio chat' with any\n` +
-        `other backend. See 'enio backends'.\n`,
+        `    ENIO_BACKEND=ollama enio start\n\n` +
+        `See 'enio backends' for the others.\n`,
     );
     process.exit(1);
   }
@@ -1866,6 +1864,7 @@ function requireRuntime(): string {
 
 /** Foreground model server — logs to this terminal, runs until interrupted. */
 async function startModelServer(): Promise<void> {
+  if (config.backendId !== "maple") return startOtherServer();
   if (await serverIsUp()) {
     console.log(`Model server already running at ${config.modelBaseUrl}`);
     return;
@@ -1960,6 +1959,35 @@ async function startModelServer(): Promise<void> {
     }
   }
   console.error("Server did not become ready within two minutes.");
+}
+
+/**
+ * `enio up` for a model server that is not Enio's own. This is what the
+ * window runs, and on an Intel Mac it went on to the MLX runtime, which
+ * cannot exist there, and stopped. Ollama, and the bridge to Apple
+ * Intelligence, are started the way `enio start` starts them; anything
+ * else is said to be the person's to start. A server this process started
+ * is held and stopped with it, as Enio's own is; one already running is
+ * somebody else's and is left alone.
+ */
+async function startOtherServer(): Promise<void> {
+  const already = await serverIsUp();
+  let backend: RunningBackend;
+  try {
+    backend = await ensureBackend({ log: (m) => console.log(m), confirm: askYesNo });
+  } catch (err) {
+    console.error(`\n${(err as Error).message}`);
+    process.exit(1);
+  }
+  if (already) return;
+  process.title = "Enio Launcher";
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.on(signal, () => {
+      backend.stop();
+      process.exit(0);
+    });
+  }
+  console.log(`\nReady at ${config.modelBaseUrl}. In another terminal: enio chat\n`);
 }
 
 /**
