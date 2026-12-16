@@ -1102,6 +1102,23 @@ const STEP_ACTIONS: Array<[key: string, kind: ActionKind]> = [
   ["press", "key"],
 ];
 
+/**
+ * A page to go to, when a step types nothing but a web address:
+ * "apple.com", "www.apple.com/iphone", "https://apple.com". Only http and
+ * https, a dot and a top-level name of letters, and no space or quote, so
+ * a sentence that mentions a site is still text to type. Null otherwise.
+ */
+const WEB_ADDRESS =
+  /^(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#][^\s'"`\\]*)?$/i;
+export function webAddress(text: string): string | null {
+  const t = text.trim();
+  if (!WEB_ADDRESS.test(t)) return null;
+  return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+}
+
+/** One shell word, whatever it holds. */
+const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+
 /** The app's own executable, not anything under its bundle: a widget or
  *  share extension runs from inside Notes.app with Notes closed, and
  *  matched on the bundle alone a cold launch was reported as "already
@@ -1489,6 +1506,30 @@ const proposeTool: BuiltinTool = {
         );
       }
 
+      // A web address typed into a browser is a page to go to. Typed as
+      // the model wrote it, it went into whatever field had focus with no
+      // Return after it, and with the browser closed the whole plan was
+      // refused: "navigate to apple.com" ended on "Safari is not running"
+      // and no card. `open -a` with the address opens the browser when it
+      // is closed and goes to the page, in one step the sheet shows as it
+      // will run. Into an app that is not a browser it is text, as before.
+      const address = typeof s?.type_text === "string" ? webAddress(s.type_text) : null;
+      if (address) {
+        const written = String(s.app ?? lastApp).trim();
+        const target = await resolveOpenTarget(written || "browser");
+        if (target.ok && (isBrowser(target.name) || !written)) {
+          steps.push({
+            summary: `Go to ${address} in ${target.name}${target.note}`,
+            script: `open -a ${shellWord(target.name)} ${shellWord(address)}`,
+            kind: "shell",
+          });
+          lastApp = target.name;
+          if (!opened.includes(target.name)) opened.push(target.name);
+          if (written) openedAs.set(written.toLowerCase(), target.name);
+          continue;
+        }
+      }
+
       const action = STEP_ACTIONS.find(([key]) => typeof s?.[key] === "string" && s[key]);
 
       if (action) {
@@ -1528,11 +1569,24 @@ const proposeTool: BuiltinTool = {
           const resolved = resolveApp(wanted, running);
           const openedMatch =
             openedAs.get(wanted.trim().toLowerCase()) ?? opened.find((o) => o.toLowerCase() === wanted.trim().toLowerCase());
-          // Refused whole rather than stored with a broken step: a plan the
-          // user is asked to approve should never contain one that cannot
-          // work.
+          // An app that is installed and closed is opened by a step put in
+          // front of this one, rather than the plan refused: the model,
+          // told "Safari is not running", asked the person whether to open
+          // it first, which is a plan it could have proposed. Anything
+          // else is refused whole rather than stored with a broken step: a
+          // plan the user is asked to approve should never contain one
+          // that cannot work. That includes a name that matches running
+          // apps ambiguously, which is not a closed app.
           if (!resolved.ok && !openedMatch) {
-            return `Cannot propose "${stepSummary}": ${resolved.reason}`;
+            const target = wanted.trim() ? await resolveOpenTarget(wanted.trim()) : null;
+            const closed = target?.ok === true && !running.some((r) => r.toLowerCase() === target.name.toLowerCase());
+            const open = closed && target?.ok ? compileAction("open", target.name, target.name) : null;
+            if (!target?.ok || !closed || !open?.ok) {
+              return `Cannot propose "${stepSummary}": ${resolved.reason}`;
+            }
+            steps.push({ summary: `Open ${target.name}${target.note}`, script: open.script });
+            opened.push(target.name);
+            openedAs.set(wanted.trim().toLowerCase(), target.name);
           }
           // The app this plan opens, before one that merely shares the
           // written name and happens to be running.

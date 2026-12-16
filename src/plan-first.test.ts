@@ -757,6 +757,57 @@ describe("a plan that opens the browser opens the person's", () => {
     assert.equal(split.waiting().length, 0);
     assert.equal(refused.reply, "I could not write that plan.");
   });
+
+  test("a web address typed into a closed browser is one step that goes there", { skip: notMac }, async () => {
+    machine(false);
+    // The owner's turn: Safari had closed since "open safari", and the
+    // model's plan typed the address into it. Refused as "Safari is not
+    // running", the model asked whether to open Safari first. Typed, it
+    // would have gone into whatever field had focus, with no Return.
+    const chat = conversation();
+    await chat("navigate to apple.com", [
+      { tool: { name: "propose_plan", args: { summary: "Navigate to apple.com in Safari", app: "Safari", steps: [{ summary: "Navigate to apple.com", type_text: "apple.com" }] } } },
+    ]);
+    const [plan] = chat.waiting();
+    assert.ok(plan, "a plan waits for approval");
+    assert.equal(plan!.steps.length, 1);
+    assert.equal(plan!.steps[0]!.summary, "Go to https://apple.com in Safari");
+    assert.equal(plan!.steps[0]!.script, "open -a 'Safari' 'https://apple.com'");
+    assert.equal(plan!.steps[0]!.kind, "shell");
+    assert.deepEqual(opened(), [], "proposed, not run");
+  });
+
+  test("a step for a closed app gets the open put in front of it, and an address into another app stays text", { skip: notMac }, async () => {
+    machine(false);
+    const chat = conversation();
+    await chat("start a new game of chess", [
+      { tool: { name: "propose_plan", args: { summary: "New game", steps: [{ summary: "New game", click: "New Game", app: "Chess" }] } } },
+    ]);
+    const [plan] = chat.waiting();
+    assert.ok(plan, "a plan waits for approval, not a refusal");
+    assert.deepEqual(plan!.steps.map((s) => s.summary), ["Open Chess", "New game"]);
+    assert.match(plan!.steps[0]!.script, /open -a " & quoted form of "Chess"/);
+    assert.match(plan!.steps[1]!.script, /"Chess"/);
+    assert.deepEqual(opened(), [], "proposed, not run");
+
+    // Not a browser: the address is text to type, after the open.
+    const note = conversation();
+    await note("put apple.com in a note", [
+      { tool: { name: "propose_plan", args: { summary: "Type it", steps: [{ summary: "Type the address", type_text: "apple.com", app: "Calculator" }] } } },
+    ]);
+    const [typed] = note.waiting();
+    assert.ok(typed);
+    assert.equal(typed!.steps[0]!.summary, "Open Calculator");
+    assert.doesNotMatch(typed!.steps[1]!.script, /open -a/);
+
+    // An app that is not on this computer is still refused whole.
+    const absent = conversation();
+    await absent("click save in nosuchapplication", [
+      { tool: { name: "propose_plan", args: { summary: "Save", steps: [{ summary: "Save", click: "Save", app: "NoSuchApplication" }] } } },
+      { content: "I could not write that plan." },
+    ]);
+    assert.equal(absent.waiting().length, 0);
+  });
 });
 
 describe("a saved script is offered for its request without a model", () => {

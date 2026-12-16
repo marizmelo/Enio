@@ -383,6 +383,16 @@ export function spokenText(raw) {
         return "a link";
       }
     })
+    // A dot inside a name is said: "apple.com", "package.json", "Node.js".
+    // The voice reads every "." as punctuation (kokoro splits on it and
+    // phonemises the words between), so "apple.com" was "apple", a pause,
+    // "com". Only where every part is two characters or more and each
+    // after a dot starts with a letter: "e.g.", "a.m." and "U.S." keep
+    // their stops, and "3.5" or "127.0.0.1" are left to be read as numbers.
+    .replace(/(?<![\p{L}\p{N}_.-])[\p{L}\p{N}][\p{L}\p{N}_-]*(?:\.\p{L}[\p{L}\p{N}_-]*)+/gu, (name) => {
+      const parts = name.split(".");
+      return parts.every((p) => p.length >= 2) ? parts.join(" dot ") : name;
+    })
     // Emoji are read as their names otherwise ("rocket", "sparkles"): the
     // voice performing decoration again. Pictographs go, with the joiners,
     // skin tones and variation selectors that compose them; keycap digits

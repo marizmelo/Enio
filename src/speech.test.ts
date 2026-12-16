@@ -131,11 +131,25 @@ describe("spokenText", () => {
     // A reply about setting something up ends on a link to a panel, which
     // the window draws as a button: read out, it is the button's words.
     assert.equal(spokenText("Finish it there.\n\n[Connect a Google account](enio://panel/accounts/add)"), "Finish it there.\n\nConnect a Google account");
-    // A bare URL becomes its host -- nobody wants a path read out.
-    assert.equal(spokenText("docs at https://www.example.com/deep/path"), "docs at example.com");
+    // A bare URL becomes its host -- nobody wants a path read out -- and
+    // the host's dots are said, as below.
+    assert.equal(spokenText("docs at https://www.example.com/deep/path"), "docs at example dot com");
     // A fenced block is named, never performed.
     assert.match(spokenText("Run this:\n```js\nconst x = 1;\n```"), /code block/);
     assert.ok(!spokenText("```").includes("`"), "a stray fence is dropped");
+  });
+
+  test("says the dot inside a name, and nowhere else", async () => {
+    const { spokenText } = await import(SPEECH);
+    // Heard in voice mode: "navigate to apple.com" came out as "apple",
+    // a pause, "com", because the voice treats every "." as punctuation.
+    assert.equal(spokenText("I cannot navigate to apple.com unless Safari is open."), "I cannot navigate to apple dot com unless Safari is open.");
+    assert.equal(spokenText("Edit package.json, then Node.js reads it."), "Edit package dot json, then Node dot js reads it.");
+    assert.equal(spokenText("Write to tom@example.co.uk"), "Write to tom@example dot co dot uk");
+    // Stops that are a sentence's, an abbreviation's or a number's stay.
+    for (const kept of ["Open Safari. Then wait.", "e.g. this, i.e. that, at 9 a.m. in the U.S.", "version 3.5 on 127.0.0.1", "wait...what"]) {
+      assert.equal(spokenText(kept), kept, kept);
+    }
   });
 
   test("does not narrate emoji", async () => {

@@ -187,6 +187,12 @@ to do with a plan:
   same request. Your request is asked again in the conversation, and Enio is
   told which plan you turned down so the new one is not the same plan twice.
 
+An app that has closed since you last used it does not stop a plan: a step
+for an installed app that is not running gets an **Open** step in front of
+it. A web address typed into a browser becomes one step that opens the page
+(`open -a Safari 'https://apple.com'`), which also opens the browser if it is
+closed. Both are still a plan on a card, and nothing runs until you press Run.
+
 ### Changing a plan
 
 **Edit** on the card opens the plan in the same editor automations use, with
@@ -443,7 +449,7 @@ page.
 | Message | Means |
 |---|---|
 | "needs Accessibility access" | Grant it in System Settings → Privacy & Security → Accessibility |
-| "is not installed" / "is not running" | The app name did not resolve; the real list is in the message |
+| "is not installed" / "is not running" | The app name did not resolve; the real list is in the message. An installed app that is only closed is opened by a step in the plan instead |
 | "no control named X" | The name is not in the current window — read `window_controls` again |
 | "needs desktop mode" | Desktop control is off. Press **Enable desktop control** on the launcher, or start with `ENIO_DESKTOP=1` ([the two switches](#the-two-switches)) |
 | An Electron app (VSCodium, Slack, Figma…) says it has no focused field or no controls | Those apps build their accessibility tree only when asked; Enio asks on every step, and the first action after the app launches can take a second to see it. Retry the step. |
