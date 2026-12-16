@@ -50,6 +50,13 @@ before(async () => {
   base = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
 });
 after(() => {
+  // A test that checks a status and leaves the body unread (the picture at
+  // the ceiling is 20MB) leaves its connection mid-response, and close()
+  // closes only idle ones. The file's process then stayed up until a
+  // garbage collection happened to free the unread body, which was often
+  // never: run with plain node it hung 20 times in 20, and it held the
+  // whole suite for eleven minutes.
+  server.closeAllConnections();
   server.close();
   closeDb();
   rmSync(scratch, { recursive: true, force: true });
