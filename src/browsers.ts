@@ -55,6 +55,23 @@ export const isBrowser = (app: string): boolean => BROWSERS.some((b) => b.name.t
 export const anyBrowser = (app: string): boolean => GENERIC.test(app.trim());
 /** The person saying "browser" in their own message. */
 export const saysBrowser = (text: string): boolean => /\bbrowser\b/i.test(text);
+
+/**
+ * The browser a few words name, and nothing more: "Safari", "chrome", "the
+ * Brave browser" give its name on this list, "my browser" gives "browser",
+ * and anything else gives null, so "go to apple.com on my phone" is not a
+ * page to open here. Which browser "browser" is stays `chooseBrowser`'s.
+ */
+export function browserCalled(words: string): string | null {
+  const said = words.trim().replace(/\s+/g, " ");
+  if (anyBrowser(said)) return "browser";
+  const core = said.replace(/^(?:the|my)\s+/i, "").replace(/\s+browser$/i, "").toLowerCase();
+  const hit = BROWSERS.find((b) => {
+    const name = b.name.toLowerCase();
+    return name === core || name.replace(/^(?:google|microsoft|mozilla)\s+|\s+browser$/g, "") === core;
+  });
+  return hit ? hit.name : null;
+}
 /** The browsers a text names, in the list's order. Not "chrome" inside
  *  "Chrome Remote Desktop": that is another program's name. */
 export function browsersNamed(text: string): string[] {

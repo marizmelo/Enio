@@ -21,8 +21,8 @@ import { addressesIn, writtenReply } from "./tools/email.js";
 import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
 import { matchSavedRecipe, planSteps, plansSetAside, proposePlan } from "./plans.js";
 import { packGuide, packRequest, planFor } from "./packs.js";
-import { desktopEnabled, NOT_OPENED, offerSavedRecipe, planReply } from "./tools/desktop.js";
-import { anyBrowser, isBrowser } from "./browsers.js";
+import { desktopEnabled, goToStep, NOT_OPENED, offerSavedRecipe, planReply, saysPlanWaits, siteAddress } from "./tools/desktop.js";
+import { anyBrowser, browserCalled, isBrowser } from "./browsers.js";
 import { NEVER_RAN, neverRan } from "./tool-detail.js";
 import { toolMakes, toolReads, toolsWhere, traitsOf } from "./tool-traits.js";
 import { verificationFor, verifyFailed } from "./verify.js";
@@ -274,6 +274,46 @@ const OPEN_ONLY = /^(?:open|launch|start)\s+(?:the\s+)?(.{1,40}?)(?:\s+app)?$/i;
 export function openOnlyName(message: string): string | null {
   const m = OPEN_ONLY.exec(plainRequest(message));
   return m ? m[1]!.trim() || null : null;
+}
+
+/**
+ * A message that asks only for a web page to be shown in the person's
+ * browser, and which browser it named ("browser" for none): "go to
+ * apple.com", "open github.com in Chrome", "open Safari and navigate to
+ * app.com". Null for anything else, which is routed as before.
+ *
+ * Asked "open safari and navigate to apple.com", the 4B wrote a step
+ * telling Safari to `go to` the page, a command Safari does not have, and
+ * the approved plan failed on it. Asked again, it answered with the
+ * harness's own words for a waiting plan, copied from the thread, with no
+ * plan behind them and no card. The step is one command the harness
+ * knows (goToStep), and what it needs is in the words, so the model is
+ * not asked: like a reminder, it is proposed and the person runs it.
+ * The whole message has to be the request, so "go to apple.com and buy
+ * the new phone" is still the model's, and the address has to look like
+ * a site and not a file (siteAddress), more strictly after a bare "open".
+ */
+const GO_VERB = String.raw`go\s+to|navigate\s+to|browse\s+to|head\s+(?:over\s+)?to|visit|load|take\s+me\s+to|pull\s+up|bring\s+up|open`;
+const SITE_WORD = String.raw`(?:(?:the\s+)?(?:website|web\s*site|site|web\s*page|page|url|address|link)\s+)?`;
+const GO_TO = new RegExp(String.raw`^(${GO_VERB})\s+${SITE_WORD}(\S+?)(?:\s+(?:in|on|using|with|via)\s+(.{1,40}?))?$`, "i");
+const OPEN_THEN_GO = new RegExp(
+  String.raw`^(?:open|launch|start)\s+(.{1,40}?)(?:\s*,\s*|\s+)(?:and\s+)?(?:then\s+)?(?:${GO_VERB})\s+${SITE_WORD}(\S+)$`,
+  "i",
+);
+export function goToRequest(message: string): { address: string; browser: string } | null {
+  const said = plainRequest(message);
+  const both = OPEN_THEN_GO.exec(said);
+  if (both) {
+    const browser = browserCalled(both[1]!);
+    const address = browser === null ? null : siteAddress(both[2]!, false);
+    return browser !== null && address ? { address, browser } : null;
+  }
+  const m = GO_TO.exec(said);
+  if (!m) return null;
+  const browser = m[3] === undefined ? "browser" : browserCalled(m[3]);
+  if (browser === null) return null;
+  const address = siteAddress(m[2]!, /^open$/i.test(m[1]!) && m[3] === undefined);
+  return address ? { address, browser } : null;
 }
 
 /**
@@ -2714,6 +2754,48 @@ async function runTurnInner(
     }
   }
 
+  // A web page to show in the person's browser (goToRequest): the one
+  // step that shows it, proposed with no model round, as a reminder is.
+  // Ahead of the flow draft, which reads "open Safari and go to app.com"
+  // as two requests joined and asks the composer about it: going to a
+  // page is one step of one agent's, and the composer has nothing to add.
+  // After a saved script, which is the person's own answer to the same
+  // words. A browser that cannot be settled (not installed, two open and
+  // none named) is the model's to ask about, as before.
+  if (
+    desktopEnabled() &&
+    registry.byName.has("propose_plan") &&
+    !overrides.assembled &&
+    !overrides.unattended &&
+    (!overrides.specialist || overrides.specialist === "operator") &&
+    !(overrides.skills?.length) &&
+    !(overrides.files?.length) &&
+    plansSetAside(sessionId, userInput).length === 0
+  ) {
+    const page = goToRequest(userInput);
+    if (page) {
+      // Which browser is read off the person's words (resolveOpenTarget).
+      setTurnMessage(userInput);
+      const go = await goToStep(page.address, page.browser);
+      if (go.ok) {
+        const summary = `Go to ${page.address} in ${go.name}`;
+        const steps = [go.step];
+        const plan = proposePlan({ sessionId, summary, kind: "shell", steps, request: userInput });
+        return harnessTurn({
+          userInput,
+          history,
+          sessionId,
+          handlers,
+          specialist: "operator",
+          reply: planReply(summary, steps),
+          widget: { type: "plan", id: plan.id, summary, steps, request: userInput },
+          name: "go_to_plan",
+          args: { planId: plan.id, address: page.address, browser: go.name },
+        });
+      }
+    }
+  }
+
   // A request that needs more than one agent ends here, on a draft plan,
   // before the router is asked to pick one of them (flow.ts). Only for a
   // bare message: an @mention is the user choosing the agent, a pinned skill
@@ -2871,6 +2953,7 @@ async function runTurnInner(
       }
       return { reply, messages: history, toolsUsed: [], specialist: "operator", question: userInput };
     }
+
   }
 
   // "send it", "yes", "looks good, send it", straight after a message was
@@ -4634,7 +4717,12 @@ async function runTurnInner(
   // back is not that: "which list should it go in?" is the reply working.
   const didNothing =
     specialistName === "operator" && !toolRanThisTurn && asksToAct(userInput) && !/\?\s*$/.test(reply.trim());
-  const promisedAction = promisedOnly || didNothing;
+  // The harness's account of a waiting plan, written by the model with no
+  // plan behind it (saysPlanWaits): copied from the thread, it promised a
+  // card that was never drawn. Whatever the message was, and whatever was
+  // read first. The harness's own (harnessFinal) never reaches the check.
+  const forgedPlan = specialistName === "operator" && !harnessFinal && saysPlanWaits(reply);
+  const promisedAction = promisedOnly || didNothing || forgedPlan;
   // The keeper told something to put in an app (tellsApp) and calling
   // nothing: "Tom Reed moved to Hooli" was answered "Tom Reed moved to
   // Hooli." A question back is the reply working, as for the operator.
@@ -4777,7 +4865,9 @@ async function runTurnInner(
                       : announcedLookup
                         ? "That reply announced a search and stopped. Finishing it."
                       : promisedAction
-                        ? promisedOnly
+                        ? forgedPlan
+                          ? "That reply said a plan was waiting, and none was made. Making it."
+                          : promisedOnly
                           ? "That reply said what it would do and proposed nothing. Proposing it."
                           : "That reply proposed nothing for what was asked. Proposing it."
                       : keeperIdle
@@ -5199,7 +5289,10 @@ async function runTurnInner(
             // (Seen: a reading before the promise, then the retry's
             // "propose_plan summary=… steps=[…]" written out as its reply,
             // which stood because "a tool ran".)
-            (/^\s*(?:[{[]|(?:propose_plan|mac_recipe|open_app|read_skill|take_screenshot)\b)/.test(reply) ||
+            // A plan said to be waiting with none made is the failure
+            // again, whatever ran beside it.
+            (saysPlanWaits(reply) ||
+              /^\s*(?:[{[]|(?:propose_plan|mac_recipe|open_app|read_skill|take_screenshot)\b)/.test(reply) ||
               !steps
                 .slice(stepsBeforeCorrection)
                 .some(

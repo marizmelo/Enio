@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { anyBrowser, browsersNamed, chooseBrowser, isBrowser, saysBrowser } from "./browsers.js";
+import { anyBrowser, browserCalled, browsersNamed, chooseBrowser, isBrowser, saysBrowser } from "./browsers.js";
 
 const INSTALLED = ["Google Chrome", "Safari", "Firefox", "Notes", "Chrome Remote Desktop Host Uninstaller"];
 const choose = (asked: string, message: string | null, running: string[] = [], dflt: string | null = "Google Chrome") =>
@@ -86,5 +86,21 @@ describe("which browser is the browser", () => {
     // But a generic word still needs an answer, message or not.
     assert.deepEqual(choose("browser", null), { name: "Google Chrome", why: "your default browser" });
     assert.deepEqual(choose("the browser", "open the browser for me"), { name: "Google Chrome", why: "your default browser" });
+  });
+
+  test("the browser a few words name, and nothing more", () => {
+    // "go to apple.com in <these words>": a browser, or not a page to open here.
+    const named: Array<[string, string]> = [
+      ["Safari", "Safari"],
+      ["chrome", "Google Chrome"],
+      ["Google Chrome", "Google Chrome"],
+      ["the Brave browser", "Brave Browser"],
+      ["edge", "Microsoft Edge"],
+      ["firefox", "Firefox"],
+      ["my browser", "browser"],
+      ["the browser", "browser"],
+    ];
+    for (const [words, name] of named) assert.equal(browserCalled(words), name, words);
+    for (const words of ["my phone", "safari and log in", "Notes", "the terminal", ""]) assert.equal(browserCalled(words), null, words);
   });
 });

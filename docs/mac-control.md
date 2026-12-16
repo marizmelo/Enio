@@ -197,9 +197,20 @@ the new plan with the step that failed and its error in front of it.
 
 An app that has closed since you last used it does not stop a plan: a step
 for an installed app that is not running gets an **Open** step in front of
-it. A web address typed into a browser becomes one step that opens the page
+it. A step that goes to a web page becomes one command that opens the page
 (`open -a Safari 'https://apple.com'`), which also opens the browser if it is
-closed. Both are still a plan on a card, and nothing runs until you press Run.
+closed. That holds whether the step typed the address into the browser or
+told the browser to go there in AppleScript, where the commands a browser
+takes differ from one browser to the next. Both are still a plan on a card,
+and nothing runs until you press Run.
+
+A request that is only a page to go to ("go to apple.com", "open Safari and
+navigate to app.com", "open github.com in Chrome") gets that one step on a
+card straight away, with no plan written by the model: the address and the
+browser are read from your words. With no browser named it is the one you
+have open, else your default. Anything more ("go to apple.com and find the
+store hours") is planned by the model as before, and so is a name that could
+be a file ("open notes.txt").
 
 ### Changing a plan
 

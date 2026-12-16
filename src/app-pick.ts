@@ -244,11 +244,18 @@ const OPEN =
  * Spoken requests come with more of it than typed ones, and their full
  * stop always: "Open Safari." and "Can you open Safari for me?" both went
  * to the 4B, which answered "Opening Safari." with nothing called.
+ *
+ * "Let's try this again," in front is taken off too, when something
+ * follows it: the owner's "lets try this again, open safari and navigate
+ * to app.com" asks for what comes after it. Alone it is a retry, and it
+ * is left whole for the reading of one (asksAgain), which does not come
+ * through here.
  */
 export function plainRequest(message: string): string {
   return message
     .trim()
     .replace(/^(?:(?:hey|hi|hello|ok|okay)[\s,]+)?enio\s*[,.!:]?\s+/i, "")
+    .replace(/^(?:(?:ok|okay)[\s,]+)?(?:(?:let(?:'|’)?s|let\s+us)\s+)?try\s+(?:(?:this|that|it)\s+)?again\s*[,.:;!-]+\s*(?=\S)/i, "")
     .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:go\s+ahead\s+and\s+)?/i, "")
     .replace(/^open\s+up\s+/i, "open ")
     .replace(/\s*[.!?]+$/, "")

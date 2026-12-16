@@ -555,7 +555,17 @@ that takes off what is said round a request (`plainRequest` in
 for one and it changes for both. Without it a spoken request's full stop
 made the name "Safari.", and "for me" made it "Safari for me", each
 resolved to nothing, and the 4B answered "Opening Safari." with nothing
-called, twice in two turns. A proposed
+called, twice in two turns. A message that is only a web page to go to
+("open Safari and navigate to app.com", "go to apple.com in Chrome") is
+read the same way and proposed as one `open -a` step with no model round
+(`goToRequest`, `goToStep`): a card, not an open, because the page is the
+inside of the app. It goes ahead of the flow draft, which read that
+sentence as two requests joined and asked the composer, and it reads
+through `plainRequest` too, which also takes off "let's try this again,"
+when something follows it. A model's AppleScript that only goes to a page
+is compiled to the same step (`pageGoneTo`): it wrote `tell application
+"Safari" to go to …`, a command Safari does not have, and the approved
+plan failed on it. A proposed
 plan of any kind ends the turn (`final` again): the model does not get to
 report on steps that have not run. What a run did is written into the
 thread from the steps' own results (`recordPlanOutcome`). A plan keeps the
@@ -3968,6 +3978,20 @@ for staleness.
   followed, and that was sent as the request. A phrase said back is taken
   off (`without_echo` in `scripts/wake_word.py`). Both were found by
   reading every row `scripts/wake-bench.py` prints, not its count.
+- The operator answered with the harness's reply to a plan, and no card
+  stood under it. "lets try this again, open safari and navigate to
+  app.com" came back as "Here is what I would do. Nothing has run yet…
+  It is waiting for you: run it…", the reply to the plan before, word for
+  word with the new address, and nothing called; the owner looked for the
+  card. Nothing caught it: the reading of a request to act does not hear
+  "lets try this again", and nothing was promised in the future tense. A
+  reply of the operator's that says a plan waits (`saysPlanWaits`: the two
+  sentences only a waiting card makes true) is sent back for the call, and
+  floored when the retry does it again, whatever ran beside it. That is a
+  check, not the fix the keeper's forms and the coder's writes got (an
+  earlier plan shown to the operator as the call it was), which would
+  change what the operator reads on every turn after a plan and has not
+  been replayed.
 - "Put a alarm for 9.55am for me." was a plan of `menu`, `type_text` and
   `click` steps in Calendar that stopped at its second step, and the
   owner read it as AppleScript chosen over a terminal command. No script

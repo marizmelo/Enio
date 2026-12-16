@@ -875,6 +875,21 @@ export function planReply(summary: string, steps: Array<{ summary: string }>): s
 }
 
 /**
+ * Whether a reply says a plan is waiting, in the words the harness uses
+ * for one (`planReply`, and a saved script offered). True of the harness's
+ * own reply, which ends the turn under a card; in the model's, no card
+ * stands under it. Asked "lets try this again, open safari and navigate to
+ * app.com", the 4B called nothing and answered with the reply to the plan
+ * before, word for word with the new address, and the person looked for
+ * the card it promised. Read for the two sentences only a waiting card
+ * makes true, not for steps written out, which a reply may hold for other
+ * reasons.
+ */
+export function saysPlanWaits(reply: string): boolean {
+  return /\bnothing has run yet\b/i.test(reply) || /\bit is waiting for you: run it\b/i.test(reply);
+}
+
+/**
  * Offer a script the person saved, as a plan of one step waiting to run.
  *
  * The same thing whether the model picked the script by name or the
@@ -1116,8 +1131,110 @@ export function webAddress(text: string): string | null {
   return /^https?:\/\//i.test(t) ? t : `https://${t}`;
 }
 
+/**
+ * A web address as a person writes one in a message, or null. More than
+ * `webAddress` asks, because "open notes.txt" and "open package.json" have
+ * the same shape as "open apple.com": a name that ends like a file is not
+ * taken for a site. `strict` is for a bare "open" with no browser said,
+ * where the words alone do not say a page is meant: only an ending that is
+ * a common site's and nobody's file (com, org, io…), or an address written
+ * with its scheme or "www.". Going to a page, or naming a browser, already
+ * says it, and there any ending is taken but a file's. A name missed here
+ * goes to the model as before.
+ */
+const FILE_ENDINGS = new Set(
+  (
+    "txt md markdown json html htm pdf py js mjs cjs ts tsx jsx sh zsh bash csv tsv png jpg jpeg gif svg webp heic tif tiff bmp ico " +
+    "doc docx xls xlsx ppt pptx key pages numbers rtf odt epub zip gz tgz tar rar 7z dmg pkg app log yml yaml toml xml plist ini cfg " +
+    "conf env lock css scss swift rb rs go java kt c h cpp hpp cs php pl lua sql db sqlite mov mp4 m4v mp3 m4a wav aiff flac ics vcf " +
+    "eml ipynb psd sketch fig so dylib exe iso img bak tmp command scpt applescript workflow shortcut"
+  ).split(" "),
+);
+const SITE_ENDINGS = new Set("com org net edu gov io co dev me tv us uk ca de fr es it nl eu au jp br info".split(" "));
+export function siteAddress(text: string, strict: boolean): string | null {
+  const t = text.trim();
+  const address = webAddress(t);
+  if (!address) return null;
+  if (/^(?:https?:\/\/|www\.)/i.test(t)) return address;
+  const host = t.split(/[/?#:]/)[0]!;
+  const ending = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
+  if (strict) return SITE_ENDINGS.has(ending) ? address : null;
+  return FILE_ENDINGS.has(ending) ? null : address;
+}
+
 /** One shell word, whatever it holds. */
 const shellWord = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * The step that shows a web page in the person's browser: `open -a` with
+ * the address, which opens the browser when it is closed and goes to the
+ * page, in any browser, as the sheet shows it. `written` is the app the
+ * model or the person named, or nothing; which browser that means is the
+ * person's (resolveOpenTarget). Refused when it names an app that is not
+ * a browser: an address typed into Notes is text.
+ */
+export async function goToStep(
+  address: string,
+  written: string,
+): Promise<{ ok: true; name: string; step: { summary: string; script: string; kind: PlanKind } } | { ok: false; reason: string }> {
+  const said = written.trim();
+  const target = await resolveOpenTarget(said || "browser");
+  if (!target.ok) return target;
+  if (said && !anyBrowser(said) && !isBrowser(target.name)) return { ok: false, reason: `${target.name} is not a browser.` };
+  return {
+    ok: true,
+    name: target.name,
+    step: { summary: `Go to ${address} in ${target.name}${target.note}`, script: `open -a ${shellWord(target.name)} ${shellWord(address)}`, kind: "shell" },
+  };
+}
+
+/**
+ * The page a model's AppleScript goes to, when going there is all it does,
+ * and the app it tells (null for none). Null for anything else.
+ *
+ * `tell application "Safari" to go to "https://www.apple.com"` was a step
+ * the owner approved, and it failed with -1708: Safari has no "go to". The
+ * model writes the command it imagines a browser has, and the ones that
+ * are real (`open location`, `set URL of document 1`, `make new document
+ * with properties {URL:…}`) each work in some browsers and not others, or
+ * only with a window open. Read for the app and the address, any of them
+ * is the one command that works in all of them (goToStep). Only the whole
+ * script: a tell block whose one line goes to the page, with `activate`
+ * allowed beside it. A script that reads the page, waits on it or does
+ * anything else is left as written.
+ */
+export function pageGoneTo(script: string): { app: string | null; address: string } | null {
+  const lines = script
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let app: string | null = null;
+  let body = lines;
+  const tellTo = lines.length === 1 ? /^tell\s+application\s+"([^"]+)"\s+to\s+(.+)$/i.exec(lines[0]!) : null;
+  const block = lines.length >= 3 ? /^tell\s+application\s+"([^"]+)"$/i.exec(lines[0]!) : null;
+  if (tellTo) {
+    app = tellTo[1]!;
+    body = [tellTo[2]!];
+  } else if (block && /^end(?:\s+tell)?$/i.test(lines[lines.length - 1]!)) {
+    app = block[1]!;
+    body = lines.slice(1, -1);
+  }
+  body = body.filter((l) => !/^(?:activate|launch)$/i.test(l));
+  if (body.length !== 1) return null;
+  const quoted = String.raw`"([^"\\]+)"`;
+  const forms = [
+    new RegExp(String.raw`^(?:go\s+to|navigate\s+to|open\s+location|open\s+url|open|visit|load)\s+(?:url\s+)?${quoted}$`, "i"),
+    new RegExp(String.raw`^set\s+(?:the\s+)?url\s+of\s+[^"]{1,60}?\s+to\s+${quoted}$`, "i"),
+    new RegExp(String.raw`^make\s+new\s+(?:document|tab|window)\b[^"{}]{0,60}?\s+with\s+properties\s+\{\s*url\s*:\s*${quoted}\s*\}$`, "i"),
+  ];
+  for (const form of forms) {
+    const m = form.exec(body[0]!);
+    if (!m) continue;
+    const address = webAddress(m[1]!);
+    return address ? { app, address } : null;
+  }
+  return null;
+}
 
 /** The app's own executable, not anything under its bundle: a widget or
  *  share extension runs from inside Notes.app with Notes closed, and
@@ -1442,6 +1559,15 @@ const proposeTool: BuiltinTool = {
     // The open steps as the person will be told of them, with the note
     // that says when another browser than the one written is opened.
     const opens: Array<{ name: string; note: string }> = [];
+    // A step that goes to a web page, taken as the plan's own open of
+    // that browser: a later step that names it is in the browser this
+    // step opens.
+    const wentTo = (go: { name: string; step: { summary: string; script: string; kind: PlanKind } }, written: string) => {
+      steps.push(go.step);
+      lastApp = go.name;
+      if (!opened.includes(go.name)) opened.push(go.name);
+      if (written.trim()) openedAs.set(written.trim().toLowerCase(), go.name);
+    };
     // A step that holds one date (an alarm for a moment). A script saved
     // from such a plan must not be offered again for the same words on
     // another day, which is what a source does for a reminder's plan.
@@ -1515,17 +1641,10 @@ const proposeTool: BuiltinTool = {
       // will run. Into an app that is not a browser it is text, as before.
       const address = typeof s?.type_text === "string" ? webAddress(s.type_text) : null;
       if (address) {
-        const written = String(s.app ?? lastApp).trim();
-        const target = await resolveOpenTarget(written || "browser");
-        if (target.ok && (isBrowser(target.name) || !written)) {
-          steps.push({
-            summary: `Go to ${address} in ${target.name}${target.note}`,
-            script: `open -a ${shellWord(target.name)} ${shellWord(address)}`,
-            kind: "shell",
-          });
-          lastApp = target.name;
-          if (!opened.includes(target.name)) opened.push(target.name);
-          if (written) openedAs.set(written.toLowerCase(), target.name);
+        const written = String(s.app ?? lastApp);
+        const go = await goToStep(address, written);
+        if (go.ok) {
+          wentTo(go, written);
           continue;
         }
       }
@@ -1617,6 +1736,15 @@ const proposeTool: BuiltinTool = {
       if (found) {
         const [key, kind] = found;
         const raw = String(s[key]).trim();
+        // A script that only goes to a page, in whatever words the model
+        // gave a browser for it, is the one command that does (pageGoneTo).
+        // Left as written when the app it tells is not a browser.
+        const page = kind === "applescript" ? pageGoneTo(unescapeQuotes(raw)) : null;
+        const go = page ? await goToStep(page.address, page.app ?? "") : null;
+        if (page && go?.ok) {
+          wentTo(go, page.app ?? "");
+          continue;
+        }
         steps.push({
           summary: stepSummary,
           script: kind === "applescript" ? unescapeQuotes(raw) : raw,

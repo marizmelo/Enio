@@ -51,8 +51,8 @@ const notMac = process.platform !== "darwin";
 const plans = await import("./plans.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
-const { runTurn, openAsked, openOnlyName, promisesActionWithoutActing, asksToAct } = await import("./agent.js");
-const { buildDesktopTools, setPlanSession, planReply } = await import("./tools/desktop.js");
+const { runTurn, openAsked, openOnlyName, goToRequest, promisesActionWithoutActing, asksToAct } = await import("./agent.js");
+const { buildDesktopTools, setPlanSession, planReply, pageGoneTo, saysPlanWaits, siteAddress } = await import("./tools/desktop.js");
 const { resolveApp } = await import("./tools/ax.js");
 // What the reminders reading says above its rows is the Reminders pack's.
 const REMINDERS_NOTE = (await import("./packs.js")).loadPacks().packs.find((p) => p.id === "reminders")!.actions.find((a) => a.name === "open_reminders")!.note!;
@@ -192,6 +192,9 @@ describe("a request only to open an app is opened, with no model", () => {
       ["Enio, open Notes now.", "Notes"],
       ["Go ahead and launch Calculator.", "Calculator"],
       ["Would you open Safari, thanks", "Safari"],
+      // The owner's retry, typed: what follows the preface is the request.
+      ["lets try this again, open safari", "safari"],
+      ["Let's try that again: open Notes.", "Notes"],
     ];
     for (const [message, name] of named) assert.equal(openOnlyName(message), name, message);
 
@@ -211,6 +214,8 @@ describe("a request only to open an app is opened, with no model", () => {
       ["why won't Safari open", null],
       ["open", null],
       ["Open.", null],
+      // Alone it is a retry, which is read elsewhere (asksAgain).
+      ["let's try this again", null],
     ];
     for (const [message, read] of notOnly) {
       assert.equal(openOnlyName(message), read, message);
@@ -727,8 +732,10 @@ describe("a plan that opens the browser opens the person's", () => {
     machine(false);
     // The person said "the browser"; the model picked one. The open step
     // is resolved to theirs, and says so in the harness's words.
+    // (Not "…and go to example.com", which is a page the harness goes to
+    // without the model: the model's plan is what is tested here.)
     const chat = conversation();
-    const out = await chat("open the browser and go to example.com", [
+    const out = await chat("open the browser and show me the example.com docs", [
       { tool: { name: "propose_plan", args: { summary: "Go to example.com", steps: [{ summary: "Open Firefox", open: "Firefox" }, { summary: "Load the page", shell: "open https://example.com" }] } } },
     ]);
     const [plan] = chat.waiting();
@@ -739,7 +746,7 @@ describe("a plan that opens the browser opens the person's", () => {
     // A later step that still drives the browser the model wrote would
     // open both. Not stored: the model is told which browser to write for.
     const split = conversation();
-    const refused = await split("open the browser and go to example.com", [
+    const refused = await split("open the browser and show me the example.com docs", [
       {
         tool: {
           name: "propose_plan",
@@ -764,8 +771,10 @@ describe("a plan that opens the browser opens the person's", () => {
     // model's plan typed the address into it. Refused as "Safari is not
     // running", the model asked whether to open Safari first. Typed, it
     // would have gone into whatever field had focus, with no Return.
+    // The site is named, not its address, so the model writes the plan
+    // ("navigate to apple.com" is the harness's own, below).
     const chat = conversation();
-    await chat("navigate to apple.com", [
+    await chat("navigate to the apple website", [
       { tool: { name: "propose_plan", args: { summary: "Navigate to apple.com in Safari", app: "Safari", steps: [{ summary: "Navigate to apple.com", type_text: "apple.com" }] } } },
     ]);
     const [plan] = chat.waiting();
@@ -807,6 +816,191 @@ describe("a plan that opens the browser opens the person's", () => {
       { content: "I could not write that plan." },
     ]);
     assert.equal(absent.waiting().length, 0);
+  });
+});
+
+describe("a web page is shown in the person's browser by one command", () => {
+  test("a message that only asks for a page is read for the address and the browser", () => {
+    const asked: Array<[string, { address: string; browser: string }]> = [
+      // The owner's, after the plan before it failed.
+      ["lets try this again, open safari and navigate to app.com", { address: "https://app.com", browser: "Safari" }],
+      ["Open Safari, go to apple.com.", { address: "https://apple.com", browser: "Safari" }],
+      ["open the browser and go to news.com", { address: "https://news.com", browser: "browser" }],
+      ["launch chrome then visit bbc.co.uk", { address: "https://bbc.co.uk", browser: "Google Chrome" }],
+      ["go to apple.com", { address: "https://apple.com", browser: "browser" }],
+      ["Navigate to https://github.com/anthropics in Chrome", { address: "https://github.com/anthropics", browser: "Google Chrome" }],
+      ["can you open youtube.com for me?", { address: "https://youtube.com", browser: "browser" }],
+      ["hey Enio, take me to the website wikipedia.org", { address: "https://wikipedia.org", browser: "browser" }],
+      ["visit claude.ai", { address: "https://claude.ai", browser: "browser" }],
+      ["go to www.apple.com/iphone on firefox", { address: "https://www.apple.com/iphone", browser: "Firefox" }],
+    ];
+    for (const [said, read] of asked) assert.deepEqual(goToRequest(said), read, said);
+    // More than the page, a place that is not a browser, a file's name, or
+    // no address: the model's, as before. A bare "open" takes only an
+    // address that cannot be a file.
+    for (const said of [
+      "open safari",
+      "open notes.txt",
+      "open package.json",
+      "open Safari.app",
+      "open claude.ai",
+      "navigate to report.pdf",
+      "go to apple.com and buy the new phone",
+      "go to apple.com on my phone",
+      "open notes and go to app.com",
+      "open the browser and go to the news",
+      "navigate to the apple website",
+      "what is apple.com?",
+      "let's try this again",
+    ]) {
+      assert.equal(goToRequest(said), null, said);
+    }
+    assert.equal(siteAddress("apple.com", true), "https://apple.com");
+    assert.equal(siteAddress("www.example.ai", true), "https://www.example.ai");
+    assert.equal(siteAddress("README.md", false), null);
+  });
+
+  test("a script that only goes to a page is read for the app and the address, and nothing else is", () => {
+    // The step the owner approved, which failed with -1708: Safari has no "go to".
+    assert.deepEqual(pageGoneTo('tell application "Safari" to go to "https://www.apple.com"'), { app: "Safari", address: "https://www.apple.com" });
+    assert.deepEqual(pageGoneTo('tell application "Safari" to set URL of front document to "https://apple.com"'), { app: "Safari", address: "https://apple.com" });
+    assert.deepEqual(pageGoneTo('tell application "Safari" to make new document with properties {URL:"https://apple.com"}'), { app: "Safari", address: "https://apple.com" });
+    assert.deepEqual(pageGoneTo('tell application "Google Chrome"\n\tactivate\n\topen location "https://apple.com"\nend tell'), { app: "Google Chrome", address: "https://apple.com" });
+    assert.deepEqual(pageGoneTo('open location "https://apple.com"'), { app: null, address: "https://apple.com" });
+    for (const script of [
+      'tell application "Safari"\n\tactivate\n\tset URL of document 1 to "https://apple.com"\n\tdelay 2\n\treturn name of document 1\nend tell',
+      'tell application "Safari" to go to "my notes"',
+      'tell application "System Events" to keystroke "apple.com"',
+    ]) {
+      assert.equal(pageGoneTo(script), null, script);
+    }
+  });
+
+  test("the owner's request is a card of one step, and no model is asked", { skip: notMac }, async () => {
+    machine(false);
+    for (const overrides of [{}, { specialist: "operator" }]) {
+      const chat = conversation();
+      const said = "lets try this again, open safari and navigate to app.com";
+      const out = await chat(said, [{ content: "Here is what I would do. Nothing has run yet." }], overrides);
+      assert.equal(out.asked.length, 0, "the harness wrote this plan");
+      assert.equal(out.reply, planReply("Go to https://app.com in Safari", [{ summary: "Go to https://app.com in Safari" }]));
+      const [plan] = chat.waiting();
+      assert.ok(plan, "a plan waits for approval");
+      assert.equal(plan!.request, said);
+      assert.deepEqual(plan!.steps, [{ summary: "Go to https://app.com in Safari", script: "open -a 'Safari' 'https://app.com'", kind: "shell" }]);
+      assert.deepEqual(out.widgets.map((w) => [w.type, w.id]), [["plan", plan!.id]]);
+      assert.deepEqual(opened(), [], "proposed, not run");
+      plans.settlePlan(plan!.id, "declined", "test");
+    }
+    // With no browser named it is the person's: here the system's default.
+    const chat = conversation();
+    const out = await chat("go to apple.com", [], {});
+    assert.equal(out.asked.length, 0);
+    assert.equal(chat.waiting()[0]!.steps[0]!.summary, "Go to https://apple.com in Safari (your default browser)");
+    assert.equal(chat.waiting()[0]!.steps[0]!.script, "open -a 'Safari' 'https://apple.com'");
+    plans.settlePlan(chat.waiting()[0]!.id, "declined", "test");
+    // Set aside by Try again, the request is the model's to write another way.
+    const again = conversation();
+    const first = await again("go to apple.com", []);
+    assert.equal(plans.retryPlan(first.widgets[0]!.id!).ok, true);
+    const second = await again("go to apple.com", [{ content: "Which browser should I use?" }]);
+    assert.equal(second.asked.length, 1, "the model, this time");
+  });
+
+  test("a model's step that tells a browser to go to a page becomes the one command that does", { skip: notMac }, async () => {
+    machine(false);
+    const chat = conversation();
+    await chat("show me the apple website", [
+      {
+        tool: {
+          name: "propose_plan",
+          args: {
+            summary: "Open Safari and navigate to Apple.com",
+            app: "Safari",
+            steps: [
+              { summary: "Open Safari", open: "Safari" },
+              { summary: "Navigate to Apple.com", script: 'tell application \\"Safari\\" to go to \\"https://www.apple.com\\"' },
+            ],
+          },
+        },
+      },
+    ]);
+    const [plan] = chat.waiting();
+    assert.ok(plan, "a plan waits for approval");
+    assert.deepEqual(plan!.steps.map((s) => s.summary), ["Open Safari", "Go to https://www.apple.com in Safari"]);
+    assert.deepEqual(plan!.steps[1], { summary: "Go to https://www.apple.com in Safari", script: "open -a 'Safari' 'https://www.apple.com'", kind: "shell" });
+    plans.settlePlan(plan!.id, "declined", "test");
+
+    // A script that does more than go there is kept as it was written.
+    const more = conversation();
+    const kept = 'tell application "Safari"\n\tset URL of document 1 to "https://apple.com"\n\tdelay 2\n\treturn name of document 1\nend tell';
+    await more("what is the title of apple.com in safari", [
+      { tool: { name: "propose_plan", args: { summary: "Read the title", steps: [{ summary: "Read the title", script: kept }] } } },
+    ]);
+    assert.equal(more.waiting()[0]!.steps[0]!.script, kept);
+    plans.settlePlan(more.waiting()[0]!.id, "declined", "test");
+  });
+});
+
+describe("a plan said to be waiting when none was made", () => {
+  const forged = planReply("Open Chess and start a game", [{ summary: "Open Chess" }, { summary: "Start a game" }]);
+
+  test("read off the two sentences only a waiting card makes true", () => {
+    assert.equal(saysPlanWaits(forged), true);
+    assert.equal(saysPlanWaits("You saved a script for this: morning. Nothing has run yet."), true);
+    for (const reply of [
+      "I did not manage to write the steps for that, so nothing is proposed and nothing has run.",
+      "The plan stopped at step 2 of 2: Open Safari and navigate to Apple.com",
+      "It is waiting for you: send it, change it, or discard it.",
+      "1. Open Chess\n2. Start a game",
+    ]) {
+      assert.equal(saysPlanWaits(reply), false, reply);
+    }
+  });
+
+  test("the reply is sent back for the call, and the plan it proposes is the card", { skip: notMac }, async () => {
+    // The owner's turn: the 4B called nothing and answered with the
+    // harness's reply to the plan before, and no card came.
+    // Said the way the owner said it, which the reading of a request to
+    // act does not hear (asksToAct): nothing else sends this reply back.
+    machine(true);
+    const said = "lets try this again, start a new game in Chess";
+    assert.equal(asksToAct(said), false);
+    const chat = conversation();
+    const out = await chat(said, [
+      { content: forged },
+      { tool: { name: "propose_plan", args: { summary: "New game of chess", steps: [{ summary: "New game", click: "New Game", app: "Chess" }] } } },
+    ]);
+    assert.equal(out.asked.length, 2, "sent back once");
+    assert.match(out.asked[1]!, /^\(You called nothing for that, so nothing is proposed and nothing has run\. Call propose_plan now/);
+    const [plan] = chat.waiting();
+    assert.ok(plan, "the card the reply promised");
+    assert.equal(out.reply, planReply("New game of chess", plan!.steps));
+    const replies = chat.thread().filter((m) => m.role === "assistant").map((m) => m.content);
+    assert.deepEqual(replies, [out.reply], "the copied reply is not in the conversation");
+    plans.settlePlan(plan!.id, "declined", "test");
+  });
+
+  test("copied a second time, the turn ends on the harness's sentence and no card is promised", { skip: notMac }, async () => {
+    machine(true);
+    const chat = conversation();
+    const out = await chat("lets try this again, start a new game in Chess", [{ content: forged }, { content: forged }]);
+    assert.equal(out.asked.length, 2);
+    assert.equal(chat.waiting().length, 0);
+    assert.match(out.reply, /^I did not manage to write the steps for that, so nothing is proposed and nothing has run\./);
+    assert.equal(saysPlanWaits(out.reply), false);
+
+    // A reading that worked on the way does not make the copy true: the
+    // card it promises is still not there.
+    const read = conversation();
+    const after = await read("lets try this again, start a new game in Chess", [
+      { content: forged },
+      { tool: { name: "mac_recipe", args: { recipe: "open_reminders" } } },
+      { content: forged },
+    ]);
+    assert.equal(after.asked.length, 3);
+    assert.equal(read.waiting().length, 0);
+    assert.match(after.reply, /^I did not manage to write the steps for that, so nothing is proposed and nothing has run\./);
   });
 });
 
