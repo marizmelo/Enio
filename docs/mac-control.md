@@ -475,7 +475,8 @@ untick the script's safe box, or press × beside a browser under the switch.
 - a request too short to know it by again.
 
 Nothing runs without asking in a step of an automation or a scheduled run:
-a greenlight is for the requests you make.
+a greenlight is for the requests you make. An automation has a way of its
+own ([next](#in-an-automation)).
 
 Manage them all on the **Scripts** tab of the Automations panel (the workflow
 button in the status bar): built-ins are listed but not editable, yours can be
