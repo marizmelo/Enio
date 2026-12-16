@@ -123,6 +123,13 @@ permalink: /
   .btn.primary { background: var(--text); color: #fff; border-color: var(--text); }
   .btn.primary:hover { background: #2a2a2a; }
   .btn svg { width: 16px; height: 16px; }
+  /* .btn sets display, which would otherwise win over the hidden attribute
+     the download button starts with. */
+  [hidden] { display: none !important; }
+  /* What the download needs, under the buttons. The script at the end shows
+     one of the two, on a Mac only. */
+  .get-note { margin: 14px auto 0; max-width: 36em; font-size: 14px; color: var(--muted); }
+  .get-note a { color: var(--text); }
 
   /* A screenshot in a window frame. */
   .window {
@@ -287,12 +294,19 @@ permalink: /
       <h1>A local AI agent that does things on your computer.</h1>
       <p class="lede">Enio runs a model on your machine and gives it tools, memory that lasts across conversations and, on a Mac, a way to act in your apps. <strong>No account. No API key. Nothing leaves your computer unless you ask.</strong></p>
       <div class="ctas">
-        <a class="btn primary" href="getting-started.html">Get started</a>
+        <!-- The direct link to this release's .dmg: change it with each release. -->
+        <a class="btn primary" id="get-mac" href="https://github.com/marizmelo/Enio/releases/download/v0.2.0/Enio-0.2.0-arm64.dmg" hidden>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 6.8 8 10.3l3.5-3.5M2.5 11.5V13c0 .55.45 1 1 1h9c.55 0 1-.45 1-1v-1.5"/></svg>
+          Download for Mac
+        </a>
+        <a class="btn primary" id="get-started" href="getting-started.html">Get started</a>
         <a class="btn" href="https://github.com/marizmelo/Enio">
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
           View on GitHub
         </a>
       </div>
+      <p class="get-note" data-get="mac" hidden>For Macs with Apple Silicon (M1 or later). The app runs the Enio you install with the <a href="#install">three commands below</a>.</p>
+      <p class="get-note" data-get="intel" hidden>This Mac has an Intel chip, and the app to download is built for Apple Silicon. Enio still runs here: <a href="getting-started.html#on-an-intel-mac">the steps for an Intel Mac</a>.</p>
       <div class="hero-shot">
         <div class="window">
           <img src="assets/screens/home.png" width="1100" height="760" alt="The Enio window: a message box, and tiles for what it can do — chat, web search, code, control my computer, email, calendar, screenshot, build an automation, record a meeting, notes, and the person's own apps. Enio's face sits as a small thumbnail in the top right corner, with a Hello Enio button under it.">
@@ -453,7 +467,7 @@ git clone https://github.com/marizmelo/Enio enio
 cd enio
 bash install.sh</pre>
         </div>
-        <p class="after">Then <code>enio start</code> for the terminal, or <code>npm run desktop</code> for the app. <a href="getting-started.html">Getting started</a> covers permissions and the first conversation.</p>
+        <p class="after">Then <code>enio start</code> for the terminal, or <code>npm run desktop</code> for the app. On a Mac with Apple Silicon the app is also a <a href="https://github.com/marizmelo/Enio/releases/latest">download</a>. <a href="getting-started.html">Getting started</a> covers permissions, the first conversation and the steps for an Intel Mac.</p>
       </div>
     </div>
   </section>
@@ -519,6 +533,32 @@ bash install.sh</pre>
       setTimeout(() => { button.textContent = "Copy"; }, 1600);
     });
   });
+</script>
+<script>
+  // Download for Mac. The app is built for Apple Silicon, so the button is
+  // offered only on a Mac, where it takes over from Get started as the first
+  // thing to press. An iPad asking for the desktop site says "Macintosh" too,
+  // but it has a touch screen. Chrome and Edge can say which chip the Mac
+  // has: on an Intel one the button stays hidden and the steps for Intel are
+  // offered instead. Safari and Firefox cannot say, so there the note under
+  // the button names the chip it needs. The browser answers from what it
+  // already knows; nothing is sent anywhere.
+  (() => {
+    if (!/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1) return;
+    const show = (which) => {
+      document.querySelector(`.get-note[data-get="${which}"]`).hidden = false;
+      if (which !== "mac") return;
+      document.getElementById("get-mac").hidden = false;
+      document.getElementById("get-started").classList.remove("primary");
+    };
+    const hints = navigator.userAgentData;
+    if (hints && hints.getHighEntropyValues) {
+      hints.getHighEntropyValues(["architecture"])
+        .then((values) => show(values.architecture === "x86" ? "intel" : "mac"), () => show("mac"));
+    } else {
+      show("mac");
+    }
+  })();
 </script>
 </body>
 </html>

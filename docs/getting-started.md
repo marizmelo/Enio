@@ -26,7 +26,7 @@ it stopped when you re-run it.
 | Platform | Model | Free disk needed | Notes |
 |---|---|---|---|
 | **macOS, Apple Silicon** | local, via MLX | ~15GB | The fast path. 16GB RAM recommended; 8GB swaps. |
-| **macOS, Intel** | Ollama | ~2GB | MLX needs Apple Silicon. |
+| **macOS, Intel** | Ollama | ~2GB | MLX needs Apple Silicon. See [On an Intel Mac](#on-an-intel-mac). |
 | **Linux** | Ollama | ~2GB | Fully supported. |
 | **Windows** | Ollama | ~2GB | Use WSL2 — `install.ps1` isn't written yet. |
 
@@ -50,12 +50,15 @@ web search (SearXNG via Docker), browser rendering for JavaScript-heavy
 pages, image descriptions, voice input for the app's microphone button, a
 3D face for the app, the inspector UI, and the Maple model.
 
-Want a double-clickable app in your Dock? Build it once with
-`cd desktop && npm run dist` — the app lands in `desktop/build/` (with a
-`.dmg` beside it) and can be moved to Applications. It is a launcher: it
-finds the enio you installed (asking once if it cannot), starts everything,
-and remembers the location for next time. The install above still has to
-exist — the app starts enio, it does not contain it.
+Want a double-clickable app in your Dock? On a Mac with Apple Silicon,
+download it: the `.dmg` on the
+[latest release](https://github.com/marizmelo/Enio/releases/latest). Open it
+and drag Enio to Applications. It is a launcher: it finds the enio you
+installed (asking once if it cannot), starts everything, and remembers the
+location for next time. The install above still has to exist — the app
+starts enio, it does not contain it. To build the same app yourself,
+`cd desktop && npm run dist` puts it in `desktop/build/`, with a `.dmg`
+beside it.
 
 ```sh
 bash install.sh --yes        # no prompts, accept every default
@@ -73,6 +76,37 @@ The installer sets up Qwen3 4B Instruct to give you something that works
 immediately, and Maple is an optional extra you add later with `enio addons`. Neither is a commitment:
 see [Models](models.md) for what else runs and how to switch, which takes one
 click.
+
+## On an Intel Mac
+
+Enio runs on an Intel Mac too. Enio's own model runtime (MLX) needs Apple
+Silicon, so the model is served by [Ollama](https://ollama.com) instead.
+Memory, the agents and the tools work the same.
+
+1. Do the steps for a brand-new Mac under [Requirements](#requirements), if
+   you have not already.
+2. Install Ollama from [ollama.com/download](https://ollama.com/download) and
+   open it, so it is running when the installer looks for it.
+3. Run the three commands under [Install](#install). The installer sees the
+   Intel chip, sets Enio up for Ollama, and offers to pull `qwen3:8b` (about
+   5GB), a model that can call tools. If you skip it, `ollama pull qwen3:8b`
+   does it later.
+4. Start it with `enio start`, which starts Ollama first if it is not
+   already running.
+
+The app on the release is built for Apple Silicon and does not open on an
+Intel Mac, and `cd desktop && npm run dist` builds the same kind. Run the
+window from the enio folder instead. It looks for Enio's own model server
+unless it is told otherwise, so open the Ollama app first and give the
+window Ollama's address:
+
+```sh
+ENIO_BASE_URL=http://127.0.0.1:11434/v1 npm run desktop
+```
+
+Not on an Intel Mac, because each needs Apple Silicon: Enio's own MLX
+models, Maple among them, and speech recognition, which dictation, the voice
+conversation, the wake word and recording a meeting all use.
 
 ## Run it
 
