@@ -40,6 +40,7 @@ requirements-bridge.txt.
 Usage:
     ax_bridge.py tree    <app> [--depth N]
     ax_bridge.py press   <app> <element name>
+    ax_bridge.py menu    <app> "<Menu> > <Item>"
     ax_bridge.py settext <app> <text> [--field <element name>]
     ax_bridge.py locked
     ax_bridge.py capture <png path> [--window] [--leave-out <app name>]
@@ -355,6 +356,63 @@ def do_settext(app, resolved, text, field, depth, budget):
     print(json.dumps({"ok": True, "app": resolved, "typed_into": target_name}))
 
 
+def report_press(err, resolved, pressed):
+    """What a press said, in the one shape every press answers in."""
+    if err == AS.kAXErrorCannotComplete:
+        # Dispatched, unconfirmed -- the usual reason is that the press
+        # worked and opened something modal. Reported as its own state
+        # rather than success or failure, because it is neither.
+        print(json.dumps({
+            "ok": True, "app": resolved, "pressed": pressed, "verified": False,
+            "note": "the app did not confirm the press — it may have opened a dialog or menu",
+        }))
+        return 0
+    if err != 0:
+        fail(f'"{pressed}" would not accept a press (AX error {err})')
+    print(json.dumps({"ok": True, "app": resolved, "pressed": pressed, "verified": True}))
+    return 0
+
+
+def do_menu(app, resolved, command):
+    """Choose a menu command, "File > Save", without bringing the app forward.
+
+    The AppleScript path set the app frontmost first: the person's keyboard
+    went to the app for the length of the step, and the app stayed in front
+    after it. A menu item is an element like a button, and AXPress on it runs
+    the command in the named app whether or not it is in front.
+
+    The first menu is the Apple menu. It is the system's, the same in every
+    app, and where Shut Down and Log Out live, so it is never pressed here,
+    for the reason the walk never lists it and menu_items skips it: a step
+    copied from that list cannot name it, and one that does is not a menu
+    step of this app's.
+    """
+    parts = [p.strip() for p in command.split(">") if p.strip()]
+    if len(parts) != 2:
+        fail(f'a menu command looks like "File > Save", not "{command}"')
+    menu_name, item_name = parts
+
+    bar = attr(app, AS.kAXMenuBarAttribute)
+    if bar is None:
+        fail(f"{resolved} has no menu bar to read")
+    tops = attr(bar, AS.kAXChildrenAttribute) or []
+    top = next((t for t in tops[1:] if attr(t, AS.kAXTitleAttribute) == menu_name), None)
+    if top is None:
+        fail(f'{resolved} has no menu called "{menu_name}"')
+    menus = attr(top, AS.kAXChildrenAttribute) or []
+    items = (attr(menus[0], AS.kAXChildrenAttribute) or []) if menus else []
+    item = next((i for i in items if attr(i, AS.kAXTitleAttribute) == item_name), None)
+    if item is None:
+        fail(f'no "{item_name}" in the {menu_name} menu of {resolved}')
+    if attr(item, AS.kAXEnabledAttribute) is False:
+        fail(f'"{menu_name} > {item_name}" is turned off in {resolved} right now')
+
+    # A command that opens a sheet or a dialog can hold the press inside the
+    # app's run loop; a short timeout turns that into an answer.
+    AS.AXUIElementSetMessagingTimeout(item, 2.0)
+    return report_press(AS.AXUIElementPerformAction(item, AS.kAXPressAction), resolved, f"{menu_name} > {item_name}")
+
+
 def enable_manual_accessibility(app):
     """Ask an Electron or Chromium app to build its accessibility tree.
 
@@ -553,7 +611,7 @@ def main(argv):
             leave_out.append(argv[argv.index("--leave-out") + 1])
         return do_capture(argv[2], "--window" in argv, leave_out)
     if len(argv) < 3:
-        fail("usage: ax_bridge.py tree|press|settext <app> [value] [--field name]")
+        fail("usage: ax_bridge.py tree|press|menu|settext <app> [value] [--field name]")
 
     command, app_name = argv[1], argv[2]
     depth = 8
@@ -582,6 +640,13 @@ def main(argv):
             fail("settext needs the text to type")
         return do_settext(app, resolved, argv[3], field, depth, budget) or 0
 
+    # Before the window: "File > New" is how an app with no window open
+    # gets one.
+    if command == "menu":
+        if len(argv) < 4:
+            fail('menu needs a command, like "File > Save"')
+        return do_menu(app, resolved, argv[3])
+
     window = front_window(app)
     if window is None:
         fail(f"{resolved} has no window open")
@@ -608,20 +673,7 @@ def main(argv):
         # A press that opens a modal or a menu can block inside the target's
         # run loop; a short per-element timeout turns that into an answer.
         AS.AXUIElementSetMessagingTimeout(element, 2.0)
-        err = AS.AXUIElementPerformAction(element, AS.kAXPressAction)
-        if err == AS.kAXErrorCannotComplete:
-            # Dispatched, unconfirmed -- the usual reason is that the press
-            # worked and opened something modal. Reported as its own state
-            # rather than success or failure, because it is neither.
-            print(json.dumps({
-                "ok": True, "app": resolved, "pressed": wanted, "verified": False,
-                "note": "the app did not confirm the press — it may have opened a dialog or menu",
-            }))
-            return 0
-        if err != 0:
-            fail(f'"{wanted}" would not accept a press (AX error {err})')
-        print(json.dumps({"ok": True, "app": resolved, "pressed": wanted, "verified": True}))
-        return 0
+        return report_press(AS.AXUIElementPerformAction(element, AS.kAXPressAction), resolved, wanted)
 
     fail(f"unknown command {command}")
 

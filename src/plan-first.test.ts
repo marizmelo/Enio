@@ -540,7 +540,9 @@ describe("a turn ends on the plan, and an unasked open is one", () => {
     const waiting = chat.waiting();
     assert.equal(waiting.length, 1);
     assert.deepEqual({ source: waiting[0]!.source, steps: waiting[0]!.steps.length }, { source: null, steps: 2 });
-    assert.match(waiting[0]!.steps[0]!.script, /open -a " & quoted form of "Chess"/);
+    // Nobody asked for Chess and the other step does not need it in front,
+    // so it opens behind the person's windows (plan-front.ts).
+    assert.match(waiting[0]!.steps[0]!.script, /open -g -a " & quoted form of "Chess"/);
     assert.deepEqual(out.widgets.map((w) => w.type), ["plan"]);
   });
 

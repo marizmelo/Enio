@@ -14,6 +14,7 @@ import { alarmStep } from "../alarm-ask.js";
 import { fileURLToPath } from "node:url";
 import { placeNewFile } from "../assets.js";
 import { anyBrowser, browsersNamed, chooseBrowser, defaultBrowser, isBrowser } from "../browsers.js";
+import { openBehind } from "../plan-front.js";
 // The person's own message this turn. Kept with the account state because
 // that is where a turn's words were first needed; it is not about accounts.
 import { turnMessageNow, turnMessageSaid } from "../accounts.js";
@@ -1801,6 +1802,14 @@ const proposeTool: BuiltinTool = {
       const text = said.join("\n");
       return { text: `${text}\n\nNothing else was asked. Do not call another tool.`, final: text };
     }
+
+    // An app the person did not ask for opens behind their windows, when
+    // nothing else in the plan needs an app in front (plan-front.ts).
+    // Done before the plan is stored, so the sheet shows the -g that will
+    // run. `opensAsked` is the harness's (agent.ts, markPlanOpens); a call
+    // that did not come through the turn loop does not carry it, and its
+    // apps come forward as every plan's did.
+    steps.splice(0, steps.length, ...openBehind(steps, args.opensAsked !== false));
 
     const plan = proposePlan({
       sessionId: currentSessionId || null,

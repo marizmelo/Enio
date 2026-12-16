@@ -11,6 +11,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { agentBase, agentToken } from "@/lib/host";
+import { frontLine, takesKeyboard } from "@/lib/plan-front";
 
 const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python" };
 
@@ -108,6 +109,10 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
 
   const settled = ["approved", "saved", "declined", "failed", "retried"].includes(state);
   const ran = ["approved", "saved", "failed"].includes(state);
+  // Whether a step will take the person's keyboard when it runs, read off
+  // the text that will run, edits included (lib/plan-front.js). Said
+  // before anything runs; once it has, it is no longer a warning.
+  const keyboard = !settled && steps.some((st) => takesKeyboard(st) !== null);
   const savedName = typeof source === "string" && source.startsWith("saved:") ? source.slice(6) : null;
   // A page to show, which the harness wrote from the request: the browser.
   const pageIn = typeof source === "string" && source.startsWith("go:") ? source.slice(3) : null;
@@ -328,8 +333,8 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
             {settled
               ? label
               : savedName
-                ? `Your saved script “${savedName}” · ${edited ? "changed · " : ""}nothing has run`
-                : `${steps.length} step${steps.length === 1 ? "" : "s"} · ${again ? "again · " : ""}${edited ? "changed · " : ""}nothing has run`}
+                ? `Your saved script “${savedName}” · ${edited ? "changed · " : ""}${keyboard ? "takes your keyboard · " : ""}nothing has run`
+                : `${steps.length} step${steps.length === 1 ? "" : "s"} · ${again ? "again · " : ""}${edited ? "changed · " : ""}${keyboard ? "takes your keyboard · " : ""}nothing has run`}
           </p>
           {!open && error && <p className="text-xs text-destructive">{error}</p>}
         </div>
@@ -381,6 +386,7 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
               {steps.map((step, i) => {
                 const result = results.find((r) => r.step === i + 1);
                 const test = tests[i];
+                const front = settled ? null : frontLine(step);
                 return (
                   <li key={i} className="rounded-md border">
                     <div className="flex items-start gap-2 border-b px-3 py-2">
@@ -401,6 +407,8 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
                         </span>
                       )}
                     </div>
+
+                    {front && <p className="border-b px-3 py-1.5 text-xs text-muted-foreground">{front}</p>}
 
                     {settled ? (
                       <pre className="overflow-x-auto bg-muted px-3 py-2 text-[12px] leading-relaxed">

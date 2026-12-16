@@ -3723,7 +3723,20 @@ async function runTurnInner(
       !args.script &&
       apps.length > 0 &&
       apps.every((app) => app !== null && openAsked(userInput, app, replyBefore));
-    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked }) } };
+    // Whether the person asked for any app this plan opens or works in.
+    // Such a plan brings its apps to the front as plans always did; one
+    // they did not ask for may open them behind their windows instead
+    // (plan-front.ts). Written over whatever the call carried, as `asked`
+    // is: false here is the harness's word that nobody asked, and only
+    // that leaves an app behind.
+    const named = [
+      args.app,
+      ...(Array.isArray(args.steps) ? args.steps : []).flatMap((step: unknown) =>
+        step && typeof step === "object" && !Array.isArray(step) ? [(step as Record<string, unknown>).open, (step as Record<string, unknown>).app] : [],
+      ),
+    ].filter((v): v is string => typeof v === "string" && v.trim() !== "");
+    const opensAsked = !!overrides.assembled || named.some((app) => openAsked(userInput, app, replyBefore));
+    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked, opensAsked }) } };
   };
   /** Apps the model went to open unasked this turn, found closed, and was
    *  asked to plan for: which, and where in the steps. */

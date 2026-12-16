@@ -444,6 +444,39 @@ export const AX_ROW_BUDGET = 250;
  * would mean the user consents to a description of a script rather than to the
  * script, and this codebase already decided that distinction matters.
  */
+const OPEN_FRONT = `do shell script "open -a " & quoted form of "`;
+const OPEN_BEHIND = `do shell script "open -g -a " & quoted form of "`;
+// What follows either prefix in a step compileAction wrote: the escaped
+// name and the quote that closes it, with no unescaped quote between, so
+// nothing was added after the name.
+const ESCAPED_NAME = /^(?:[^"\\]|\\.)+"$/;
+
+/**
+ * An open step as compileAction writes one, made to launch the app behind
+ * the person's windows (`open -g`), or null for any other script.
+ *
+ * Only the harness's own shape: a model's script that says `open` is not
+ * rewritten, because the approval sheet shows the text that runs and the
+ * person may have read a script the harness did not write. Which plans
+ * get this is plan-front.ts's to say.
+ */
+export function openedBehind(script: string): string | null {
+  if (!script.startsWith(OPEN_FRONT)) return null;
+  const rest = script.slice(OPEN_FRONT.length);
+  return ESCAPED_NAME.test(rest) ? OPEN_BEHIND + rest : null;
+}
+
+/** Whether a script is an open step as compileAction writes one, in
+ *  front or behind. */
+export function isOpenStep(script: string): boolean {
+  const rest = script.startsWith(OPEN_FRONT)
+    ? script.slice(OPEN_FRONT.length)
+    : script.startsWith(OPEN_BEHIND)
+      ? script.slice(OPEN_BEHIND.length)
+      : null;
+  return rest !== null && ESCAPED_NAME.test(rest);
+}
+
 export function compileAction(
   kind: ActionKind,
   app: string,
@@ -465,10 +498,7 @@ export function compileAction(
     // isn't running" -- from the verb whose whole job is to change that) in
     // any context not allowed to launch via Apple Events: sandboxed shells,
     // SSH sessions, some LaunchAgents. LaunchServices works in all of them.
-    return {
-      ok: true,
-      script: `do shell script "open -a " & quoted form of "${esc(target)}"`,
-    };
+    return { ok: true, script: OPEN_FRONT + esc(target) + '"' };
   }
 
   if (kind === "menu") {
@@ -479,6 +509,30 @@ export function compileAction(
       return { ok: false, reason: `A menu step looks like "File > Save". Got "${target}".` };
     }
     const [menu, item] = parts as [string, string];
+    // The Apple menu is the system's, the same in every app, and where
+    // Shut Down and Log Out live. menu_items never lists it and the bridge
+    // never presses it, so a step that names it was not copied from the
+    // list; refused here, where the plan is still a proposal, rather than
+    // left to fail when it runs.
+    if (menu.toLowerCase() === "apple") {
+      return { ok: false, reason: `The Apple menu is not ${app}'s, and a plan does not choose from it. To open an app, use an "open" step.` };
+    }
+    // Through the bridge when it is available: AXPress on the menu item
+    // runs the command with the app left where it is, so the person's
+    // keyboard stays with what they were doing. Tried on a real machine
+    // before it was written: Calculator's View > Scientific and TextEdit's
+    // File > New both took effect while another app stayed in front.
+    // System Events has to bring the app forward to choose from its menu,
+    // which is the path left for a Mac without the bridge.
+    if (axBridgeAvailable()) {
+      const q = (v: string) => `quoted form of "${esc(v)}"`;
+      return {
+        ok: true,
+        script:
+          `do shell script ${q(axBridgePython())} & " " & ${q(axBridgePath())} & ` +
+          `" menu " & ${q(app)} & " " & ${q(`${menu} > ${item}`)}`,
+      };
+    }
     return {
       ok: true,
       script:

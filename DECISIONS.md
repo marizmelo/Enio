@@ -13356,3 +13356,134 @@ not say which app the step acts in.
 it writes works the first time; an AppleScript step tried in a real app
 and then run on a schedule; the Electron window; 375 wide, where the
 editor does not fit for any step.
+
+## A plan leaves the person's keyboard where it is, when it can (December 2026)
+
+**The ask.** The owner, 15 December: a hidden or virtual screen for Enio
+to work on, so its work does not disrupt theirs on the same computer. They
+see Enio's window and talk to it; Enio does its work somewhere else.
+
+**What a second screen would not have fixed.** Most of the work was
+already off the screen: the bridge presses a button and fills a field by
+name with the app left where it is (Peekaboo, above), a screenshot leaves
+Enio out with nothing moved (above), and `browse` is a headless Chromium.
+What got in the way was a short list, and each item on it brings an app to
+the front: `open -a` (an app that launches comes forward), a menu step
+through System Events (`set frontmost to true` first), a key step (`key
+code` goes to whatever is in front), the click and typing fallbacks with no
+bridge, and a model's script that says `activate` or `keystroke`. macOS has
+one keyboard focus per login, whichever display a window is on: a
+keystroke into an app on a display nobody looks at is still a keystroke
+taken from the person's document. The trouble is focus, not pixels.
+
+**Not built: a virtual display.** `CGVirtualDisplay` is private API (what
+DeskPad and BetterDisplay use), the same moving-target kind as the
+SkyLight event posting rejected above, and it buys nothing until a step
+needs pixels, which no step here does: clicking is by name. **Not built: a
+virtual machine.** A macOS guest is a second login with a focus of its
+own, which is the real form of "a screen of its own"; but every app Enio
+works in would have to be in the guest, signed in again, with the
+person's data shared in and the Automation and Accessibility grants given
+again inside it. That is a product of its own. On Linux both are ordinary
+(Xvfb or a headless Wayland compositor is a display with its own input),
+which is a reason to keep the step kinds the same there and let the
+display be the platform's.
+
+**What changed.** A menu step goes through the bridge when it is there:
+`ax_bridge.py menu <app> "<Menu> > <Item>"` walks the menu bar by title
+and does `AXPress` on the item; System Events stays as the fallback. The
+bridge passes over the Apple menu as `menu_items` does (Shut Down and Log
+Out live there), refuses an item that is turned off, and calls a press the
+app never confirmed unverified; `compileAction` refuses a step that names
+the Apple menu while the plan is still a proposal.
+
+A plan the model has just composed opens an app the person did not ask
+for behind their windows (`open -g -a`), when nothing else in the plan
+needs an app in front (`openBehind` in `plan-front.ts`). Only the
+harness's own open step is changed, known by its exact shape
+(`openedBehind` in `ax.ts`), and only before the plan is stored, so the
+sheet shows the `-g` that runs. Left as they were: a plan of opens only
+(approving it is approving that the app opens), a saved script (it runs as
+it was saved), a copy made by Run again, and any plan with a step that
+takes the keyboard, which brings an app forward anyway, or presses keys in
+whatever is in front having relied on the open to bring its app there.
+Whether the person asked is the harness's: `markPlanOpens` writes
+`opensAsked` over the call, true when the message asked to open any app
+the plan opens or works in, by the `openAsked` that decides `open_app`.
+"Open Notes and add milk" comes to the person; "add milk to my list in
+Notes" stays behind. A call that did not come through the turn loop has
+no `opensAsked`, and unknown is asked.
+
+The card says when a plan will take the keyboard ("takes your keyboard",
+before "nothing has run"), and the sheet says which step, in a line under
+it, and under an open it left behind that it did; once a plan has run,
+neither is said. `takesKeyboard` reads the step's text, because the text
+is what runs and the person can change it on the sheet; it is held twice
+(`plan-front.ts`, and the window's `lib/plan-front.js`) and
+`plan-front.test.ts` runs both on the same scripts. It names only what is
+certainly there. A script it finds nothing in is still a model's script,
+so finding nothing is never a promise, and what a step hands a shell as
+one word (`quoted form of`) is data and is not read.
+
+Nothing model-facing moved: no tool's description, the plan tool's result
+lists summaries and never the compiled scripts, and `opensAsked` is
+written after the model wrote the call, in a turn that a plan ends.
+
+**Checked on the owner's Mac, from a script, with another app in front
+throughout.** `open -g -a Calculator`, then the bridge pressing All Clear,
+7, ×, 6 and =: the display read 42, each press verified, the front app
+unchanged. `menu Calculator "View > Scientific"`: the window went from 28
+elements to 58, and View > Basic took it back; Calculator > Quit
+Calculator quit it from behind. `open -g -a TextEdit` and File > New: the
+new document became TextEdit's focused window and the documents it had
+restored were unchanged on disk. The open and the menu step compiled for a
+plan and run through `osascript`, as approving runs them: the same. The
+Apple menu, a menu that is not there and a command with no `>` were each
+refused in JSON. Then once from a card, in the bundle in a plain browser
+against a scratch agent and a stand-in model that proposed the plan:
+"switch the calculator to scientific" was Open Calculator and View >
+Scientific, the sheet showed `open -g -a` with "Opens the app behind your
+windows." under it, and Run all steps did both with Chrome in front the
+whole time. A plan ending in a Return step said "takes your keyboard" on
+the card, kept its open in front with the line that says so, and lost the
+line under the Return step when that step was changed on the sheet; it was
+discarded, not run. At 375 wide the card's line wraps to four short lines
+beside its buttons. Not checked: the Electron window, an app other than
+those two, and an app that makes no window until it is brought forward,
+where the step after the open would fail on the card with "has no window
+open" when it used to work.
+
+The plan for a closed app nobody asked for, with an Open step put in front
+of a step for it, is where this shows most: that open now carries the
+`-g`, and `plan-first.test.ts` says so.
+
+**Not every AX action stays behind.** Pressing a window's close button
+through AX brought TextEdit to the front. Only press, set value and the
+menu press were tried and seen to leave the person where they were, and
+only those are counted; another action is tried before it joins them.
+Trying it cost the owner something: the clean-up after the TextEdit check
+pressed close on every window titled "Untitled…", which took in fourteen
+of the owner's own documents TextEdit had restored at launch. They were
+saved files and nothing was lost, but they were closed. A clean-up names
+the windows it made.
+
+**Kept as it was: key steps.** Return is a new line in a text area, the
+search in a search field and the default button in a dialog. AX has an
+action for the last (`AXConfirm`, or the default button pressed by name)
+and none for the first, so a key step made an AX action would quietly do
+something else in some app. Key steps still bring the app forward, and the
+card says so.
+
+**Known and left: typing replaces what a field holds.** The bridge types
+by setting the field's value. With no field named that is the app's
+focused element, and in TextEdit launched behind it was a document of the
+owner's that TextEdit had restored, whose whole text a `type` step would
+have replaced. It is as old as bridge typing; what is new is that nobody
+is looking when it happens. Setting the selection (`AXSelectedText`)
+inserts where the cursor is, as typing does, and is the next thing to try.
+
+**What would change the answer.** Steps that need the keyboard itself
+(shortcuts with no menu item, fields that refuse a set value) becoming the
+rule rather than the exception. A display does not give Enio a keyboard of
+its own; a second login does, which is a virtual machine here and a
+display server of its own on Linux.

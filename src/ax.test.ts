@@ -168,6 +168,17 @@ describe("compiling an action into AppleScript", () => {
     assert.match(out.reason, /File > Save/);
   });
 
+  test("a menu step never chooses from the Apple menu", () => {
+    // Shut Down and Log Out live there. menu_items never lists it and the
+    // bridge never presses it, so a step that names it was not copied from
+    // the list, and the plan is refused while it is still a proposal.
+    for (const named of ["Apple > Shut Down…", "apple > Log Out", " Apple  >  Restart…"]) {
+      const out = compileAction("menu", "Notes", named);
+      assert.equal(out.ok, false, named);
+      assert.match(out.reason, /Apple menu/);
+    }
+  });
+
   test("a click walks the tree level by level, not via entire contents", () => {
     // `entire contents` reads like the way to search a whole window and
     // returns an empty list on real ones -- Notes answers 0 for it while
@@ -237,6 +248,30 @@ describe("compiling an action into AppleScript", () => {
     assert.ok(sneaky.ok);
     assert.match(sneaky.script, /\\"/, "quotes in the name must be escaped, not literal");
   });
+
+  test("an open step can be made to launch behind, and only the harness's own", async () => {
+    const { openedBehind, isOpenStep } = await import("./tools/ax.js");
+    const open = compileAction("open", "Calendar", "Calendar");
+    assert.ok(open.ok);
+    assert.equal(openedBehind(open.script), 'do shell script "open -g -a " & quoted form of "Calendar"');
+    assert.ok(isOpenStep(open.script) && isOpenStep(openedBehind(open.script)!));
+    // Escaped quotes in the name survive the change as they were written.
+    const quoted = compileAction("open", "x", 'My "Odd" App');
+    assert.ok(quoted.ok);
+    assert.equal(openedBehind(quoted.script), quoted.script.replace('"open -a "', '"open -g -a "'));
+    // Anything after the name, anything the model wrote, and an open
+    // already behind are not the harness's step, and are left alone.
+    for (const other of [
+      `${open.script} & " ; say hi"`,
+      'do shell script "open -a Calendar"',
+      "open -a Calendar",
+      openedBehind(open.script)!,
+      "",
+    ]) {
+      assert.equal(openedBehind(other), null, other);
+    }
+    assert.equal(isOpenStep(`${open.script} & " ; say hi"`), false);
+  });
 });
 
 describe("the accessibility bridge", () => {
@@ -301,6 +336,43 @@ describe("the accessibility bridge", () => {
     } else {
       assert.match(out.script, /keystroke/);
     }
+  });
+
+  test("a menu step compiles to the bridge when it is available", { skip: notMac }, async () => {
+    const ax = await import("./tools/ax.js");
+    await ax.probeAxBridge();
+    const out = ax.compileAction("menu", "Notes", "File > New Note");
+    assert.ok(out.ok);
+    if (ax.axBridgeAvailable()) {
+      // Chosen with the app left where it is: no frontmost, no System
+      // Events, and the command reaches the shell as one quoted word.
+      assert.match(out.script, /" menu "/);
+      assert.match(out.script, /quoted form of "File > New Note"/);
+      assert.doesNotMatch(out.script, /frontmost|System Events/);
+      const sneaky = ax.compileAction("menu", "Notes", 'File > "; touch /tmp/enio-pwned; "');
+      assert.ok(sneaky.ok);
+      assert.doesNotMatch(sneaky.script, /do shell script "[^"]*touch/);
+    } else {
+      assert.match(out.script, /set frontmost to true/);
+    }
+  });
+
+  test("the bridge's menu command answers with JSON, and refuses the Apple menu", { skip: notMac }, async () => {
+    const ax = await import("./tools/ax.js");
+    await ax.probeAxBridge();
+    if (!ax.axBridgeAvailable()) return;
+    const gone = await ax.axBridge(["menu", "NoSuchApplication9917", "File > Save"]);
+    assert.equal(gone.ok, false);
+    assert.match(String(gone.error), /not running/);
+    // Finder is always running, and its first menu is the Apple menu: it
+    // is passed over, so it is "no menu called Apple", never a press.
+    // (Needs Accessibility, which a machine running this suite may not
+    // have granted; then the refusal is about that instead.)
+    const apple = await ax.axBridge(["menu", "Finder", "Apple > About This Mac"]);
+    assert.equal(apple.ok, false);
+    const shape = await ax.axBridge(["menu", "Finder", "Save"]);
+    assert.equal(shape.ok, false);
+    assert.match(String(shape.error), /File > Save/);
   });
 
   test("settext refuses bad arguments with JSON, like everything else", { skip: notMac }, async () => {

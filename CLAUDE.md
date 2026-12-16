@@ -742,6 +742,33 @@ a bare `pip install` of either is not a simplification, and a new version is
 bumped on purpose and run once (DECISIONS.md, "Screenshots leave enio out
 without hiding it").
 
+**A plan works behind the person's windows where it can, and says where
+it cannot.** The owner asked (15 December 2026) for Enio's work to stop
+taking their keyboard, and one login has one keyboard focus, so a second
+display would not have given that (DECISIONS.md, "A plan leaves the
+person's keyboard where it is"). A menu step is an `AXPress` through the
+bridge (`ax_bridge.py menu`), not System Events with `set frontmost`. An
+app opened by a plan the model has just composed is launched behind
+(`open -g`) when the person did not ask to open it and no other step needs
+an app in front (`openBehind` in `plan-front.ts`, applied by
+`propose_plan` before the plan is stored). And the card says when a plan
+takes the keyboard, and the sheet says which step (`takesKeyboard`,
+written twice: there and in the window's `lib/plan-front.js`, and
+`plan-front.test.ts` runs both on the same scripts). Four things not to
+undo. Only the harness's own open step is rewritten, known by its exact
+shape, and only before the plan is stored: a model's script, a saved
+script and a Run again copy run as they were shown. Whether the person
+asked is the harness's (`opensAsked`, written over the call by
+`markPlanOpens`), and unknown is asked. The Apple menu is never pressed,
+in the compile and in the bridge. And an AX action counts as staying
+behind only once it has been tried: pressing a window's close button
+brought TextEdit forward. Key steps still bring their app forward, because
+Return means three things and AX has an action for one of them. Run on
+the owner's Mac with another app in front, in Calculator and TextEdit,
+from a script and once from a card in the bundle in a plain browser
+against a scratch agent; not seen: the Electron window, any other app, and
+an app that makes no window until it is brought forward.
+
 **A plan step can be AppleScript, shell or Python** (`kind` on the step,
 missing means AppleScript). The model writes Python far better than it writes
 AppleScript — that asymmetry is the point, since moving work down from GUI
