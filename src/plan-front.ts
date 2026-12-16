@@ -9,11 +9,14 @@ import type { PlanKind } from "./plans.js";
  * moves the person's typing to it mid-sentence, and a step that presses
  * keys presses them in whatever is in front, which a moment later can be
  * the person's own document. The owner asked for Enio's work to stop doing
- * that (December 2026), and most of a plan no longer needs to: the bridge
- * presses a button, chooses a menu command and fills a field with the app
- * left where it is (ax.ts). What is left is said here, so the approval
- * card can say it, and an app a plan opens stays behind unless something
- * in the plan needs it in front.
+ * that (December 2026), and some of a plan no longer needs to: the bridge
+ * fills a field with the app left where it is (ax.ts), and a script can
+ * work in an app through its dictionary or in a shell. What takes the
+ * keyboard is said here, so the approval card can say it, and an app a
+ * plan opens stays behind unless something in the plan needs it in front.
+ * A menu command takes it: the bridge brings the app forward first, because
+ * one that acts on the window in front does nothing behind and nothing
+ * says so (ax_bridge.py, do_menu).
  *
  * Read off the step's text, because the text is what runs and the person
  * may have changed it on the sheet. A reason is given only for what is
@@ -55,6 +58,18 @@ const FRONT = [
   /\.activate\(\)/,
 ];
 
+/**
+ * One of the bridge's own commands: in the AppleScript compileAction
+ * writes, the word between its path and the app's name (`& " menu " &`),
+ * which is not data where the path and the values are; in a shell command
+ * or a Python argument list, the word after the script's path.
+ */
+function bridgeCommand(raw: string, text: string, kind: PlanKind, command: "menu" | "press"): boolean {
+  if (!raw.includes("ax_bridge.py")) return false;
+  if (kind === "applescript") return text.includes(`& " ${command} " &`);
+  return new RegExp(`ax_bridge\\.py["']?(?:\\s*,\\s*["']|\\s+)${command}\\b`).test(raw);
+}
+
 /** A shell `open` at the start of a command, and the rest of that command. */
 const SHELL_OPEN = /(?:^|[;&|(`]|\$\()\s*open\s+([^\n;&|]*)/gm;
 /** The shell string of an AppleScript `do shell script "…"`. */
@@ -89,8 +104,24 @@ export function takesKeyboard(step: { script: string; kind?: PlanKind }): FrontR
   const raw = step.script ?? "";
   const text = kind === "applescript" ? raw.replace(QUOTED_DATA, 'quoted form of ""') : raw;
   if (INPUT.some((re) => re.test(text))) return "keys";
-  if (FRONT.some((re) => re.test(text)) || opensInFront(text, kind)) return "front";
+  if (FRONT.some((re) => re.test(text)) || bridgeCommand(raw, text, kind, "menu") || opensInFront(text, kind)) return "front";
   return null;
+}
+
+/**
+ * Whether a step presses a control by name, through the bridge or System
+ * Events. That takes no keyboard, and it runs with the app behind, but a
+ * control whose command goes to the window in front (a toolbar button, a
+ * button with no target of its own) does nothing there while the press is
+ * answered as done: a window of a test's own showed it. So an app the plan
+ * opens is left in front for it, as every open was before.
+ */
+function pressesInApp(step: { script: string; kind?: PlanKind }): boolean {
+  const kind = step.kind ?? "applescript";
+  const raw = step.script ?? "";
+  const text = kind === "applescript" ? raw.replace(QUOTED_DATA, 'quoted form of ""') : raw;
+  if (bridgeCommand(raw, text, kind, "press")) return true;
+  return /System Events/.test(text) && /\bclick\b(?!\s+at\b)|\bperform\s+action\b/i.test(text);
 }
 
 /**
@@ -106,12 +137,13 @@ export function takesKeyboard(step: { script: string; kind?: PlanKind }): FrontR
  *  - any other step takes the keyboard: it brings an app forward anyway,
  *    and a step that presses keys without bringing one forward first
  *    relied on the open to have done it.
+ *  - any other step presses a control in an app (pressesInApp).
  */
 export function openBehind<T extends { script: string; kind?: PlanKind }>(steps: T[], asked: boolean): T[] {
   if (asked) return steps;
   const others = steps.filter((s) => !isOpenStep(s.script));
   if (others.length === 0 || others.length === steps.length) return steps;
-  if (others.some((s) => takesKeyboard(s) !== null)) return steps;
+  if (others.some((s) => takesKeyboard(s) !== null || pressesInApp(s))) return steps;
   return steps.map((s) => {
     const behind = openedBehind(s.script);
     return behind ? { ...s, script: behind } : s;

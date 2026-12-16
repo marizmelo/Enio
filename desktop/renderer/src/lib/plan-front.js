@@ -38,6 +38,14 @@ const QUOTED_DATA = /quoted form of "(?:[^"\\]|\\.)*"/g;
 const OPEN_BEHIND = /^do shell script "open -g -a " & quoted form of "(?:[^"\\]|\\.)+"$/;
 
 const all = (re, text) => [...text.matchAll(re)].map((m) => m[1] ?? "");
+
+/** One of the bridge's own commands, by the word after its path: a menu
+ *  command brings its app to the front first (ax_bridge.py, do_menu). */
+function bridgeCommand(raw, text, kind, command) {
+  if (!raw.includes("ax_bridge.py")) return false;
+  if (kind === "applescript") return text.includes(`& " ${command} " &`);
+  return new RegExp(`ax_bridge\\.py["']?(?:\\s*,\\s*["']|\\s+)${command}\\b`).test(raw);
+}
 const shellOpensInFront = (command) => all(SHELL_OPEN, command).some((args) => !STAYS_BEHIND.test(args));
 
 function opensInFront(text, kind) {
@@ -54,7 +62,7 @@ export function takesKeyboard(step) {
   const raw = typeof step?.script === "string" ? step.script : "";
   const text = kind === "applescript" ? raw.replace(QUOTED_DATA, 'quoted form of ""') : raw;
   if (INPUT.some((re) => re.test(text))) return "keys";
-  if (FRONT.some((re) => re.test(text)) || opensInFront(text, kind)) return "front";
+  if (FRONT.some((re) => re.test(text)) || bridgeCommand(raw, text, kind, "menu") || opensInFront(text, kind)) return "front";
   return null;
 }
 

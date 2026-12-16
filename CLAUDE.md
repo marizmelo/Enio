@@ -736,7 +736,11 @@ are being edited, and Chromium's answer an insert with success and change
 nothing, so an insert counts once the value is seen to change. The answer
 says when a line was replaced; anything else that holds text is refused. A
 search box's query is selected first, because the next search replaces it.
-`ax.test.ts` holds all of it in a window of its own. A click still compiles
+`ax-bridge.test.ts` holds all of it in a window of its own. It points
+`ENIO_DIR` at the installed runtime and `ax.test.ts` points it at an empty
+folder: every suite redirects the data folder, the runtime is otherwise
+found under it, and until December 2026 each bridge test returned early
+there and passed having run nothing. A click still compiles
 to a script so the approval sheet keeps showing the text that actually runs,
 and names reaching the shell go through `quoted form of`. Actions are
 compiled at *propose* time so the sheet shows the text that will actually
@@ -758,28 +762,38 @@ without hiding it").
 it cannot.** The owner asked (15 December 2026) for Enio's work to stop
 taking their keyboard, and one login has one keyboard focus, so a second
 display would not have given that (DECISIONS.md, "A plan leaves the
-person's keyboard where it is"). A menu step is an `AXPress` through the
-bridge (`ax_bridge.py menu`), not System Events with `set frontmost`. An
-app opened by a plan the model has just composed is launched behind
-(`open -g`) when the person did not ask to open it and no other step needs
-an app in front (`openBehind` in `plan-front.ts`, applied by
-`propose_plan` before the plan is stored). And the card says when a plan
-takes the keyboard, and the sheet says which step (`takesKeyboard`,
-written twice: there and in the window's `lib/plan-front.js`, and
-`plan-front.test.ts` runs both on the same scripts). Four things not to
-undo. Only the harness's own open step is rewritten, known by its exact
-shape, and only before the plan is stored: a model's script, a saved
-script and a Run again copy run as they were shown. Whether the person
-asked is the harness's (`opensAsked`, written over the call by
-`markPlanOpens`), and unknown is asked. The Apple menu is never pressed,
-in the compile and in the bridge. And an AX action counts as staying
-behind only once it has been tried: pressing a window's close button
-brought TextEdit forward. Key steps still bring their app forward, because
-Return means three things and AX has an action for one of them. Run on
-the owner's Mac with another app in front, in Calculator and TextEdit,
-from a script and once from a card in the bundle in a plain browser
-against a scratch agent; not seen: the Electron window, any other app, and
-an app that makes no window until it is brought forward.
+person's keyboard where it is"). An app opened by a plan the model has
+just composed is launched behind (`open -g`) when the person did not ask
+to open it and no other step needs an app in front: one that takes the
+keyboard, or one that presses a control in it (`openBehind` and
+`pressesInApp` in `plan-front.ts`, applied by `propose_plan` before the
+plan is stored). Typing goes in behind, through the bridge. And the card
+says when a plan takes the keyboard, and the sheet says which step
+(`takesKeyboard`, written twice: there and in the window's
+`lib/plan-front.js`, and `plan-front.test.ts` runs both on the same
+scripts). Five things not to undo. Only the harness's own open step is
+rewritten, known by its exact shape, and only before the plan is stored: a
+model's script, a saved script and a Run again copy run as they were
+shown. Whether the person asked is the harness's (`opensAsked`, written
+over the call by `markPlanOpens`), and unknown is asked. The Apple menu is
+never pressed, in the compile and in the bridge. A menu step brings its
+app forward before it reads the item (`ax_bridge.py menu`, by
+`AXFrontmost`) and gives the keyboard back only when nothing ran: a
+command on the window in front does nothing while its app is behind, and
+whether it is turned on cannot be read from there (in a window of a test's
+own it read as on, was pressed, was answered as done and did nothing), so
+do not make a menu step stay behind on what the item says. And an AX
+action counts as staying behind only once it has been tried, on a control
+whose command goes to the window in front as well as on one of the app's:
+pressing a window's close button brought TextEdit forward, and a button
+with no target of its own did nothing behind and was answered as
+verified. Key steps still bring their app forward, because Return means
+three things and AX has an action for one of them. Run on the owner's Mac
+with another app in front, in Calculator and TextEdit, from a script and
+once from a card in the bundle in a plain browser against a scratch agent;
+the menu step's way back to the front only in the test's window, with
+`ENIO_TEST_FRONT=1`. Not seen: the Electron window, any other app, and an
+app that makes no window until it is brought forward.
 
 **A plan step can be AppleScript, shell or Python** (`kind` on the step,
 missing means AppleScript). The model writes Python far better than it writes

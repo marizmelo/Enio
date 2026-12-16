@@ -1,10 +1,9 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 // The recipe tool opens the database (saved recipes) and runs osascript, so
 // the whole environment is redirected before the first import, and a
@@ -16,6 +15,9 @@ process.env.ENIO_WORKSPACE = join(scratch, "ws");
 process.env.ENIO_BUILTIN_SKILLS = join(scratch, "skills");
 process.env.ENIO_MACHINE_STATE_DIR = join(scratch, "machine");
 process.env.ENIO_MCP_CONFIG = join(scratch, "no-mcp.json");
+// No bridge here, whatever is installed: an empty folder for the runtime.
+// What a plan compiles to with the bridge is ax-bridge.test.ts's.
+process.env.ENIO_DIR = join(scratch, "runtime");
 mkdirSync(join(scratch, "bin"), { recursive: true });
 writeFileSync(join(scratch, "bin", "osascript"), "#!/bin/sh\necho 'stand-in osascript'\n");
 chmodSync(join(scratch, "bin", "osascript"), 0o755);
@@ -275,373 +277,35 @@ describe("compiling an action into AppleScript", () => {
   });
 });
 
-describe("the accessibility bridge", () => {
+describe("without the accessibility bridge", () => {
+  // ENIO_DIR names an empty folder above, so the bridge is never found here,
+  // whatever is installed: this is what a plan compiles to on a Mac without
+  // it. With it, ax-bridge.test.ts.
   const notMac = process.platform !== "darwin";
 
-  test("a click compiles to the bridge when it is available", { skip: notMac }, async () => {
-    const ax = await import("./tools/ax.js");
-    await ax.probeAxBridge();
-    const out = ax.compileAction("click", "Calculator", "Delete");
+  test("the bridge is not found", { skip: notMac }, async () => {
+    const { probeAxBridge } = await import("./tools/ax.js");
+    assert.equal(await probeAxBridge(), false);
+  });
+
+  test("a click is System Events' walk of the window", { skip: notMac }, () => {
+    // Nothing that worked stops working without the bridge.
+    const out = compileAction("click", "Calculator", "Delete");
     assert.ok(out.ok);
-    if (ax.axBridgeAvailable()) {
-      // Still a script, so the approval sheet keeps its meaning: the text
-      // shown is the text that runs.
-      assert.match(out.script, /do shell script/);
-      assert.match(out.script, /ax_bridge\.py/);
-      assert.match(out.script, /" press "/);
-    } else {
-      // Without it, the AppleScript walk -- nothing that worked stops working.
-      assert.match(out.script, /System Events/);
-    }
+    assert.match(out.script, /System Events/);
   });
 
-  test("a control name cannot become a second shell command", { skip: notMac }, async () => {
-    // The name reaches a shell here, which the AppleScript path never did.
-    // `quoted form of` is what keeps it one argument; this is the test that
-    // fails loudly if that is ever dropped.
-    const ax = await import("./tools/ax.js");
-    await ax.probeAxBridge();
-    if (!ax.axBridgeAvailable()) return;
-    const out = ax.compileAction("click", "Calculator", '"; touch /tmp/enio-pwned; echo "');
+  test("typing is keystrokes", { skip: notMac }, () => {
+    const out = compileAction("type", "Notes", "hello there");
     assert.ok(out.ok);
-    assert.match(out.script, /quoted form of/);
-    // Every interpolated value sits inside an AppleScript literal that is then
-    // shell-quoted -- never bare in the command string.
-    assert.doesNotMatch(out.script, /do shell script "[^"]*touch/);
+    assert.match(out.script, /keystroke/);
   });
 
-  test("the bridge answers with JSON rather than throwing", { skip: notMac }, async () => {
-    const ax = await import("./tools/ax.js");
-    await ax.probeAxBridge();
-    if (!ax.axBridgeAvailable()) return;
-    // A failure is a result, because every caller has a fallback to choose.
-    const out = await ax.axBridge(["tree", "NoSuchApplication9917"]);
-    assert.equal(out.ok, false);
-    assert.match(String(out.error), /not running/);
-  });
-
-  test("typing compiles to settext when the bridge is available", { skip: notMac }, async () => {
-    const ax = await import("./tools/ax.js");
-    await ax.probeAxBridge();
-    const out = ax.compileAction("type", "Notes", "hello there");
+  test("a menu step brings the app forward through System Events", { skip: notMac }, () => {
+    const out = compileAction("menu", "Notes", "File > New Note");
     assert.ok(out.ok);
-    if (ax.axBridgeAvailable()) {
-      // Bridge typing: no focus steal, and the bridge refuses password
-      // fields by role — neither of which keystroke could offer.
-      assert.match(out.script, /" settext "/);
-      assert.match(out.script, /quoted form of/);
-      // The text reaches a shell; it must never be bare in the command.
-      const sneaky = ax.compileAction("type", "Notes", '"; touch /tmp/enio-pwned; "');
-      assert.ok(sneaky.ok);
-      assert.doesNotMatch(sneaky.script, /do shell script "[^"]*touch/);
-    } else {
-      assert.match(out.script, /keystroke/);
-    }
+    assert.match(out.script, /set frontmost to true/);
   });
-
-  test("a menu step compiles to the bridge when it is available", { skip: notMac }, async () => {
-    const ax = await import("./tools/ax.js");
-    await ax.probeAxBridge();
-    const out = ax.compileAction("menu", "Notes", "File > New Note");
-    assert.ok(out.ok);
-    if (ax.axBridgeAvailable()) {
-      // Chosen with the app left where it is: no frontmost, no System
-      // Events, and the command reaches the shell as one quoted word.
-      assert.match(out.script, /" menu "/);
-      assert.match(out.script, /quoted form of "File > New Note"/);
-      assert.doesNotMatch(out.script, /frontmost|System Events/);
-      const sneaky = ax.compileAction("menu", "Notes", 'File > "; touch /tmp/enio-pwned; "');
-      assert.ok(sneaky.ok);
-      assert.doesNotMatch(sneaky.script, /do shell script "[^"]*touch/);
-    } else {
-      assert.match(out.script, /set frontmost to true/);
-    }
-  });
-
-  test("the bridge's menu command answers with JSON, and refuses the Apple menu", { skip: notMac }, async () => {
-    const ax = await import("./tools/ax.js");
-    await ax.probeAxBridge();
-    if (!ax.axBridgeAvailable()) return;
-    const gone = await ax.axBridge(["menu", "NoSuchApplication9917", "File > Save"]);
-    assert.equal(gone.ok, false);
-    assert.match(String(gone.error), /not running/);
-    // Finder is always running, and its first menu is the Apple menu: it
-    // is passed over, so it is "no menu called Apple", never a press.
-    // (Needs Accessibility, which a machine running this suite may not
-    // have granted; then the refusal is about that instead.)
-    const apple = await ax.axBridge(["menu", "Finder", "Apple > About This Mac"]);
-    assert.equal(apple.ok, false);
-    const shape = await ax.axBridge(["menu", "Finder", "Save"]);
-    assert.equal(shape.ok, false);
-    assert.match(String(shape.error), /File > Save/);
-  });
-
-  test("settext refuses bad arguments with JSON, like everything else", { skip: notMac }, async () => {
-    const ax = await import("./tools/ax.js");
-    await ax.probeAxBridge();
-    if (!ax.axBridgeAvailable()) return;
-    const out = await ax.axBridge(["settext", "NoSuchApplication9917", "hi"]);
-    assert.equal(out.ok, false);
-    assert.match(String(out.error), /not running/);
-  });
-
-  // A window of the test's own, with one of each kind of field, written to
-  // the scratch folder and launched as an app. Never a document of anybody's,
-  // because what is under test is what typing does to one: with no field
-  // named, a type step types into whatever the app has focused, and in an
-  // app a plan opened behind the person's windows that can be theirs.
-  const TYPING_WINDOW = String.raw`
-import json, os, sys
-import objc
-from AppKit import (NSApplication, NSWindow, NSTextView, NSTextField, NSSearchField,
-    NSSecureTextField, NSScrollView, NSView, NSMakeRect, NSBackingStoreBuffered,
-    NSWindowStyleMaskTitled)
-from Foundation import NSObject, NSTimer
-from PyObjCTools import AppHelper
-
-state_path, command_path = sys.argv[1], sys.argv[2]
-app = NSApplication.sharedApplication()
-win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-    NSMakeRect(80, 80, 420, 300), NSWindowStyleMaskTitled, NSBackingStoreBuffered, False)
-win.setTitle_("Enio typing test")
-# On screen, which is where the accessibility tree is, and seen by nobody.
-win.setAlphaValue_(0.0)
-win.setIgnoresMouseEvents_(True)
-content = win.contentView()
-
-scroll = NSScrollView.alloc().initWithFrame_(NSMakeRect(10, 150, 400, 140))
-body = NSTextView.alloc().initWithFrame_(NSMakeRect(0, 0, 400, 140))
-body.setString_("Hello world\nSecond line stays.")
-body.setAccessibilityLabel_("Test body")
-scroll.setDocumentView_(body)
-content.addSubview_(scroll)
-
-def field(cls, y, text, label):
-    f = cls.alloc().initWithFrame_(NSMakeRect(10, y, 200, 24))
-    f.setStringValue_(text)
-    f.setAccessibilityLabel_(label)
-    content.addSubview_(f)
-    return f
-
-line = field(NSTextField, 110, "old line", "Test line")
-search = field(NSSearchField, 70, "old query", "Test search")
-secret = field(NSSecureTextField, 30, "", "Test password")
-
-class Plain(NSView):
-    # A text area that takes a whole value and no text at a cursor.
-    def isAccessibilityElement(self):
-        return True
-    def accessibilityRole(self):
-        return "AXTextArea"
-    def accessibilityLabel(self):
-        return "Test plain"
-    def accessibilityValue(self):
-        return self.text
-    def setAccessibilityValue_(self, value):
-        self.text = value
-    def isAccessibilitySelectorAllowed_(self, selector):
-        name = selector.decode() if isinstance(selector, bytes) else str(selector)
-        if name in ("setAccessibilitySelectedText:", "setAccessibilitySelectedTextRange:"):
-            return False
-        return objc.super(Plain, self).isAccessibilitySelectorAllowed_(selector)
-
-plain = Plain.alloc().initWithFrame_(NSMakeRect(220, 70, 190, 60))
-plain.text = "a note of theirs\nsecond line"
-content.addSubview_(plain)
-
-win.makeKeyAndOrderFront_(None)
-win.makeFirstResponder_(body)
-body.setSelectedRange_((5, 0))
-seen = {"focused": "body", "became_active": False}
-
-class Window(NSObject):
-    def applicationDidBecomeActive_(self, note):
-        seen["became_active"] = True
-    def tick_(self, timer):
-        if os.path.exists(command_path):
-            what = open(command_path).read().strip()
-            os.remove(command_path)
-            if what == "quit":
-                AppHelper.stopEventLoop()
-                return
-            if what == "search":
-                win.makeFirstResponder_(search)
-                win.fieldEditor_forObject_(True, search).setSelectedRange_((len(search.stringValue()), 0))
-                seen["focused"] = "search"
-        state = dict(seen, pid=os.getpid(), active=bool(app.isActive()), body=body.string(),
-            line=line.stringValue(), search=search.stringValue(), secret=secret.stringValue(),
-            plain=plain.text)
-        with open(state_path + ".tmp", "w") as f:
-            f.write(json.dumps(state))
-        os.replace(state_path + ".tmp", state_path)
-    def quit_(self, timer):
-        AppHelper.stopEventLoop()
-
-window = Window.alloc().init()
-app.setDelegate_(window)
-NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(0.1, window, b"tick:", None, True)
-NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(60.0, window, b"quit:", None, False)
-AppHelper.runEventLoop()
-`;
-
-  test(
-    "typing goes in at the cursor and leaves the rest, in a window of the test's own, behind",
-    { skip: notMac, timeout: 90_000 },
-    async (t) => {
-      const ax = await import("./tools/ax.js");
-      // The interpreter an installed Enio runs. config.runtimeDir follows the
-      // data folder this file redirects, which holds no runtime, so
-      // ax.axBridge() finds none here unless ENIO_DIR names one, and the tests
-      // above return early.
-      const python = [process.env.ENIO_DIR, join(homedir(), ".enio", "runtime")]
-        .filter((dir): dir is string => Boolean(dir))
-        .map((dir) => join(dir, ".venv", "bin", "python"))
-        .find((path) => existsSync(path));
-      if (!python) return t.skip("the bridge is not installed here");
-      let trusted = "";
-      try {
-        trusted = execFileSync(python, ["-c", "import ApplicationServices as AS; print(AS.AXIsProcessTrusted())"], {
-          encoding: "utf8",
-        }).trim();
-      } catch {
-        return t.skip("the bridge's interpreter has no pyobjc");
-      }
-      if (trusted !== "True") return t.skip("the bridge's interpreter has no Accessibility permission here");
-
-      const bridge = (...args: string[]): { ok: boolean; error?: string; note?: string } => {
-        try {
-          return JSON.parse(execFileSync(python, [ax.axBridgePath(), ...args], { encoding: "utf8", timeout: 30_000 }));
-        } catch (err) {
-          // A refusal exits 1 with its JSON on stdout, which is what the agent reads.
-          return JSON.parse((err as { stdout?: string }).stdout || '{"ok": false}');
-        }
-      };
-
-      // Launched through LaunchServices, behind (open -g), as an app with no
-      // Dock icon, under a name nothing else has: the bridge finds an app by
-      // its name, and nothing else on the machine is touched.
-      const name = `EnioTypingTest${process.pid}`;
-      const dir = join(scratch, "typing");
-      const app = join(dir, `${name}.app`);
-      const statePath = join(dir, "state.json");
-      const commandPath = join(dir, "command");
-      mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
-      writeFileSync(join(dir, "window.py"), TYPING_WINDOW);
-      writeFileSync(
-        join(app, "Contents", "Info.plist"),
-        `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n` +
-          `<key>CFBundleName</key><string>${name}</string>\n` +
-          `<key>CFBundleIdentifier</key><string>dev.enio.test.typing-${process.pid}</string>\n` +
-          `<key>CFBundleExecutable</key><string>run</string>\n` +
-          `<key>CFBundlePackageType</key><string>APPL</string>\n` +
-          `<key>LSUIElement</key><true/>\n</dict></plist>\n`,
-      );
-      const quoted = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
-      const run = join(app, "Contents", "MacOS", "run");
-      writeFileSync(run, `#!/bin/sh\nexec ${[python, join(dir, "window.py"), statePath, commandPath].map(quoted).join(" ")}\n`);
-      chmodSync(run, 0o755);
-
-      type Seen = {
-        pid: number;
-        focused: string;
-        active: boolean;
-        became_active: boolean;
-        body: string;
-        line: string;
-        search: string;
-        secret: string;
-        plain: string;
-      };
-      const seen = (): Seen | null => {
-        try {
-          return JSON.parse(readFileSync(statePath, "utf8")) as Seen;
-        } catch {
-          return null;
-        }
-      };
-      // The window writes what it holds ten times a second: wait for what
-      // should come, and when it does not, answer with what is there.
-      const read = async (done: (s: Seen) => boolean, ms = 3_000): Promise<Seen> => {
-        const end = Date.now() + ms;
-        for (;;) {
-          const s = seen();
-          if (s && (done(s) || Date.now() > end)) return s;
-          if (!s && Date.now() > end + 12_000) assert.fail("the test's window never started");
-          await sleep(50);
-        }
-      };
-
-      execFileSync("/usr/bin/open", ["-g", "-n", app]);
-      let pid = 0;
-      try {
-        pid = (await read(() => true)).pid;
-
-        // Where the cursor is, as a keyboard would: what was before and
-        // after it stays.
-        const typed = bridge("settext", name, ", there");
-        assert.equal(typed.ok, true, typed.error);
-        assert.equal(typed.note, undefined);
-        const typedIn = await read((s) => s.body !== "Hello world\nSecond line stays.");
-        assert.equal(typedIn.body, "Hello, there world\nSecond line stays.");
-
-        // A text area that takes no text at a cursor would lose what it
-        // holds to a whole value: refused, and left as it was.
-        const plain = bridge("settext", name, "milk", "--field", "Test plain");
-        assert.equal(plain.ok, false);
-        assert.match(String(plain.error), /would replace what it holds/);
-        const secret = bridge("settext", name, "hunter2", "--field", "Test password");
-        assert.equal(secret.ok, false);
-        assert.match(String(secret.error), /password field/);
-
-        // A one-line field nobody is editing has no cursor: its line is
-        // replaced, and the answer says so.
-        const line = bridge("settext", name, "new line", "--field", "Test line");
-        assert.equal(line.ok, true, line.error);
-        assert.match(String(line.note), /replaced/);
-        assert.equal((await read((s) => s.line !== "old line")).line, "new line");
-
-        // A search box holds a query, and the next search replaces it: typed
-        // after it, "eggs" would have searched for "old queryeggs". It goes
-        // in at the cursor all the same (no note), over what the box held.
-        writeFileSync(commandPath, "search");
-        await read((s) => s.focused === "search");
-        const searched = bridge("settext", name, "eggs");
-        assert.equal(searched.ok, true, searched.error);
-        assert.equal(searched.note, undefined);
-        const last = await read((s) => s.search !== "old query");
-        assert.equal(last.search, "eggs");
-
-        assert.equal(last.plain, "a note of theirs\nsecond line");
-        assert.equal(last.secret, "");
-        assert.equal(last.body, "Hello, there world\nSecond line stays.");
-        // And none of it brought the app forward.
-        assert.equal(last.became_active, false);
-        assert.equal(last.active, false);
-      } finally {
-        writeFileSync(commandPath, "quit");
-        const gone = async () => {
-          for (let i = 0; i < 40; i++) {
-            try {
-              process.kill(pid, 0);
-            } catch {
-              return true;
-            }
-            await sleep(50);
-          }
-          return false;
-        };
-        if (pid > 0 && !(await gone())) process.kill(pid, "SIGTERM");
-        try {
-          execFileSync(
-            "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
-            ["-u", app],
-          );
-        } catch {
-          // A registration left behind names a folder that is about to be gone.
-        }
-      }
-    },
-  );
 });
 
 describe("permission hints", () => {

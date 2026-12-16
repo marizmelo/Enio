@@ -224,23 +224,27 @@ be a file ("open notes.txt").
 A plan does as much of its work as it can without taking your keyboard, so
 you can keep typing in another app while it runs:
 
-- **Menu commands** are chosen through the accessibility bridge, with the app
-  left where it is. Without the bridge, choosing from a menu brings the app
-  forward first.
+- **Typing into a field** goes in through the accessibility bridge, with the
+  app left where it is, when the bridge is installed.
 - **An app you did not ask to open** is opened behind your windows
-  (`open -g`), when nothing else in the plan needs it in front; the sheet
-  says so under that step. Ask for it ("open Notes and add milk") and it
-  comes to the front as before. A plan that only opens apps, a script you
-  saved and a plan you run again open apps the way they always did.
+  (`open -g`), when nothing else in the plan needs it in front: a menu
+  command, a control clicked by name, or a step that takes your keyboard.
+  The sheet says so under that step. Ask for it ("open Notes and add milk")
+  and it comes to the front as before. A plan that only opens apps, a script
+  you saved and a plan you run again open apps the way they always did.
 - **The card says when a plan will take your keyboard**, and the sheet says
   which step, under the step: pressing a key, a script that brings an app to
   the front or types into it, and a shell `open` without `-g`. A step with no
   such line can still be a script that does something the line could not
   read, so read the script.
 
-A step that presses a key (`press`) still brings its app to the front: Return
-means a new line in one field and "search" in another, and there is no
-pressing it by name that means the same in every app.
+Two kinds of step still bring their app to the front. A step that presses a
+key (`press`): Return means a new line in one field and "search" in another,
+and there is no pressing it by name that means the same in every app. And a
+menu command (`menu`): one that acts on a window, as Close and Save do, does
+nothing while its app is behind, and macOS answers that it was done all the
+same. When the command turns out to be turned off, nothing runs and your
+keyboard goes back to the app you were in.
 
 ### Changing a plan
 
@@ -297,7 +301,7 @@ A step is one action, and can be any of these:
 |---|---|---|
 | `open` | `"Calendar"` | Opens or fronts an app (behind your windows when you did not ask for it and nothing needs it in front) |
 | `click` | `"Save"` | Clicks a control by name |
-| `menu` | `"File > New Note"` | Chooses a menu command (without fronting the app, when the bridge is installed) |
+| `menu` | `"File > New Note"` | Chooses a menu command, with the app brought to the front |
 | `type_text` | `"milk, eggs"` | Types at the cursor in the app's focused field (without fronting it, and over a search box's old query, when the bridge is installed) |
 | `press` | `"return"` | Presses one named key, with the app brought to the front |
 | `script` | AppleScript | For when no named action fits |

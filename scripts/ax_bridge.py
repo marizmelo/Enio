@@ -460,13 +460,63 @@ def report_press(err, resolved, pressed):
     return 0
 
 
-def do_menu(app, resolved, command):
-    """Choose a menu command, "File > Save", without bringing the app forward.
+def bring_forward(app):
+    """Bring an app to the front the way System Events does, by its
+    AXFrontmost attribute, and wait until it is there. Whether it got there."""
+    if AS.AXUIElementSetAttributeValue(app, AS.kAXFrontmostAttribute, True) != 0:
+        return False
+    for _ in range(40):
+        if attr(app, AS.kAXFrontmostAttribute) is True:
+            return True
+        time.sleep(0.05)
+    return False
 
-    The AppleScript path set the app frontmost first: the person's keyboard
-    went to the app for the length of the step, and the app stayed in front
-    after it. A menu item is an element like a button, and AXPress on it runs
-    the command in the named app whether or not it is in front.
+
+def give_back(before):
+    """Put the keyboard back with the app that had it, after bringing
+    another forward for nothing. Left where it is after a command ran: one
+    run in front can open a sheet that waits for the person, and sending its
+    app back behind would hide it."""
+    if before is not None:
+        AS.AXUIElementSetAttributeValue(before, AS.kAXFrontmostAttribute, True)
+
+
+def menu_item(app, resolved, menu_name, item_name):
+    """A menu item's element, found by the titles the step gives, or None
+    and why not. The first menu is skipped (do_menu says why)."""
+    bar = attr(app, AS.kAXMenuBarAttribute)
+    if bar is None:
+        return None, f"{resolved} has no menu bar to read"
+    tops = attr(bar, AS.kAXChildrenAttribute) or []
+    top = next((t for t in tops[1:] if attr(t, AS.kAXTitleAttribute) == menu_name), None)
+    if top is None:
+        return None, f'{resolved} has no menu called "{menu_name}"'
+    menus = attr(top, AS.kAXChildrenAttribute) or []
+    items = (attr(menus[0], AS.kAXChildrenAttribute) or []) if menus else []
+    item = next((i for i in items if attr(i, AS.kAXTitleAttribute) == item_name), None)
+    if item is None:
+        return None, f'no "{item_name}" in the {menu_name} menu of {resolved}'
+    return item, None
+
+
+def do_menu(app, resolved, command):
+    """Choose a menu command, "File > Save", with its app in front.
+
+    A menu item is an element like a button, and AXPress on it runs the
+    command whether or not its app is in front, when the command has
+    something to act on there. One for the app itself does (Calculator's
+    View > Scientific, File > New). One that acts on the window in front
+    (Close, Save, Copy, the Format menu) does not: AppKit finds what it acts
+    on through the key window, and an app behind has none. Pressed behind,
+    such a command does nothing while AX answers that it was done, and
+    nothing read from outside tells the two kinds apart. The item's enabled
+    state is what the app last worked out: in a window of a test's own, a
+    window command read as on behind after the app had been in front, and
+    its press did nothing (DECISIONS.md, "A plan leaves the person's
+    keyboard where it is"). So the app is brought to the front first, as the
+    AppleScript path always did, and the item is read there. What this adds
+    to that path: a command found turned off in front gives the keyboard
+    back to the app that had it, since nothing ran.
 
     The first menu is the Apple menu. It is the system's, the same in every
     app, and where Shut Down and Log Out live, so it is never pressed here,
@@ -478,26 +528,45 @@ def do_menu(app, resolved, command):
     if len(parts) != 2:
         fail(f'a menu command looks like "File > Save", not "{command}"')
     menu_name, item_name = parts
+    pressed = f"{menu_name} > {item_name}"
 
-    bar = attr(app, AS.kAXMenuBarAttribute)
-    if bar is None:
-        fail(f"{resolved} has no menu bar to read")
-    tops = attr(bar, AS.kAXChildrenAttribute) or []
-    top = next((t for t in tops[1:] if attr(t, AS.kAXTitleAttribute) == menu_name), None)
-    if top is None:
-        fail(f'{resolved} has no menu called "{menu_name}"')
-    menus = attr(top, AS.kAXChildrenAttribute) or []
-    items = (attr(menus[0], AS.kAXChildrenAttribute) or []) if menus else []
-    item = next((i for i in items if attr(i, AS.kAXTitleAttribute) == item_name), None)
+    # Looked for before anything moves: a step that names a menu or a
+    # command the app does not have costs the person nothing.
+    item, why = menu_item(app, resolved, menu_name, item_name)
     if item is None:
-        fail(f'no "{item_name}" in the {menu_name} menu of {resolved}')
-    if attr(item, AS.kAXEnabledAttribute) is False:
-        fail(f'"{menu_name} > {item_name}" is turned off in {resolved} right now')
+        fail(why)
+
+    before = None
+    if attr(app, AS.kAXFrontmostAttribute) is not True:
+        # Which app has the keyboard, read before anything moves it. Not the
+        # system-wide AXFocusedApplication: with an Electron app in front
+        # (Enio's own window, where Run was pressed) it answered "cannot
+        # complete", and there would be nobody to give the keyboard back to.
+        front = NSWorkspace.sharedWorkspace().frontmostApplication()
+        before = AS.AXUIElementCreateApplication(front.processIdentifier()) if front is not None else None
+        if not bring_forward(app):
+            # It may yet come, late: the keyboard goes back either way.
+            give_back(before)
+            fail(f"{resolved} would not come to the front for {pressed}")
+
+    # Read in front, and for a moment: an app brings its menus up to date
+    # once it is there, and may build them afresh.
+    for _ in range(20):
+        item, why = menu_item(app, resolved, menu_name, item_name)
+        if item is not None and attr(item, AS.kAXEnabledAttribute) is not False:
+            break
+        time.sleep(0.05)
+    else:
+        give_back(before)
+        fail(why or f'"{pressed}" is turned off in {resolved} right now')
 
     # A command that opens a sheet or a dialog can hold the press inside the
     # app's run loop; a short timeout turns that into an answer.
     AS.AXUIElementSetMessagingTimeout(item, 2.0)
-    return report_press(AS.AXUIElementPerformAction(item, AS.kAXPressAction), resolved, f"{menu_name} > {item_name}")
+    err = AS.AXUIElementPerformAction(item, AS.kAXPressAction)
+    if err not in (0, AS.kAXErrorCannotComplete):
+        give_back(before)
+    return report_press(err, resolved, pressed)
 
 
 def enable_manual_accessibility(app):

@@ -13398,7 +13398,8 @@ and does `AXPress` on the item; System Events stays as the fallback. The
 bridge passes over the Apple menu as `menu_items` does (Shut Down and Log
 Out live there), refuses an item that is turned off, and calls a press the
 app never confirmed unverified; `compileAction` refuses a step that names
-the Apple menu while the plan is still a proposal.
+the Apple menu while the plan is still a proposal. (It no longer chooses
+with the app behind: "A menu step went back to the front", below.)
 
 A plan the model has just composed opens an app the person did not ask
 for behind their windows (`open -g -a`), when nothing else in the plan
@@ -13464,7 +13465,9 @@ of a step for it, is where this shows most: that open now carries the
 through AX brought TextEdit to the front. Only press, setting a value or
 the selected text, and the menu press were tried and seen to leave the
 person where they were, and only those are counted; another action is
-tried before it joins them.
+tried before it joins them. Leaving them there is not the same as working
+there: a press and a menu press on a command that goes to the window in
+front did nothing behind (below).
 Trying it cost the owner something: the clean-up after the TextEdit check
 pressed close on every window titled "Untitled…", which took in fourteen
 of the owner's own documents TextEdit had restored at launch. They were
@@ -13521,23 +13524,84 @@ the selection it has. (Dictionary sends what is typed to Wikipedia as well,
 so those four queries left the machine: a check there types nothing
 private.)
 
-`ax.test.ts` holds this in a window of its own, launched behind through
-LaunchServices as an app with no Dock icon and drawn transparent: typed at
-the cursor of a text view, over a search box's query, as a whole line into
-a line nobody is editing, and refused for a text area that takes no cursor
-and for a password field, with the app never active. It failed against the
-bridge as it was, against one that did not select a search box's query,
-and against one that set a text area's value. Writing it found that the
-bridge tests above it return early under `npm test`: `config.runtimeDir`
-follows the data folder the suite redirects, which holds no runtime unless
-`ENIO_DIR` names one, so `axBridgeAvailable()` is false there. This one
-looks for the interpreter an installed Enio runs; the others still return
-early. Not checked: Safari and WebKit's fields, an Electron app (only
-Chrome itself), an app that is neither AppKit nor Chromium, a field in a
-sheet or a dialog, the undo in TextEdit (its menus are not brought up to
-date while it is behind, so the Edit menu still said "Undo"), and any
-`type` step a model wrote: what the 4B writes is as it was, and no plan
-was replayed.
+`ax-bridge.test.ts` holds this in a window of its own, launched behind
+through LaunchServices as an app with no Dock icon and drawn transparent:
+typed at the cursor of a text view, over a search box's query, as a whole
+line into a line nobody is editing, and refused for a text area that takes
+no cursor and for a password field, with the app never active. It failed
+against the bridge as it was, against one that did not select a search
+box's query, and against one that set a text area's value. Writing it
+found that the bridge tests above it return early under `npm test`:
+`config.runtimeDir` follows the data folder the suite redirects, which
+holds no runtime unless `ENIO_DIR` names one, so `axBridgeAvailable()` is
+false there. This one looks for the interpreter an installed Enio runs;
+the others still return early. Not checked: Safari and WebKit's fields, an
+Electron app (only Chrome itself), an app that is neither AppKit nor
+Chromium, a field in a sheet or a dialog, the undo in TextEdit (its menus
+are not brought up to date while it is behind, so the Edit menu still said
+"Undo"), and any `type` step a model wrote: what the 4B writes is as it
+was, and no plan was replayed.
+
+**A menu step went back to the front, the same day.** The session that
+built typing found TextEdit's File > Close turned off while TextEdit was
+behind, and a press of it doing nothing. File > New had worked behind
+because its target is the app; Close's is the window in front, which an
+app behind has none of. The fix the owner agreed to was to bring the app
+forward only when a command is turned off behind it. That was tried first,
+in a window of a test's own with a menu of three commands: one for the
+app, one that reaches its target only through the window in front (a menu
+item with no target, answered by the window's delegate), and one that is
+always off. The app's ran behind. The window's read as off on a fresh
+launch, and ran once its app was brought forward. Then, with the app
+sent back behind after it had been in front, the window's command read as
+on, its press was answered as done and verified, and nothing ran; tried
+again later, it read as off. Whether a command is turned on cannot be
+read from behind, and AX answers a press that did nothing with success,
+so the fallback would sometimes press nothing and say it had.
+
+So a menu step brings its app to the front before it reads the item, by
+the application's `AXFrontmost`, which is what System Events sets, and
+presses it there. It leaves the app in front after a command ran, because
+one run can open a sheet or a dialog that waits for the person, and
+sending the app back would hide it. When the command is turned off in
+front as well, or the press fails outright, nothing ran, and the keyboard
+goes back to the app that had it (read through `NSWorkspace`: the
+system-wide `AXFocusedApplication` answered "cannot complete" with an
+Electron app in front). A menu or an item that is not there is refused
+before anything moves. The card says a menu step takes the keyboard, and
+an app the plan opens stays in front when the plan has one. In the test's
+window, with the Claude app in front: the app's command and the window's
+both ran, the one always off was refused and the keyboard went back to
+Claude, and a missing item was refused with nothing moved.
+
+A button is the same, and that was not new. In the same window a button
+with no target of its own, as a toolbar's often is, was pressed through
+the bridge with its app behind: the answer said verified and nothing ran.
+The bridge has pressed with the app where it is from the start, but an
+app a plan opened used to be in front by the time the click came, and
+`open -g` took that away. So an open now stays in front when the plan
+presses a control in that app, by the bridge or System Events
+(`pressesInApp`). A click in an app already running behind the person's
+windows is pressed there as before, and can still do nothing and say it
+did. Not built, either way: bringing the app forward for every click
+takes the keyboard for the controls that work behind (Calculator's
+buttons, above), and a check after the press cannot tell a press that did
+nothing from one whose effect is not on screen, while pressing again
+presses twice. A plan seen failing this way on a card is what would make
+one of them worth it.
+
+The bridge tests run under `npm test` now. They had returned early there
+(above), so they moved to `ax-bridge.test.ts`, which points `ENIO_DIR` at
+the runtime an installed Enio runs and is skipped, saying so, where there
+is none; `ax.test.ts` points it at an empty folder and holds what a plan
+compiles to without the bridge. The menu command is tested in a window of
+the test's own, as typing is, and in every run: a menu or an item that is
+not there, and the Apple menu, are refused with the app never active.
+Bringing the window forward takes the keyboard of whoever is at the
+machine, so that test runs only with `ENIO_TEST_FRONT=1`. It was run once
+that way and passed, with the same app in front before and after. Not
+checked: a real app's window command chosen through the bridge, TextEdit's
+Close included; nothing from a card.
 
 **What would change the answer.** Steps that need the keyboard itself
 (shortcuts with no menu item, fields that take text neither at a cursor
