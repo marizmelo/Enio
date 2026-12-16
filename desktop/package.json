@@ -1,7 +1,7 @@
 {
   "name": "enio-desktop",
   "productName": "Enio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop client for enio, a local AI agent.",
   "main": "main.js",
   "private": true,
