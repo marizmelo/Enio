@@ -39,6 +39,13 @@ const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python
  * the sheet they have not already read or kept. A plan the model has just
  * composed is run from the sheet, where its scripts are.
  *
+ * A plan that ran can be run again, as a new plan: the card takes the
+ * copy's id and opens the sheet on it, with every step editable again. Its
+ * approval is a second one, made on the copy (`/plans/:id/again`), because
+ * the machine after a run is not the one the plan was approved against. A
+ * plan that stopped part-way can also be asked for again, and the thread
+ * above it holds which step failed and what it said.
+ *
  * Changing a plan happens in the Automations editor, where its steps are
  * laid out as steps: Edit hands them over, and "Use in chat" there hands
  * the changed steps back to this card. The sheet stays the place a plan
@@ -49,7 +56,12 @@ const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python
  *   enio:open-plan     this card → editor: these steps, to be changed
  *   enio:plan-edited   editor → this card: the steps as changed
  */
-export function PlanWidget({ id, summary, steps: proposed = [], request = null, source = null, sessionId = null }) {
+export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], request = null, source = null, sessionId = null }) {
+  // The plan this card stands for. Run again makes a new one, and the card
+  // follows it: the plan that ran is settled for good.
+  const [id, setId] = useState(firstId);
+  const [proposed, setProposed] = useState(firstSteps);
+  const [again, setAgain] = useState(false);
   const [open, setOpen] = useState(false);
   const [state, setState] = useState("pending");
   const [results, setResults] = useState([]);
@@ -58,7 +70,7 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
   const [naming, setNaming] = useState(false);
   const [safe, setSafe] = useState(false);
   // Edited copies. The proposal is what arrived; this is what will run.
-  const [steps, setSteps] = useState(proposed);
+  const [steps, setSteps] = useState(firstSteps);
   const [tests, setTests] = useState({});
   const [testing, setTesting] = useState(null);
   // Steps changed in the editor come back here. They are not stored until
@@ -80,6 +92,7 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
   };
 
   const settled = ["approved", "saved", "declined", "failed", "retried"].includes(state);
+  const ran = ["approved", "saved", "failed"].includes(state);
   const savedName = typeof source === "string" && source.startsWith("saved:") ? source.slice(6) : null;
   // One step whose text the person has already seen: run from the card.
   const known = savedName !== null || source === "open";
@@ -147,6 +160,36 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
     }
   };
 
+  // A new plan with the steps that ran, on this card, in the sheet.
+  const runAgain = async () => {
+    if (state === "running") return;
+    setError("");
+    try {
+      const data = await post(`/plans/${id}/again`);
+      const next = Array.isArray(data.steps) ? data.steps : steps;
+      setId(data.id);
+      setProposed(next);
+      setSteps(next);
+      setResults([]);
+      setTests({});
+      setNaming(false);
+      setName("");
+      setSafe(false);
+      setAgain(true);
+      setState("pending");
+      setOpen(true);
+    } catch (err) {
+      setError(String(err?.message ?? err));
+    }
+  };
+
+  // Asked again in the thread, under the run that failed: the plan stays
+  // as it ran, and the new one arrives as any plan does.
+  const askAgain = () => {
+    setOpen(false);
+    window.dispatchEvent(new CustomEvent("enio:resend", { detail: { sessionId, text: request } }));
+  };
+
   const testStep = async (i) => {
     setTesting(i);
     setError("");
@@ -186,7 +229,7 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
               ? label
               : savedName
                 ? `Your saved script “${savedName}” · ${edited ? "changed · " : ""}nothing has run`
-                : `${steps.length} step${steps.length === 1 ? "" : "s"} · ${edited ? "changed · " : ""}nothing has run`}
+                : `${steps.length} step${steps.length === 1 ? "" : "s"} · ${again ? "again · " : ""}${edited ? "changed · " : ""}nothing has run`}
           </p>
           {!open && error && <p className="text-xs text-destructive">{error}</p>}
         </div>
@@ -203,6 +246,12 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
         >
           {settled ? "View" : "Review"}
         </Button>
+        {ran && (
+          <Button size="sm" variant="outline" onClick={runAgain}>
+            <RotateCcw className="mr-1 size-3.5" />
+            Run again
+          </Button>
+        )}
         {!settled && (
           <Button size="sm" variant="outline" disabled={state === "running"} onClick={openEditor}>
             <Pencil className="mr-1 size-3.5" />
@@ -220,7 +269,7 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="w-full sm:max-w-xl">
           <SheetHeader>
-            <SheetTitle>{settled ? label : "Approve this plan?"}</SheetTitle>
+            <SheetTitle>{settled ? label : again ? "Run this plan again?" : "Approve this plan?"}</SheetTitle>
             <SheetDescription>{summary}</SheetDescription>
           </SheetHeader>
 
@@ -302,6 +351,11 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
                 Stopped at step {results.length} of {steps.length}. Earlier steps already ran.
               </p>
             )}
+            {again && !settled && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                The steps that ran last time. Change any of them, or take out the ones that already did their work, before you run it.
+              </p>
+            )}
             {/* Changing a plan by describing the change lives in the
                 editor, where what would change is shown before it is
                 made. Here a rewrite replaced the steps at once. */}
@@ -326,9 +380,22 @@ export function PlanWidget({ id, summary, steps: proposed = [], request = null, 
 
           <SheetFooter className="flex-col items-stretch gap-2">
             {settled ? (
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Close
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {ran && (
+                  <Button onClick={runAgain}>
+                    <RotateCcw className="mr-1 size-3.5" />
+                    Change and run again
+                  </Button>
+                )}
+                {state === "failed" && request && (
+                  <Button variant="outline" onClick={askAgain}>
+                    Ask for a new plan
+                  </Button>
+                )}
+                <Button variant="ghost" onClick={() => setOpen(false)}>
+                  Close
+                </Button>
+              </div>
             ) : (
               <>
                 {naming && (

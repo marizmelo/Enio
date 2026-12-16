@@ -508,6 +508,37 @@ export function retryPlan(id: string): { ok: true; request: string } | { ok: fal
   return { ok: true, request: plan.request };
 }
 
+/**
+ * Run again: a plan that ran, proposed again as a new plan with the steps
+ * that ran, waiting for approval like any other.
+ *
+ * Not the same plan run twice. Approval is one-shot because the machine
+ * after a run is not the machine the plan was approved against, and the
+ * second run is a second consent, read through and made on the new plan.
+ * Before this a card that had run was read-only, and changing one step of
+ * a plan that failed at it meant asking for the whole plan again and
+ * hoping the model wrote the steps that had worked. The request and where
+ * the steps came from go with the copy, so Try again and a saved script's
+ * offer still know what it was for.
+ */
+export function againPlan(id: string): { ok: true; plan: Plan } | { ok: false; reason: string } {
+  const plan = getPlan(id);
+  if (!plan) return { ok: false, reason: "No such plan." };
+  if (plan.status === "pending") return { ok: false, reason: "This plan has not run yet. Change it or run it where it is." };
+  if (plan.status === "declined") return { ok: false, reason: "This plan was not run, so there is nothing to run again." };
+  return {
+    ok: true,
+    plan: proposePlan({
+      sessionId: plan.sessionId,
+      summary: plan.summary,
+      kind: plan.kind,
+      steps: planSteps(plan),
+      request: plan.request ?? null,
+      source: plan.source ?? null,
+    }),
+  };
+}
+
 /** Plans for this request, in this conversation, that the person set
  *  aside to be written again. Newest first. */
 export function plansSetAside(sessionId: string, request: string): Plan[] {

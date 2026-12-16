@@ -3,6 +3,7 @@ import { readBody, sendJson } from "../http-util.js";
 import { desktopEnabled } from "../tools/desktop.js";
 import { revisePlan } from "../revise.js";
 import {
+  againPlan,
   approvePlan,
   getPlan,
   listPendingPlans,
@@ -20,7 +21,7 @@ import {
 
 /**
  * Plans over HTTP: what is waiting, a step tested alone, a rewrite, the
- * decision, and try again.
+ * decision, try again, and run again.
  *
  * Moved out of server.ts as they stood, so that they can be served by a
  * test (plans-routes.test.ts): approving is the one request here that
@@ -272,6 +273,25 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     const retried = retryPlan(retryMatch[1]!);
     if (retried.ok) sendJson(res, 200, { status: "declined", request: retried.request });
     else sendJson(res, /No such/.test(retried.reason) ? 404 : 409, { error: { message: retried.reason } });
+    return true;
+  }
+
+  // Run again: a plan that ran comes back as a new plan with the same
+  // steps, waiting. Nothing runs here; the copy is approved like any plan,
+  // on its own card, so the one-shot rule above still holds for both.
+  const againMatch = url.pathname.match(/^\/plans\/([0-9a-f-]{8,})\/again$/);
+  if (againMatch && req.method === "POST") {
+    if (running.has(againMatch[1]!)) {
+      sendJson(res, 409, { error: { message: "This plan is still running." } });
+      return true;
+    }
+    const again = againPlan(againMatch[1]!);
+    if (!again.ok) {
+      sendJson(res, /No such/.test(again.reason) ? 404 : 409, { error: { message: again.reason } });
+      return true;
+    }
+    const p = again.plan;
+    sendJson(res, 200, { id: p.id, summary: p.summary, steps: planSteps(p), request: p.request ?? null, source: p.source ?? null, sessionId: p.sessionId });
     return true;
   }
 

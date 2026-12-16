@@ -257,6 +257,34 @@ describe("the plan routes", { skip: notMac }, () => {
     assert.equal(plans.planSteps(now)[0]!.script, "echo stored", "testing stores nothing");
   });
 
+  test("run again is a new plan with the steps that ran, approved on its own", async () => {
+    setDesktopControl(true);
+    // The owner's case: a plan ran, one step was wrong, and the card had
+    // nothing left to press. The steps that ran (an edit included) come
+    // back as a new plan, waiting; the one that ran stays settled.
+    const { id, sessionId } = proposed([shell("first", "echo one"), shell("second", "echo broke >&2; exit 3")], { summary: "Two steps", request: "do the two things", source: "saved:two" });
+    assert.equal((await call("POST", `/plans/${id}/again`)).status, 409, "a plan that has not run is changed where it is");
+    await call("POST", `/plans/${id}/approve`, { steps: [shell("first", "echo one, edited"), shell("second", "echo broke >&2; exit 3")] });
+    const out = await call("POST", `/plans/${id}/again`);
+    assert.equal(out.status, 200);
+    assert.notEqual(out.json.id, id);
+    assert.deepEqual(
+      { summary: out.json.summary, steps: out.json.steps, request: out.json.request, source: out.json.source, sessionId: out.json.sessionId },
+      { summary: "Two steps", steps: [shell("first", "echo one, edited"), shell("second", "echo broke >&2; exit 3")], request: "do the two things", source: "saved:two", sessionId },
+    );
+    assert.equal(plans.getPlan(out.json.id)!.status, "pending");
+    assert.equal(plans.getPlan(id)!.status, "approved", "the plan that ran is not reopened");
+    assert.equal((await call("POST", `/plans/${id}/approve`)).status, 409, "nor run a second time");
+    // The copy runs, changed, by its own approval.
+    const ran = await call("POST", `/plans/${out.json.id}/approve`, { steps: [shell("second", "echo fixed")] });
+    assert.deepEqual({ status: ran.json.status, output: ran.json.results[0].output }, { status: "approved", output: "fixed" });
+    // What was not run has nothing to run again.
+    const discarded = proposed([shell("say hi", "echo hi")]);
+    await call("POST", `/plans/${discarded.id}/decline`);
+    assert.equal((await call("POST", `/plans/${discarded.id}/again`)).status, 409);
+    assert.equal((await call("POST", "/plans/00000000-0000-4000-8000-000000000000/again")).status, 404);
+  });
+
   test("try again sets the plan aside and hands back the request, once", async () => {
     const { id, sessionId } = proposed([shell("say hi", "echo hi")], { request: 'Say "Olá" to João' });
     const out = await call("POST", `/plans/${id}/retry`);

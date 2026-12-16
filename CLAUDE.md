@@ -2601,7 +2601,12 @@ is not marked missing to the model as a project's is, and an
 `run_applescript`. The operator calls `propose_plan`, which stores the script
 and stops; execution happens server-side only after the user approves, and
 approving is one-shot (a settled plan returns 409 rather than running twice).
-Saving promotes it to a named recipe — but only after every step ran
+Run again on a card that ran is a new plan with the steps that ran
+(`againPlan`, `POST /plans/:id/again`), approved again on that copy: do not
+make it the same plan reopened, because the machine after a run is not the
+one the plan was approved against. A lesson read off a turn whose plan
+failed and was then run again as a copy is refused as before; that the copy
+worked is not counted for it. Saving promotes it to a named recipe — but only after every step ran
 successfully, because a recipe is *selected* rather than re-authored from then
 on, and a script that never worked would be re-run verbatim forever. Pending
 plans survive restarts: `GET /plans/pending` is how the desktop re-draws

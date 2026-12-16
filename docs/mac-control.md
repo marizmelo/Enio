@@ -187,6 +187,14 @@ to do with a plan:
   same request. Your request is asked again in the conversation, and Enio is
   told which plan you turned down so the new one is not the same plan twice.
 
+A plan that has run is not finished with. **Run again** on its card (or
+**Change and run again** in its sheet) makes a new plan with the steps that
+ran, your edits included, and opens it for you to change and approve again;
+the run before stays as it was. Take out any step that already did its work
+before you run it. A plan that stopped part-way also has **Ask for a new
+plan**, which asks your request again under the failed run, so Enio writes
+the new plan with the step that failed and its error in front of it.
+
 An app that has closed since you last used it does not stop a plan: a step
 for an installed app that is not running gets an **Open** step in front of
 it. A web address typed into a browser becomes one step that opens the page
