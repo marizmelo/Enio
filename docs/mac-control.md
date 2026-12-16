@@ -478,6 +478,13 @@ Nothing runs without asking in a step of an automation or a scheduled run:
 a greenlight is for the requests you make. An automation has a way of its
 own ([next](#in-an-automation)).
 
+**Why only the address varies.** A saved script runs the text that ran, every
+time. One press vouching for a script with a blank in it ("delete the files
+older than *N* days", "download *this* and open it") would vouch for values
+nobody saw run, so there is no such blank. A browser takes any address because
+the one step that shows a page is Enio's own, and it does nothing but show the
+page.
+
 Manage them all on the **Scripts** tab of the Automations panel (the workflow
 button in the status bar): built-ins are listed but not editable, yours can be
 edited, tested, vouched for or deleted. You can also write one from scratch
@@ -499,13 +506,6 @@ tried, asks no model, and runs them only while desktop control and **Run
 safe scripts automatically** are both on. A script changed since it was
 tried does not run until it is tried again. See
 [Automations](pipelines.md#a-step-in-an-app-on-this-computer).
-
-**Why only the address varies.** A saved script runs the text that ran, every
-time. One press vouching for a script with a blank in it ("delete the files
-older than *N* days", "download *this* and open it") would vouch for values
-nobody saw run, so there is no such blank. A browser takes any address because
-the one step that shows a page is Enio's own, and it does nothing but show the
-page.
 
 ## When something is refused
 
