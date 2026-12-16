@@ -414,7 +414,10 @@ set-value typing (`AXUIElementSetAttributeValue` on `kAXValueAttribute` —
 types into the named app without fronting it, and **structurally refuses
 secure text fields**, which the keystroke path never could). Verified live:
 3×7= pressed on Calculator and read back from its display; text set in a
-background TextEdit while Calculator stayed frontmost.
+background TextEdit while Calculator stayed frontmost. (Typing has since
+stopped setting the value, which replaced everything a field held, and sets
+the selected text, which goes in at the cursor: "A plan leaves the person's
+keyboard where it is", December 2026.)
 
 **Rejected: the dependency itself.** A 21MB brew binary requiring macOS 15+,
 which changed GitHub orgs and broke its CLI surface within a year, against
@@ -13458,9 +13461,10 @@ of a step for it, is where this shows most: that open now carries the
 `-g`, and `plan-first.test.ts` says so.
 
 **Not every AX action stays behind.** Pressing a window's close button
-through AX brought TextEdit to the front. Only press, set value and the
-menu press were tried and seen to leave the person where they were, and
-only those are counted; another action is tried before it joins them.
+through AX brought TextEdit to the front. Only press, setting a value or
+the selected text, and the menu press were tried and seen to leave the
+person where they were, and only those are counted; another action is
+tried before it joins them.
 Trying it cost the owner something: the clean-up after the TextEdit check
 pressed close on every window titled "Untitled…", which took in fourteen
 of the owner's own documents TextEdit had restored at launch. They were
@@ -13474,16 +13478,69 @@ and none for the first, so a key step made an AX action would quietly do
 something else in some app. Key steps still bring the app forward, and the
 card says so.
 
-**Known and left: typing replaces what a field holds.** The bridge types
-by setting the field's value. With no field named that is the app's
-focused element, and in TextEdit launched behind it was a document of the
-owner's that TextEdit had restored, whose whole text a `type` step would
-have replaced. It is as old as bridge typing; what is new is that nobody
-is looking when it happens. Setting the selection (`AXSelectedText`)
-inserts where the cursor is, as typing does, and is the next thing to try.
+**Typing goes in at the cursor, and a field that would lose what it holds
+is refused.** The bridge typed by setting the field's value. With no field
+named that is the app's focused element, and in TextEdit launched behind
+it was a document of the owner's that TextEdit had restored, whose whole
+text a `type` step would have replaced. That was as old as bridge typing;
+what was new was that nobody was looking when it happened. `settext` now
+sets the selected text (`AXSelectedText`), which replaces only the
+selection, and an empty selection is the cursor, so the text goes in
+there as a keyboard's would; the app hears it as typing (a text view can
+undo it, a search box searches). In a scratch TextEdit document opened
+behind, beside fifteen of the owner's documents TextEdit restored and that
+were left open, it went in at the cursor where the cursor was put, and
+over a selected word replaced only the word, with TextEdit never in front.
+
+Setting the whole value was kept only where inserting cannot work, and
+only where what goes is one line or nothing. AppKit's one-line fields
+(text, search, combo box, tried in a window of a test's own) take the
+selection only while they are being edited, so one named by `--field`
+that nobody is editing has no cursor; given the keyboard each selected all
+it held, so typing would have replaced the line anyway, and the answer says
+it was replaced. An empty field has nothing to lose. Chromium was tried in
+a page of a scratch Chrome profile, behind: every field called
+`AXSelectedText` settable and answered an insert with success, and nothing
+changed, in a text area with the cursor in it, in a line, in a
+contenteditable, with or without the field focused. Setting its value
+worked. So an insert counts once the value is seen to change, within a
+second, and one that does not arrive is an insert that cannot work: a
+Chromium line is set whole, and a Chromium text area holding text is
+refused. Refused too is any other field that holds text and takes no text
+at a cursor, because writing over it is what this was for.
+
+A search box was the one decision about a one-line field. Inserting into
+a box that holds a query appends to it, and the next search replaces the
+last one: in Dictionary, typed after "milk", "eggs" searched for
+"milkeggs". Setting the value instead searched for "bread" as asked. So
+what a search box (`AXSearchField`) holds is selected before the text goes
+in, as AppKit selects it when the box takes the keyboard, and the text
+goes in through the box's own editor as everything else does; Dictionary
+then searched for "eggs". A field of any other kind keeps the cursor or
+the selection it has. (Dictionary sends what is typed to Wikipedia as well,
+so those four queries left the machine: a check there types nothing
+private.)
+
+`ax.test.ts` holds this in a window of its own, launched behind through
+LaunchServices as an app with no Dock icon and drawn transparent: typed at
+the cursor of a text view, over a search box's query, as a whole line into
+a line nobody is editing, and refused for a text area that takes no cursor
+and for a password field, with the app never active. It failed against the
+bridge as it was, against one that did not select a search box's query,
+and against one that set a text area's value. Writing it found that the
+bridge tests above it return early under `npm test`: `config.runtimeDir`
+follows the data folder the suite redirects, which holds no runtime unless
+`ENIO_DIR` names one, so `axBridgeAvailable()` is false there. This one
+looks for the interpreter an installed Enio runs; the others still return
+early. Not checked: Safari and WebKit's fields, an Electron app (only
+Chrome itself), an app that is neither AppKit nor Chromium, a field in a
+sheet or a dialog, the undo in TextEdit (its menus are not brought up to
+date while it is behind, so the Edit menu still said "Undo"), and any
+`type` step a model wrote: what the 4B writes is as it was, and no plan
+was replayed.
 
 **What would change the answer.** Steps that need the keyboard itself
-(shortcuts with no menu item, fields that refuse a set value) becoming the
-rule rather than the exception. A display does not give Enio a keyboard of
-its own; a second login does, which is a virtual machine here and a
-display server of its own on Linux.
+(shortcuts with no menu item, fields that take text neither at a cursor
+nor whole) becoming the rule rather than the exception. A display does
+not give Enio a keyboard of its own; a second login does, which is a
+virtual machine here and a display server of its own on Linux.

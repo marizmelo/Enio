@@ -22,10 +22,12 @@ worked before still works.
 Several techniques here are mined from Peekaboo (openclaw/Peekaboo, MIT),
 which drives the same API from Swift: batched attribute reads, messaging
 timeouts instead of hangs, press-action verification, focused-window
-resolution, identifier/descendant label fallbacks, and typing by setting
-kAXValueAttribute rather than synthesizing keystrokes. What was deliberately
-not taken: its opaque element IDs (names are enio's protocol), and its
-private-API event posting (SLEventPostToPid) -- see DECISIONS.md.
+resolution, identifier/descendant label fallbacks, and typing through the
+element's own attributes rather than synthesizing keystrokes (Peekaboo sets
+kAXValueAttribute; settext sets the selected text, so the text goes in at
+the cursor). What was deliberately not taken: its opaque element IDs (names
+are enio's protocol), and its private-API event posting (SLEventPostToPid)
+-- see DECISIONS.md.
 
 Output is JSON on stdout, always: the caller should never have to parse prose
 to find out whether something happened.
@@ -305,17 +307,28 @@ def find(root, wanted, depth_limit, budget, pressable=False):
 
 
 def do_settext(app, resolved, text, field, depth, budget):
-    """Type by setting the field's value -- no focus steal, no keystrokes.
+    """Type where the cursor is, as a keyboard would -- no focus steal, no
+    keystrokes.
 
     The AppleScript path types by bringing the app forward and synthesizing
     keystrokes into whatever ends up focused, which its own comment calls the
-    worst possible failure for typing. Setting kAXValueAttribute writes into
-    the *named* element of the *named* app, frontmost or not.
+    worst possible failure for typing. This writes into the *named* element
+    of the *named* app, frontmost or not, by setting its AXSelectedText: the
+    selection is replaced, and an empty selection is the cursor, so the text
+    goes in there and nothing else the field holds moves. It is the field's
+    own editor doing the insert, so the app hears of it as it hears of
+    typing: a search field searches, a text view can undo it.
+
+    It used to set kAXValueAttribute, which replaces everything the field
+    holds. With no field named the target is the app's focused element, and
+    in an app a plan opened behind the person's windows that can be a
+    document of theirs the app reopened at launch: one step would have
+    replaced its whole text with nobody looking.
 
     Two structural guarantees the keystroke path cannot offer: a secure text
     field is refused by role, so this command cannot type into a password
-    field even if asked; and a field that is not settable errors by name
-    instead of typing into the void.
+    field even if asked; and a field that takes text neither way errors by
+    name instead of typing into the void.
     """
     if field:
         window = front_window(app)
@@ -335,9 +348,83 @@ def do_settext(app, resolved, text, field, depth, budget):
     if node["role"] == "AXSecureTextField" or node["subrole"] == "AXSecureTextField":
         fail("that is a password field — this will not type into it")
 
-    err, settable = AS.AXUIElementIsAttributeSettable(element, AS.kAXValueAttribute, None)
-    if err != 0 or not settable:
+    from CoreFoundation import CFRangeMake
+
+    def can_set(key):
+        err, ok = AS.AXUIElementIsAttributeSettable(element, key, None)
+        return err == 0 and bool(ok)
+
+    def held():
+        value = attr(element, AS.kAXValueAttribute)
+        return value if isinstance(value, str) else None
+
+    # AX ranges count UTF-16 units, as NSString does.
+    def units(s):
+        return len(s.encode("utf-16-le")) // 2
+
+    def select(start, length):
+        rng = AS.AXValueCreate(AS.kAXValueCFRangeType, CFRangeMake(start, length))
+        if rng is not None:
+            AS.AXUIElementSetAttributeValue(element, AS.kAXSelectedTextRangeAttribute, rng)
+
+    before = held()
+    insert_err = None
+    if can_set(AS.kAXSelectedTextAttribute):
+        # A search box holds a query, and a new search replaces the last one:
+        # typed in after it, "eggs" made "milkeggs" in Dictionary's box. So
+        # what it holds is selected first, as AppKit selects it when a search
+        # field takes the keyboard. Every other field keeps the cursor or the
+        # selection it has, which is the field's own choice of what typing
+        # replaces.
+        if node["subrole"] == "AXSearchField" and before and can_set(AS.kAXSelectedTextRangeAttribute):
+            select(0, units(before))
+        selected = attr(element, AS.kAXSelectedTextAttribute)
+        insert_err = AS.AXUIElementSetAttributeValue(element, AS.kAXSelectedTextAttribute, text)
+        # Chromium (Chrome, and so the Electron apps) calls AXSelectedText
+        # settable, answers success, and changes nothing: tried on a page of
+        # a scratch Chrome profile, in a text area with the cursor in it. So
+        # an insert counts once the value is seen to change, and one not seen
+        # within a second is an insert that cannot work, below. A value that
+        # cannot be read cannot be checked, and the app is taken at its word.
+        if insert_err == 0:
+            arrived = before is None or selected == text or held() != before
+            for _ in range(20):
+                if arrived:
+                    break
+                time.sleep(0.05)
+                arrived = held() != before
+            if arrived:
+                print(json.dumps({"ok": True, "app": resolved, "typed_into": target_name}))
+                return 0
+
+    # The whole value is set only where inserting cannot work, and only where
+    # replacing loses nothing it should not:
+    #
+    # A one-line field with no cursor to insert at. AppKit's fields
+    # (NSTextField, NSSearchField, NSComboBox, tried in a scratch window) take
+    # AXSelectedText only while they are being edited, through their field
+    # editor, so one named with --field that is not focused has none; given
+    # the keyboard, each of them selected everything it held, so typing would
+    # have replaced it too. Chromium's fields take no insert at all (above),
+    # and setting the value of one was seen to work. What goes is one line.
+    #
+    # An empty field, where there is nothing to replace.
+    #
+    # Anything else that takes no text at a cursor (a text area holding text,
+    # in Chromium or wherever an insert does not arrive) is refused rather
+    # than replaced: replacing it is the failure this function exists to stop.
+    if not can_set(AS.kAXValueAttribute):
+        if insert_err not in (None, 0):
+            fail(f"could not set the text (AX error {insert_err})")
         fail(f'{target_name} in {resolved} does not accept text this way')
+    empty = held() == ""
+    if not empty and node["role"] not in ("AXTextField", "AXComboBox"):
+        if insert_err not in (None, 0):
+            fail(f"could not set the text (AX error {insert_err})")
+        fail(
+            f"{target_name} in {resolved} does not accept text this way: it takes no text "
+            "at a cursor, and setting its whole value would replace what it holds"
+        )
 
     err = AS.AXUIElementSetAttributeValue(element, AS.kAXValueAttribute, text)
     if err != 0:
@@ -346,14 +433,14 @@ def do_settext(app, resolved, text, field, depth, budget):
     # Cursor to the end, as typing would have left it. Cosmetic: a failure
     # here changes nothing about the text that was set.
     try:
-        from CoreFoundation import CFRangeMake
-        rng = AS.AXValueCreate(AS.kAXValueCFRangeType, CFRangeMake(len(text), 0))
-        if rng is not None:
-            AS.AXUIElementSetAttributeValue(element, AS.kAXSelectedTextRangeAttribute, rng)
+        select(units(text), 0)
     except Exception:
         pass
 
-    print(json.dumps({"ok": True, "app": resolved, "typed_into": target_name}))
+    answer = {"ok": True, "app": resolved, "typed_into": target_name}
+    if not empty:
+        answer["note"] = "it took no text at a cursor, so the line it held was replaced"
+    print(json.dumps(answer))
 
 
 def report_press(err, resolved, pressed):

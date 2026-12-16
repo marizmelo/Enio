@@ -631,7 +631,7 @@ export function compileAction(
   }
 
   // type. Through the bridge when it is available: setting the field's
-  // kAXValueAttribute writes into the named app whether or not it is
+  // selected text types at the cursor in the named app whether or not it is
   // frontmost, and structurally refuses password fields — the keystroke
   // path can do neither. Still a script, same reason as click: the approval
   // sheet shows the text that runs.

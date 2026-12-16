@@ -165,11 +165,15 @@ System Events while exposing every button to the API underneath.
 The bridge reads the window you are looking at (the focused one, not just the
 first), fetches each element's attributes in one round-trip, names unlabeled
 controls from their developer identifiers, and answers instead of hanging when
-an app is wedged. Typing through it sets the field's value directly — the app
-does not need to be brought forward, and a **password field is refused by
-role**: the bridge cannot type into one even if asked. A press that opens a
-dialog reports itself as *dispatched but unconfirmed* rather than pretending
-to know. Several of these techniques are borrowed from
+an app is wedged. Typing through it goes in where the cursor is, as a
+keyboard's would, and replaces only what is selected — the app does not need
+to be brought forward, and a **password field is refused by role**: the
+bridge cannot type into one even if asked. A search box's old query is
+replaced, because the next search replaces the last one. Where a field takes
+no text at a cursor, a one-line field is set whole and the step says so, and
+any other field that holds text is refused rather than written over. A press
+that opens a dialog reports itself as *dispatched but unconfirmed* rather
+than pretending to know. Several of these techniques are borrowed from
 [Peekaboo](https://github.com/steipete/peekaboo) (MIT), reimplemented on the
 public API.
 
@@ -294,7 +298,7 @@ A step is one action, and can be any of these:
 | `open` | `"Calendar"` | Opens or fronts an app (behind your windows when you did not ask for it and nothing needs it in front) |
 | `click` | `"Save"` | Clicks a control by name |
 | `menu` | `"File > New Note"` | Chooses a menu command (without fronting the app, when the bridge is installed) |
-| `type_text` | `"milk, eggs"` | Types into the app's focused field (without fronting it, when the bridge is installed) |
+| `type_text` | `"milk, eggs"` | Types at the cursor in the app's focused field (without fronting it, and over a search box's old query, when the bridge is installed) |
 | `press` | `"return"` | Presses one named key, with the app brought to the front |
 | `script` | AppleScript | For when no named action fits |
 | `shell` | `git status` | A shell command |

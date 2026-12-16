@@ -721,14 +721,26 @@ Reading, pressing and typing go through `scripts/ax_bridge.py` (pyobjc) when
 it is available, with AppleScript as the fallback. This is not a preference
 but a capability difference — Calculator reports zero windows to System Events
 and twenty-three named buttons to the AX API — and it is faster besides.
-Bridge typing sets the field's value rather than synthesizing keystrokes: it
-works without fronting the app and *structurally refuses password fields*
-(`AXSecureTextField` by role) — do not replace it with an event-posting path,
-which would need a third TCC permission for unverifiable delivery (see the
-Peekaboo entry in DECISIONS.md). A click still compiles to a script so the
-approval sheet keeps showing the text that actually runs, and names reaching
-the shell go through `quoted form of`. Actions are compiled at *propose* time
-so the sheet shows the text that will actually run.
+Bridge typing sets the field's selected text rather than synthesizing
+keystrokes, so the text goes in at the cursor and replaces only a selection,
+as a keyboard's would: it works without fronting the app and *structurally
+refuses password fields* (`AXSecureTextField` by role) — do not replace it
+with an event-posting path, which would need a third TCC permission for
+unverifiable delivery (see the Peekaboo entry in DECISIONS.md). Nor with
+setting the field's whole value, which it did until December 2026: with no
+field named the target is the app's focused element, and in an app a plan
+opened behind the person's windows that was a document of theirs. The whole
+value is set only where inserting cannot work, and only for a one-line field
+or an empty one: AppKit's one-line fields take a selection only while they
+are being edited, and Chromium's answer an insert with success and change
+nothing, so an insert counts once the value is seen to change. The answer
+says when a line was replaced; anything else that holds text is refused. A
+search box's query is selected first, because the next search replaces it.
+`ax.test.ts` holds all of it in a window of its own. A click still compiles
+to a script so the approval sheet keeps showing the text that actually runs,
+and names reaching the shell go through `quoted form of`. Actions are
+compiled at *propose* time so the sheet shows the text that will actually
+run.
 
 A screenshot goes through the bridge too (`capture`): ScreenCaptureKit leaves
 enio's app out of the picture, where the old path hid the app through System
