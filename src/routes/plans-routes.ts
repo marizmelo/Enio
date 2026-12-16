@@ -5,7 +5,9 @@ import { revisePlan } from "../revise.js";
 import {
   againPlan,
   approvePlan,
+  askFirstAgain,
   getPlan,
+  greenlightPlan,
   listPendingPlans,
   normalizeRecipeName,
   opensAnAppOnly,
@@ -21,7 +23,8 @@ import {
 
 /**
  * Plans over HTTP: what is waiting, a step tested alone, a rewrite, the
- * decision, try again, and run again.
+ * decision, try again, run again, and the greenlight under a run that
+ * worked, with its way back.
  *
  * Moved out of server.ts as they stood, so that they can be served by a
  * test (plans-routes.test.ts): approving is the one request here that
@@ -292,6 +295,32 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     }
     const p = again.plan;
     sendJson(res, 200, { id: p.id, summary: p.summary, steps: planSteps(p), request: p.request ?? null, source: p.source ?? null, sessionId: p.sessionId });
+    return true;
+  }
+
+  // Run without asking next time: a person's press under a run that
+  // worked (plans.ts, greenlightPlan). Nothing runs here; what it changes
+  // is what the next request for the same thing does. Refused while the
+  // plan's steps are still running, since what ran is not known yet.
+  const greenMatch = url.pathname.match(/^\/plans\/([0-9a-f-]{8,})\/greenlight$/);
+  if (greenMatch && req.method === "POST") {
+    if (running.has(greenMatch[1]!)) {
+      sendJson(res, 409, { error: { message: "This plan is still running." } });
+      return true;
+    }
+    const given = greenlightPlan(greenMatch[1]!);
+    if (given.ok) sendJson(res, 200, given);
+    else sendJson(res, /No such/.test(given.reason) ? 404 : 409, { error: { message: given.reason } });
+    return true;
+  }
+
+  // Ask first next time: the greenlight taken back, from the card of
+  // something greenlit.
+  const askMatch = url.pathname.match(/^\/plans\/([0-9a-f-]{8,})\/ask-first$/);
+  if (askMatch && req.method === "POST") {
+    const taken = askFirstAgain(askMatch[1]!);
+    if (taken.ok) sendJson(res, 200, taken);
+    else sendJson(res, /No such/.test(taken.reason) ? 404 : 409, { error: { message: taken.reason } });
     return true;
   }
 

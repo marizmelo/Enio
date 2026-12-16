@@ -20,7 +20,7 @@ They answer different questions, and they are deliberately not one switch.
 | | Question it answers | Default |
 |---|---|---|
 | **Desktop control** | May it change anything at all? | off |
-| **Run safe scripts automatically** | May a *vouched* script, or a step of an automation you tried, run without asking? | off |
+| **Run safe scripts automatically** | May a *vouched* script, a site in a browser you greenlit, or a step of an automation you tried, run without asking? | off |
 
 The first is one deliberate click: pick **Control my computer** (or **Screenshot**)
 on the launcher and press **Enable desktop control**. The consent is recorded
@@ -39,8 +39,10 @@ says so.
 
 The second lives on the **Scripts** tab of the Automations panel, because it is
 a decision you revisit. `ENIO_AUTO_RUN`, when set to `1` or `0`, wins over the
-switch. Turning both on in
-one gesture would be bundled consent.
+switch. **Run without asking next time** under a plan that ran also turns it
+on, and the card says so ([below](#run-without-asking-next-time)). Nothing
+turns desktop control on for you: turning both on in one gesture would be
+bundled consent.
 
 Why off by default at all: with desktop control on, the shell allowlist grows
 `osascript`, `open` and friends — direct execution paths with no approval
@@ -50,9 +52,10 @@ never something that ships pre-granted.
 
 {: .warning }
 Auto-run applies **only to what you personally marked safe**: a script you
-ticked, and the scripts you tried for a step of an automation. A plan Enio has
-just written always goes to the approval sheet, whatever that switch says.
-That line is not negotiable by any setting.
+ticked or greenlit, sites in a browser you greenlit, and the scripts you tried
+for a step of an automation. A plan Enio has just written always goes to the
+approval sheet, whatever that switch says. That line is not negotiable by any
+setting.
 
 ## What works without any flag
 
@@ -423,7 +426,8 @@ in the same order, with the same numbers and quoted names. Only the dressing
 may differ — "please", "can you", "the", a plural, capitals, accents. One
 word changed is a different request ("turn *off* dark mode" is not "turn
 *on* dark mode") and goes to Enio as usual, which can still pick the script
-by name. It is never run from the match alone; one press is the
+by name. It is not run from the match alone unless you greenlit it
+([below](#run-without-asking-next-time)); otherwise one press is the
 confirmation. If the script is not what you meant, **Try again** has Enio
 write a fresh plan instead. A script saved from an "Open X" plan that Enio
 proposed on its way to something else is not found this way: opening the
@@ -433,6 +437,45 @@ Tick **"safe to run on its own"** while saving, and with auto-run enabled Enio
 uses that script without asking. Saving records that a script *worked*; ticking
 safe records that you are willing to have it repeat unattended. Those are
 different judgements, and only you can make the second.
+
+## Run without asking next time
+
+Under a plan that ran all the way through, the card has **Run without asking
+next time**. One press saves the steps that ran as a script marked safe, with
+the words you asked them for, and from then on the same request runs them at
+once: no card to approve, and the reply says what each step did. "The same
+request" is the same strict match as the offer above. If a script was already
+saved for those words, the steps that just ran take its place, under its name.
+
+If **Run safe scripts automatically** was off, the press turns it on, and the
+card says so, with how many things you greenlit before now run without asking
+too. Turning the switch off on the Scripts tab stops all of it.
+
+**A page in a browser.** "Open Safari and go to apple.com" is one step Enio
+writes itself: `open -a 'Safari' 'https://apple.com'`. Under it, the press
+reads **Open sites in Safari without asking**, and what it greenlights is the
+browser, not the address: from then on any page you ask for in Safari opens at
+once, whatever the site and however you say it ("go to amazon.com in Safari",
+"open safari and navigate to github.com"). A page asked for with no browser
+named opens in your default browser, so greenlighting that browser covers
+those too.
+
+**Taking it back.** A card that ran without asking says so and has **Ask first
+next time**; right after the press, **Undo** does the same. On the Scripts tab,
+untick the script's safe box, or press × beside a browser under the switch.
+
+**What is never greenlit:**
+
+- a plan that stopped part-way, or has not run yet;
+- a reminder, an alarm or a shortcut: a reminder holds the date it was made
+  for and an alarm its moment, and a shortcut runs only when you approve it;
+- an app Enio opened on the way to something else you asked for;
+- a page's step you edited on the sheet: it no longer only shows a page;
+- a plan whose steps mix kinds, since a script is one kind;
+- a request too short to know it by again.
+
+Nothing runs without asking in a step of an automation or a scheduled run:
+a greenlight is for the requests you make.
 
 Manage them all on the **Scripts** tab of the Automations panel (the workflow
 button in the status bar): built-ins are listed but not editable, yours can be

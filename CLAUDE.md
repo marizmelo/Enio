@@ -571,9 +571,11 @@ report on steps that have not run. What a run did is written into the
 thread from the steps' own results (`recordPlanOutcome`). A plan keeps the
 request it was written for, which is what **Try again** asks again and
 what lets the same request later find the script saved from it
-(`matchSavedRecipe`) with no model round. That match only ever *offers*:
-it is the harness's guess from words, and a guess must not run anything,
-whatever auto-run says.
+(`matchSavedRecipe`) with no model round. That match *offers*, unless
+the person greenlit that script ("Auto-run applies only to recipes a
+person marked safe", below): the words are the
+harness's reading, and only the person's own press says that reading may
+run something.
 
 **A change asked for in words is shown before it is made, and the model
 lists edits, it does not rewrite.** In the Automations editor a plan or an
@@ -753,6 +755,41 @@ says whether a *vouched* recipe may act without asking. A plan the model has
 just composed always goes to the approval sheet, whatever auto-run says — that
 line is not negotiable by any setting. An unmarked recipe now proposes rather
 than running silently, which is stricter than it used to be.
+
+A person vouches in one of three ways, and each is a press of theirs: the
+safe tick on the Scripts tab, and **Run without asking next time** under a
+plan that ran all the way through (`greenlightPlan` in `plans.ts`, `POST
+/plans/:id/greenlight`), which saves the steps that ran as a safe script
+with the request they answered. The owner asked for it on 15 December 2026,
+"no way to greenlit a plan as safe to run everytime", and decided that the
+press also turns auto-run on when it is off, and that a greenlit script
+then runs at once for its exact words (`runWithoutAsking`, the
+`ran_without_asking` step), where the match had only ever offered. The card
+says what turning the switch on also lets run, and the switch on the
+Scripts tab stays the one way to stop all of it. The third is a browser:
+a page asked for is the harness's one step, `open -a <browser> <address>`
+(`goToRequest`), and its plan carries `go:<browser>`, so the press under it
+greenlights the browser and not the address (`pagesWithoutAsking`), and any
+page asked for in it is shown at once. Eight things not to undo. Only what
+ran, all of it: a plan that stopped part-way, or has not run, is refused.
+Only what the model wrote or the person saved: a plan with any other source
+is refused, because the harness compiled it for that one request (a
+reminder holds its date, an alarm its moment, a shortcut is run only as a
+plan a person approves, an app opened is a first step), and a model's plan
+with a pack step carries the action's name for that reason. A browser is
+greenlit only by a page it showed, by its unedited step, never by a name
+sent to `/automation`, which can only take one off. Exact words only for a
+script, by the matcher that offers. Not in a run nobody is at
+(`unattended`) or a step of an automation. The turn that runs one records a
+plan, proposed and approved in one breath, and a trace step that is not
+`plan_run`, which the lesson and learn stores read as a card's outcome. A
+card that ran without asking says so and has **Ask first next time**
+(`askFirstAgain`), and the reply is the steps' own results. And no value is
+put into a script: the address varies only because the harness writes that
+one command for it. A slot in a person's script (a number in "delete the
+files older than 3 days", an address in a download) would let one press
+vouch for values nobody saw run, so it is not built. Not seen: any of it
+in the Electron window, the press on a real Safari.
 
 **A plan can also be revised by prompt** (`POST /plans/:id/revise`). Framed as
 a transformation, not an invention: the current steps go in as JSON and revised

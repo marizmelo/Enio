@@ -46,6 +46,14 @@ const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python
  * plan that stopped part-way can also be asked for again, and the thread
  * above it holds which step failed and what it said.
  *
+ * A plan that ran all the way through can be greenlit: one press under it
+ * says the same request runs without asking next time
+ * (`/plans/:id/greenlight`), and turns automatic running on if it was off,
+ * which the line under the press says. A page shown in a browser greenlights
+ * the browser, for any address, because the address is the one thing the
+ * harness's step for it varies. A card that ran without asking says so, and
+ * takes the greenlight back with one press (`/plans/:id/ask-first`).
+ *
  * Changing a plan happens in the Automations editor, where its steps are
  * laid out as steps: Edit hands them over, and "Use in chat" there hands
  * the changed steps back to this card. The sheet stays the place a plan
@@ -56,15 +64,22 @@ const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python
  *   enio:open-plan     this card → editor: these steps, to be changed
  *   enio:plan-edited   editor → this card: the steps as changed
  */
-export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], request = null, source = null, sessionId = null }) {
+export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], request = null, source = null, sessionId = null, ran: ranFirst = null }) {
   // The plan this card stands for. Run again makes a new one, and the card
   // follows it: the plan that ran is settled for good.
   const [id, setId] = useState(firstId);
   const [proposed, setProposed] = useState(firstSteps);
   const [again, setAgain] = useState(false);
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState("pending");
-  const [results, setResults] = useState([]);
+  // A card for something that already ran without asking arrives settled,
+  // with what ran: there is nothing on it to approve.
+  const [state, setState] = useState(ranFirst?.status ?? "pending");
+  const [results, setResults] = useState(ranFirst?.results ?? []);
+  const [unasked, setUnasked] = useState(Boolean(ranFirst));
+  // What the greenlight press, or the press that takes it back, answered.
+  const [greenlit, setGreenlit] = useState(null);
+  const [askedFirst, setAskedFirst] = useState(null);
+  const [lighting, setLighting] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
   const [naming, setNaming] = useState(false);
@@ -94,13 +109,23 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
   const settled = ["approved", "saved", "declined", "failed", "retried"].includes(state);
   const ran = ["approved", "saved", "failed"].includes(state);
   const savedName = typeof source === "string" && source.startsWith("saved:") ? source.slice(6) : null;
-  // One step whose text the person has already seen: run from the card.
-  const known = savedName !== null || source === "open";
+  // A page to show, which the harness wrote from the request: the browser.
+  const pageIn = typeof source === "string" && source.startsWith("go:") ? source.slice(3) : null;
+  // One step whose text the person has already seen, or the harness's own
+  // one command for what they asked: run from the card.
+  const known = savedName !== null || source === "open" || pageIn !== null;
   // Compared as they would run: a step with no kind is AppleScript, and
   // the editor hands every step back with its kind written out.
   const asRun = (list) =>
     JSON.stringify(list.map((st) => ({ summary: st.summary ?? "", script: st.script ?? "", kind: st.kind ?? "applescript" })));
   const edited = asRun(steps) !== asRun(proposed);
+  const ranClean = (state === "approved" || state === "saved") && results.length > 0 && results.every((r) => r.ok);
+  // What the server will greenlight (plans.ts): a page shown as the
+  // harness wrote it, a script the person saved, or a plan the model wrote
+  // for a request. Not what the harness compiled for one moment (a
+  // reminder, an alarm, a shortcut), whose source is its own.
+  const canGreenlight =
+    ranClean && !unasked && !greenlit && !askedFirst && (pageIn !== null ? !edited : savedName !== null || (!source && Boolean(request)));
 
   const post = async (path, body) => {
     const token = await agentToken();
@@ -175,11 +200,42 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
       setNaming(false);
       setName("");
       setSafe(false);
+      setUnasked(false);
+      setGreenlit(null);
+      setAskedFirst(null);
       setAgain(true);
       setState("pending");
       setOpen(true);
     } catch (err) {
       setError(String(err?.message ?? err));
+    }
+  };
+
+  const greenlight = async () => {
+    if (lighting) return;
+    setLighting(true);
+    setError("");
+    try {
+      setGreenlit(await post(`/plans/${id}/greenlight`));
+      setAskedFirst(null);
+    } catch (err) {
+      setError(String(err?.message ?? err));
+    } finally {
+      setLighting(false);
+    }
+  };
+
+  const askFirst = async () => {
+    if (lighting) return;
+    setLighting(true);
+    setError("");
+    try {
+      setAskedFirst(await post(`/plans/${id}/ask-first`));
+      setGreenlit(null);
+    } catch (err) {
+      setError(String(err?.message ?? err));
+    } finally {
+      setLighting(false);
     }
   };
 
@@ -211,12 +267,56 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
     setSteps((prev) => prev.map((s, n) => (n === i ? { ...s, script } : s)));
 
   const label = {
-    approved: "Ran",
+    approved: unasked ? "Ran without asking" : "Ran",
     saved: "Saved and ran",
     declined: "Discarded",
     retried: "Set aside",
     failed: "Stopped part-way",
   }[state];
+
+  // Said from what the server answered, never assumed: whether automatic
+  // running was off, and what else that turned back on.
+  const greenlitSaid = (g) => {
+    const what =
+      g.kind === "page"
+        ? `A site you ask for in ${g.browser} now opens without asking.`
+        : g.replaced
+          ? `Next time you ask for exactly this, these steps run without asking, in place of your script “${g.name}”.`
+          : `Next time you ask for exactly this, it runs without asking, as your script “${g.name}”.`;
+    const others = g.others > 0 ? `, which also lets the ${g.others === 1 ? "one other thing" : `${g.others} other things`} you greenlit before run without asking` : "";
+    const switched = g.autoRunWasOff ? ` Automatic running was off and is on now${others}.` : "";
+    const held = g.running ? "" : " It still asks while automatic running is held off on this computer.";
+    return `${what}${switched}${held}`;
+  };
+  const askedSaid = (a) =>
+    a.kind === "page" ? `A site in ${a.browser} asks first again.` : `Your script “${a.name}” asks first again.`;
+  const greenlightLine = (className) =>
+    canGreenlight || greenlit || askedFirst || unasked ? (
+      <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground ${className}`}>
+        {askedFirst ? (
+          <span>{askedSaid(askedFirst)}</span>
+        ) : greenlit ? (
+          <>
+            <span className="min-w-0">{greenlitSaid(greenlit)}</span>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={lighting} onClick={askFirst}>
+              Undo
+            </Button>
+          </>
+        ) : unasked ? (
+          <>
+            <span>Ran without asking, as you set it to.</span>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={lighting} onClick={askFirst}>
+              Ask first next time
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={lighting} onClick={greenlight}>
+            <Check className="mr-1 size-3.5" />
+            {pageIn !== null ? `Open sites in ${pageIn} without asking` : "Run without asking next time"}
+          </Button>
+        )}
+      </div>
+    ) : null;
 
   return (
     <>
@@ -265,6 +365,7 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
           </Button>
         )}
       </div>
+      {greenlightLine("-mt-1 mb-2 px-1")}
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="w-full sm:max-w-xl">
@@ -379,6 +480,7 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
           </div>
 
           <SheetFooter className="flex-col items-stretch gap-2">
+            {settled && greenlightLine("")}
             {settled ? (
               <div className="flex flex-wrap items-center gap-2">
                 {ran && (

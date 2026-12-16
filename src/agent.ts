@@ -19,7 +19,8 @@ import { filesToReadFirst, onlyGreets, sourceFiles } from "./made-project.js";
 import { extractArtifacts, writtenPath } from "./artifacts.js";
 import { addressesIn, writtenReply } from "./tools/email.js";
 import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
-import { matchSavedRecipe, planSteps, plansSetAside, proposePlan } from "./plans.js";
+import { GO_SOURCE, matchSavedRecipe, planSteps, plansSetAside, proposePlan, runWithoutAsking } from "./plans.js";
+import { autoRunEnabled, goesWithoutAsking } from "./automation.js";
 import { packGuide, packRequest, planFor } from "./packs.js";
 import { desktopEnabled, goToStep, NOT_OPENED, offerSavedRecipe, planReply, saysPlanWaits, siteAddress } from "./tools/desktop.js";
 import { anyBrowser, browserCalled, isBrowser } from "./browsers.js";
@@ -2705,8 +2706,9 @@ async function runTurnInner(
   // for one confirming press, with no model round (plans.ts,
   // matchSavedRecipe). Not when they set a plan for this request aside to
   // have it written again -- "try again" on this very card must reach the
-  // model -- and never run from here: a match on words is the harness's
-  // guess, and the card is where the person says it is right.
+  // model. Run from here only when the person said so for this script (a
+  // greenlight, below); otherwise a match on words is the harness's
+  // reading, and the card is where the person says it is right.
   if (
     desktopEnabled() &&
     !overrides.assembled &&
@@ -2721,6 +2723,32 @@ async function runTurnInner(
     // answer, so it is offered rather than asked again.
     const exact = matchSavedRecipe(userInput);
     const saved = exact ?? (noteRequest(userInput) === "unstated" ? matchSavedRecipe(withHome(userInput, "app")) : null);
+    if (saved && saved.safe && autoRunEnabled() && !overrides.unattended) {
+      // Greenlit: the person ticked this script safe, or pressed "Run
+      // without asking next time" under a run of it that worked, and
+      // automatic running is on. Run at once, as a plan proposed and
+      // approved in one breath, so the record and the outcome are a
+      // plan's; the reply is the steps' own results. Exact words only
+      // (matchSavedRecipe): what the person vouched for is this script for
+      // this request, and a match that runs something is exact or nothing.
+      // Never for a run nobody is at: the greenlight was given for a
+      // request they make.
+      const request = exact ? userInput : withHome(userInput, "app");
+      const summary = saved.summary || `Run the ${saved.name} script`;
+      const steps = [{ summary: saved.summary || saved.name, script: saved.script, kind: saved.kind }];
+      const ran = await runWithoutAsking({ sessionId, summary, kind: saved.kind, steps, request, source: `saved:${saved.name}` });
+      return harnessTurn({
+        userInput,
+        history,
+        sessionId,
+        handlers,
+        specialist: "operator",
+        reply: ran.reply,
+        widget: { type: "plan", id: ran.plan.id, summary, steps, request, source: `saved:${saved.name}`, ran: { status: ran.outcome.status, results: ran.outcome.results } },
+        name: "ran_without_asking",
+        args: { planId: ran.plan.id, script: saved.name, status: ran.outcome.status },
+      });
+    }
     if (saved) {
       const startedAt = Date.now();
       // Found through the Notes app, the card's request says the Notes app:
@@ -2780,7 +2808,27 @@ async function runTurnInner(
       if (go.ok) {
         const summary = `Go to ${page.address} in ${go.name}`;
         const steps = [go.step];
-        const plan = proposePlan({ sessionId, summary, kind: "shell", steps, request: userInput });
+        // Which browser, on the plan: what a greenlight under it covers
+        // (plans.ts, pageGoneToBy). The address is not part of it, which
+        // is what makes the page the one thing that varies.
+        const source = `${GO_SOURCE}${go.name}`;
+        if (goesWithoutAsking(go.name)) {
+          // The person greenlit this browser under a page it showed, and
+          // automatic running is on: this page too, with no card.
+          const ran = await runWithoutAsking({ sessionId, summary, kind: "shell", steps, request: userInput, source });
+          return harnessTurn({
+            userInput,
+            history,
+            sessionId,
+            handlers,
+            specialist: "operator",
+            reply: ran.reply,
+            widget: { type: "plan", id: ran.plan.id, summary, steps, request: userInput, source, ran: { status: ran.outcome.status, results: ran.outcome.results } },
+            name: "ran_without_asking",
+            args: { planId: ran.plan.id, address: page.address, browser: go.name, status: ran.outcome.status },
+          });
+        }
+        const plan = proposePlan({ sessionId, summary, kind: "shell", steps, request: userInput, source });
         return harnessTurn({
           userInput,
           history,
@@ -2788,7 +2836,7 @@ async function runTurnInner(
           handlers,
           specialist: "operator",
           reply: planReply(summary, steps),
-          widget: { type: "plan", id: plan.id, summary, steps, request: userInput },
+          widget: { type: "plan", id: plan.id, summary, steps, request: userInput, source },
           name: "go_to_plan",
           args: { planId: plan.id, address: page.address, browser: go.name },
         });

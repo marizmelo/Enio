@@ -372,6 +372,9 @@ describe("a name of something the app has is one of the app's own list, or nothi
     const pending = plans.listPendingPlans();
     assert.equal(pending.length, before + 1);
     assert.match(JSON.stringify(pending.at(-1)), /run shortcut named \\"stand-in osascript\\"/);
+    // The plan says it runs a shortcut, so it is never kept to run
+    // without asking (plans.ts, greenlightPlan).
+    assert.equal(pending.at(-1)!.source, "shortcut");
   });
 
   test("a manifest that names no list, a shaped one, or holds a grammar's argument to one", () => {

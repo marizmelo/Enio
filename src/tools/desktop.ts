@@ -1572,6 +1572,13 @@ const proposeTool: BuiltinTool = {
     // from such a plan must not be offered again for the same words on
     // another day, which is what a source does for a reminder's plan.
     let datedAlarm = false;
+    // The same for a change a pack compiled (a reminder holds the date it
+    // read; a shortcut is run only when a person approves it): the plan
+    // carries the action's name, as the harness's own plan for one does
+    // (agent.ts). Without it a model's plan with a reminder step was kept
+    // with its request, and greenlit it would set the reminder for the day
+    // it was first asked, every time (plans.ts, greenlightPlan).
+    let packAction: string | null = null;
 
     for (const given of raw) {
       const stepSummary = String(given?.summary ?? "").trim();
@@ -1620,6 +1627,7 @@ const proposeTool: BuiltinTool = {
         const held = await heldToLists(change.pack, change.action, read.values, stepSummary, readRows);
         if (!held.ok) return held.reason;
         steps.push(compilePackAction(change.action, held.values));
+        packAction ??= change.action.name;
         continue;
       }
       // The same step for an app the person turned off: said, so the
@@ -1800,7 +1808,7 @@ const proposeTool: BuiltinTool = {
       kind: "applescript",
       steps,
       request: turnMessageSaid(),
-      ...(datedAlarm ? { source: "alarm" } : {}),
+      ...(datedAlarm ? { source: "alarm" } : packAction ? { source: packAction } : {}),
     });
 
     // The widget is what the user acts on; the text is what the model reads,

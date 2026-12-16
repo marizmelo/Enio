@@ -10,6 +10,7 @@ import { currentModelId } from "./model-settings.js";
 import { stem } from "./suggest.js";
 import { config } from "./config.js";
 import { screenLocked, withLockNote } from "./screen-lock.js";
+import { autoRunEnabled, pagesWithoutAsking, setAutoRun, setPageWithoutAsking } from "./automation.js";
 
 /**
  * Proposed actions, waiting for a person to say yes.
@@ -466,6 +467,228 @@ export function listSavedRecipes(): SavedRecipe[] {
 
 export function forgetRecipe(name: string): boolean {
   return getDb().prepare(`DELETE FROM saved_recipes WHERE name = ?`).run(name).changes > 0;
+}
+
+/* ---------- run without asking: a person's greenlight -------------------- */
+
+/** Where a plan the harness wrote to show a page came from: `go:<browser>`
+ *  (agent.ts, goToRequest). */
+export const GO_SOURCE = "go:";
+
+/**
+ * The browser a plan shows a page in, when what is stored to run is still
+ * the harness's own step for that and nothing else.
+ *
+ * By the script and not the label alone, as opensAnAppOnly is: the sheet
+ * can change a step before it runs, and a step changed into anything else
+ * is not a page gone to however it is labelled. The address was quoted by
+ * shellWord, so it holds no quote of its own.
+ */
+export function pageGoneToBy(plan: Plan): string | null {
+  if (!plan.source?.startsWith(GO_SOURCE)) return null;
+  const browser = plan.source.slice(GO_SOURCE.length);
+  const steps = planSteps(plan);
+  if (steps.length !== 1 || steps[0]!.kind !== "shell") return null;
+  const m = /^open -a '([^'\n]+)' '(https?:\/\/[^'\s]+)'$/.exec(steps[0]!.script);
+  return m && m[1] === browser ? browser : null;
+}
+
+/**
+ * Whether every step of a plan that was run ran.
+ *
+ * Read off the account approvePlan settled it with, where a step that
+ * failed is a line of its own beginning "failed — ". An output that holds
+ * such a line makes a run that worked look failed, never the other way.
+ */
+export function ranCleanly(plan: Plan): boolean {
+  return (plan.status === "approved" || plan.status === "saved") && !!plan.result && !/^failed — \d+\. /m.test(plan.result);
+}
+
+/** A name for a script kept from a request: the request's own first words,
+ *  which is what the model is shown and what the person finds under
+ *  Scripts; numbered past a name already taken. */
+/** What is said round a request and is no part of what it asks: "please"
+ *  anywhere, and "hey Enio, can you" in front. Not the matcher's list of
+ *  dressing (FILLER), which takes "hi" out of "say hi to Ana". */
+const POLITE = /^(?:please|pls)$/i;
+const OPENING = /^(?:hey|hi|hello|ok|okay|enio|can|could|would|will|you|please|pls)$/i;
+
+function freeRecipeName(request: string, recipes: SavedRecipe[]): string {
+  const said = request.trim().split(/\s+/).map((w) => w.replace(/[,.!?;:]+$/, ""));
+  while (said.length > 1 && OPENING.test(said[0]!)) said.shift();
+  const first = said.filter((w) => w && !POLITE.test(w)).slice(0, 8).join(" ");
+  let base = normalizeRecipeName(first) ?? "script";
+  if (base.length > 48) base = base.slice(0, 48).replace(/_[^_]*$/, "") || base.slice(0, 48);
+  const taken = new Set(recipes.map((r) => r.name));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}_${n}`)) n++;
+  return `${base}_${n}`;
+}
+
+export type Greenlight =
+  | { ok: true; kind: "page"; browser: string; autoRunWasOff: boolean; running: boolean; others: number }
+  | { ok: true; kind: "script"; name: string; replaced: boolean; autoRunWasOff: boolean; running: boolean; others: number }
+  | { ok: false; reason: string };
+
+/**
+ * Run without asking next time: a person's press under a run that worked.
+ *
+ * Before this, "safe" was a tick shown only before a plan had run, it did
+ * nothing until a second switch in the Scripts tab was on, and with both
+ * the same request again was still only offered, because the harness's
+ * match on words never ran anything (agent.ts). The owner looked for the
+ * way to greenlight a plan and there was none (15 December 2026).
+ *
+ * What is greenlit is what ran, and only once all of it ran: a page shown
+ * in a browser greenlights that browser for every address
+ * (pageGoneToBy); anything else is kept as a script ticked safe, found
+ * again by the request it was written for (matchSavedRecipe), and as it
+ * ran, edits included. Either turns automatic running on, because the
+ * press is the consent the person meant to give; `others` counts what
+ * they greenlit before, which runs unasked again from now. Reached by a
+ * person's press on an authed route and by nothing else: no tool, turn,
+ * automation or schedule greenlights anything.
+ */
+export function greenlightPlan(id: string): Greenlight {
+  const plan = getPlan(id);
+  if (!plan) return { ok: false, reason: "No such plan." };
+  if (!ranCleanly(plan)) {
+    return {
+      ok: false,
+      reason:
+        plan.status === "pending"
+          ? "This plan has not run yet. Only something that worked runs without asking."
+          : "This plan did not run all the way through, so there is nothing to run without asking.",
+    };
+  }
+  const autoRunWasOff = !autoRunEnabled();
+  const recipes = listSavedRecipes();
+  const pages = pagesWithoutAsking();
+
+  const browser = pageGoneToBy(plan);
+  if (browser) {
+    setPageWithoutAsking(browser, true);
+    if (autoRunWasOff) setAutoRun(true);
+    const others = autoRunWasOff ? recipes.filter((r) => r.safe).length + pages.filter((b) => b !== browser).length : 0;
+    return { ok: true, kind: "page", browser, autoRunWasOff, running: autoRunEnabled(), others };
+  }
+  // Only what the model wrote, or a script the person saved. An app opened
+  // on the way to something else would be run for the request and the
+  // rest of it never done; a page whose step was changed is not a page
+  // gone to any more; and what the harness compiled from one request (a
+  // reminder with its date, an alarm, a shortcut) is for that one time.
+  if (plan.source && !plan.source.startsWith("saved:")) {
+    return {
+      ok: false,
+      reason:
+        plan.source === "open"
+          ? "That only opened an app on the way to what you asked."
+          : plan.source.startsWith(GO_SOURCE)
+            ? "The step was changed, so it no longer only shows a page. Ask for the page again to greenlight the browser."
+            : "This was made from what you asked that one time (a reminder, an alarm or a shortcut), so it is not kept to run without asking.",
+    };
+  }
+
+  const steps = planSteps(plan);
+  const kinds = new Set(steps.map((s) => s.kind ?? "applescript"));
+  if (kinds.size > 1) return { ok: false, reason: "This plan mixes kinds of script, and what runs without asking is kept as one script." };
+  const script = steps.map((s) => s.script).join("\n");
+  // A script offered again and run: that script, as it ran.
+  const offered = plan.source?.startsWith("saved:") ? recipes.find((r) => r.name === plan.source!.slice(6)) : undefined;
+  const request = offered?.request ?? plan.request ?? null;
+  if (!request || requestWords(request).words.length < 2) {
+    return { ok: false, reason: "This plan does not record what was asked, so there is nothing to know it by next time." };
+  }
+  // The same words may already find a script (one set aside to be written
+  // again): that one is replaced. Two for the same words are no match,
+  // and the greenlight would be found by nothing.
+  const target = offered ?? matchSavedRecipe(request, recipes) ?? undefined;
+  const saved = saveRecipe({
+    name: target?.name ?? freeRecipeName(request, recipes),
+    summary: plan.summary,
+    script,
+    kind: [...kinds][0] ?? "applescript",
+    safe: true,
+    request,
+  });
+  if (!saved.ok) return { ok: false, reason: saved.reason };
+  if (autoRunWasOff) setAutoRun(true);
+  const others = autoRunWasOff ? recipes.filter((r) => r.safe && r.name !== saved.name).length + pages.length : 0;
+  return {
+    ok: true,
+    kind: "script",
+    name: saved.name,
+    replaced: !!target && (target.script !== script || target.kind !== ([...kinds][0] ?? "applescript")),
+    autoRunWasOff,
+    running: autoRunEnabled(),
+    others,
+  };
+}
+
+/**
+ * Ask first next time: the greenlight taken back, from the card of
+ * something that was greenlit. Automatic running stays as it is, for
+ * whatever else the person greenlit.
+ */
+export function askFirstAgain(
+  id: string,
+): { ok: true; kind: "page"; browser: string } | { ok: true; kind: "script"; name: string } | { ok: false; reason: string } {
+  const plan = getPlan(id);
+  if (!plan) return { ok: false, reason: "No such plan." };
+  if (plan.source?.startsWith(GO_SOURCE)) {
+    const browser = plan.source.slice(GO_SOURCE.length);
+    setPageWithoutAsking(browser, false);
+    return { ok: true, kind: "page", browser };
+  }
+  const recipes = listSavedRecipes();
+  const recipe = plan.source?.startsWith("saved:")
+    ? recipes.find((r) => r.name === plan.source!.slice(6))
+    : plan.request && !plan.source
+      ? matchSavedRecipe(plan.request, recipes) ?? undefined
+      : undefined;
+  if (!recipe) return { ok: false, reason: "Nothing was set to run without asking for this." };
+  if (recipe.safe) saveRecipe({ ...recipe, safe: false });
+  return { ok: true, kind: "script", name: recipe.name };
+}
+
+/**
+ * A greenlit script or page, run at once for the request that found it:
+ * a plan proposed and approved in the same breath, so what ran has the
+ * record, the outcome and the trace any plan has. Only the harness calls
+ * this, for a script a person ticked safe or a browser they greenlit,
+ * with automatic running on (agent.ts); never for steps a model wrote
+ * this turn.
+ */
+export async function runWithoutAsking(input: {
+  sessionId: string | null;
+  summary: string;
+  kind: PlanKind;
+  steps: PlanStep[];
+  request: string | null;
+  source: string;
+}): Promise<{ plan: Plan; outcome: ApprovalOutcome; reply: string }> {
+  const plan = proposePlan(input);
+  const outcome = await approvePlan(plan);
+  const settled = getPlan(plan.id) ?? plan;
+  return { plan: settled, outcome, reply: withoutAskingReply(settled, outcome) };
+}
+
+/** What a run without asking did, from the steps' own results, said so
+ *  that nobody takes it for a run they pressed. */
+export function withoutAskingReply(plan: Plan, outcome: ApprovalOutcome): string {
+  const lines = outcome.results.map((r) => {
+    const out = r.output.trim();
+    return `${r.step}. ${r.summary || "(step)"} — ${r.ok ? "done" : "failed"}` + (out ? `\n   ${clip(out, 600).replace(/\n/g, "\n   ")}` : "");
+  });
+  const head =
+    outcome.status === "failed"
+      ? `I ran this without asking, as you set it to, and it stopped at step ${outcome.ranSteps} of ${outcome.totalSteps}: ${plan.summary}`
+      : `Done without asking, as you set it to: ${plan.summary}`;
+  const notRun = outcome.totalSteps - outcome.ranSteps;
+  const tail =
+    outcome.status === "failed" && notRun > 0 ? `\n\n${notRun === 1 ? "The step" : `The ${notRun} steps`} after it did not run.` : "";
+  return `${head}\n\n${lines.join("\n")}${tail}`;
 }
 
 /**

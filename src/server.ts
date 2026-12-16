@@ -36,7 +36,7 @@ import {
   startDownload,
 } from "./model-download.js";
 import { modelSwitching, switchModel } from "./runtime.js";
-import { autoRunEnabled, setAutoRun, setDesktopControl } from "./automation.js";
+import { autoRunEnabled, pagesWithoutAsking, setAutoRun, setDesktopControl, setPageWithoutAsking } from "./automation.js";
 import {
   forgetRecipe,
   listSavedRecipes,
@@ -945,6 +945,9 @@ async function handle(
       builtin: builtinRecipes(),
       saved: listSavedRecipes(),
       autoRun: autoRunEnabled(),
+      // The browsers a person greenlit under a page they showed, listed
+      // beside the switch that governs them, with the way to take one off.
+      pages: pagesWithoutAsking(),
       // So the editor can say why a saved recipe would not run, rather than
       // letting the user write one that silently never fires.
       desktopActions: desktopEnabled(),
@@ -1084,19 +1087,31 @@ async function handle(
   }
 
   if (req.method === "GET" && url.pathname === "/automation") {
-    sendJson(res, 200, { autoRun: autoRunEnabled(), desktopActions: desktopEnabled() });
+    sendJson(res, 200, { autoRun: autoRunEnabled(), pages: pagesWithoutAsking(), desktopActions: desktopEnabled() });
     return;
   }
 
+  // The switch, or one browser taken off the list of those that show a
+  // page without asking. A browser is put on the list only by the press
+  // under a page it showed (plans.ts, greenlightPlan), never by name here:
+  // what is greenlit is something that was seen to work.
   if (req.method === "POST" && url.pathname === "/automation") {
-    let on = false;
+    let body: { autoRun?: unknown; page?: unknown; on?: unknown } = {};
     try {
-      on = JSON.parse((await readBody(req)) || "{}")?.autoRun === true;
+      body = JSON.parse((await readBody(req)) || "{}") ?? {};
     } catch {
-      on = false;
+      body = {};
     }
-    setAutoRun(on);
-    sendJson(res, 200, { autoRun: autoRunEnabled() });
+    if (typeof body.page === "string") {
+      if (body.on !== false) {
+        sendJson(res, 400, { error: { message: "A browser is greenlit from the card of a page it showed, not here." } });
+        return;
+      }
+      setPageWithoutAsking(body.page, false);
+    } else {
+      setAutoRun(body.autoRun === true);
+    }
+    sendJson(res, 200, { autoRun: autoRunEnabled(), pages: pagesWithoutAsking() });
     return;
   }
 

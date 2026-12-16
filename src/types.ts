@@ -73,8 +73,13 @@ export type Widget =
       /** `saved:<name>` for a script the person saved, offered again;
        *  `open` for an app the model went to open unasked; `reminder`
        *  for one the harness compiled from the request (reminders.ts);
-       *  `alarm` for one with an alarm step that holds a date. */
+       *  `alarm` for one with an alarm step that holds a date; `go:<browser>`
+       *  for a page to show, read off the request (agent.ts, goToRequest). */
       source?: string | null;
+      /** Set when it already ran, without asking, because the person
+       *  greenlit it (plans.ts, runWithoutAsking): the card shows what ran
+       *  and offers to ask first next time, and has nothing to approve. */
+      ran?: { status: "approved" | "saved" | "failed"; results: Array<{ step: number; summary: string; output: string; ok: boolean }> };
     }
   /**
    * A message Enio wrote and has not sent (outbox.ts). The card shows the

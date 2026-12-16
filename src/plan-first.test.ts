@@ -23,6 +23,10 @@ process.env.ENIO_WORKSPACE = join(scratch, "ws");
 process.env.ENIO_BUILTIN_SKILLS = join(scratch, "skills");
 process.env.ENIO_MACHINE_STATE_DIR = join(scratch, "machine");
 process.env.ENIO_MCP_CONFIG = join(scratch, "no-mcp.json");
+// Automatic running is the stored switch here, which a test sets: the
+// variable would win over it.
+delete process.env.ENIO_AUTO_RUN;
+delete process.env.MAPLE_AUTO_RUN;
 mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 mkdirSync(process.env.ENIO_WORKSPACE, { recursive: true });
 const bin = join(scratch, "bin");
@@ -57,6 +61,7 @@ const { resolveApp } = await import("./tools/ax.js");
 // What the reminders reading says above its rows is the Reminders pack's.
 const REMINDERS_NOTE = (await import("./packs.js")).loadPacks().packs.find((p) => p.id === "reminders")!.actions.find((a) => a.name === "open_reminders")!.note!;
 const { SPECIALISTS } = await import("./specialists.js");
+const automation = await import("./automation.js");
 after(() => {
   closeDb();
   rmSync(scratch, { recursive: true, force: true });
@@ -1209,7 +1214,10 @@ describe("a reminder is proposed from the request itself, as one step that tells
     ]);
     assert.equal(again.asked.length, 1, "the model, this time");
     const [waiting] = chat.waiting();
-    assert.equal(waiting!.source, null);
+    // The action's name, as the harness's own reminder plan has: the step
+    // holds one date, so a script saved from it is not offered for the
+    // same words on another day, and it is never greenlit.
+    assert.equal(waiting!.source, "reminder");
     assert.match(waiting!.steps[0]!.summary, /^Remind: Buy milk, .* at 09:00$/);
     assert.match(waiting!.steps[0]!.script, /make new reminder with properties \{name:"Buy milk", remind me date:theDate\}/);
   });
@@ -1291,5 +1299,165 @@ describe("the reminders reading says what it is", { skip: notMac }, () => {
     } finally {
       rmSync(remindersRows, { force: true });
     }
+  });
+});
+
+describe("run without asking next time", { skip: notMac }, () => {
+  const ranLog = join(scratch, "greenlit-ran.log");
+  const ranCount = () => (existsSync(ranLog) ? readFileSync(ranLog, "utf8").trim().split("\n").filter(Boolean).length : 0);
+
+  test("a plan greenlit under a run that worked runs at once for the same words, and no model is asked", async () => {
+    automation.setAutoRun(false);
+    rmSync(ranLog, { force: true });
+    const chat = conversation();
+    const asked = "write hello to the run log";
+    const steps = [{ summary: "Write hello", script: `echo hello >> "${ranLog}"`, kind: "shell" as const }];
+    const plan = plans.proposePlan({ sessionId: chat.sid, summary: "Write hello to the log", kind: "shell", steps, request: asked });
+    assert.equal(plans.greenlightPlan(plan.id).ok, false, "nothing is greenlit before it ran");
+    plans.recordPlanOutcome(plan, await plans.approvePlan(plans.getPlan(plan.id)!));
+    assert.equal(ranCount(), 1);
+
+    const given = plans.greenlightPlan(plan.id);
+    assert.ok(given.ok && given.kind === "script");
+    assert.equal(given.name, "write_hello_to_the_run_log");
+    assert.deepEqual([given.autoRunWasOff, given.running, given.others], [true, true, 0]);
+    assert.equal(automation.autoRunEnabled(), true, "the press is the consent, so the switch comes on");
+    const kept = plans.listSavedRecipes().find((r) => r.name === given.name)!;
+    assert.deepEqual({ safe: kept.safe, request: kept.request, script: kept.script }, { safe: true, request: asked, script: steps[0]!.script });
+
+    // The same words: run, with nothing to approve and no model in between.
+    const out = await chat("Write hello to the run log, please", [{ content: "the model was asked" }], {});
+    assert.equal(out.asked.length, 0);
+    assert.equal(ranCount(), 2, "it ran");
+    assert.equal(out.reply, "Done without asking, as you set it to: Write hello to the log\n\n1. Write hello to the log — done\n   (no output)");
+    assert.deepEqual(chat.waiting(), [], "nothing waits");
+    const card = out.widgets[0] as { type: string; source?: string | null; ran?: { status: string } };
+    assert.deepEqual([card.type, card.source, card.ran?.status], ["plan", "saved:write_hello_to_the_run_log", "approved"]);
+    assert.equal(plans.getPlan(out.widgets[0]!.id!)!.status, "approved", "a plan, proposed and approved, so the record is a plan's");
+
+    // Other words are not this request: the model, as before.
+    const other = await chat("write goodbye to the run log", [{ content: "Which log?" }], {});
+    assert.ok(other.asked.length > 0, "the model, as before");
+    assert.equal(ranCount(), 2);
+
+    // With the switch off it is offered, not run.
+    automation.setAutoRun(false);
+    const offered = await chat("write hello to the run log", [], {});
+    assert.equal(ranCount(), 2);
+    assert.equal(chat.waiting().length, 1, "a card waits");
+    plans.settlePlan(chat.waiting()[0]!.id, "declined", "test");
+    automation.setAutoRun(true);
+    assert.match(offered.reply, /^You saved a script for this: write_hello_to_the_run_log\. Nothing has run yet\./);
+
+    // A run nobody is at: never without asking.
+    await chat("write hello to the run log", [], { unattended: true });
+    assert.equal(ranCount(), 2);
+    for (const p of chat.waiting()) plans.settlePlan(p.id, "declined", "test");
+
+    // Asked first again, from the card that ran without asking.
+    assert.deepEqual(plans.askFirstAgain(out.widgets[0]!.id!), { ok: true, kind: "script", name: "write_hello_to_the_run_log" });
+    await chat("write hello to the run log", [], {});
+    assert.equal(ranCount(), 2, "offered again, not run");
+    for (const p of chat.waiting()) plans.settlePlan(p.id, "declined", "test");
+    plans.forgetRecipe("write_hello_to_the_run_log");
+  });
+
+  test("a browser greenlit under a page it showed shows any page asked for in it, however it is asked", async () => {
+    machine(false);
+    automation.setAutoRun(false);
+    const chat = conversation();
+    await chat("open safari and go to apple.com", [], {});
+    const [card] = chat.waiting();
+    assert.equal(card!.source, "go:Safari", "the card knows which browser");
+    // Greenlit before it showed anything: refused.
+    assert.equal(plans.greenlightPlan(card!.id).ok, false);
+    await plans.approvePlan(plans.getPlan(card!.id)!);
+    assert.deepEqual(opened(), ["-a Safari https://apple.com"]);
+    const given = plans.greenlightPlan(card!.id);
+    assert.ok(given.ok && given.kind === "page");
+    assert.deepEqual([given.browser, given.autoRunWasOff, given.running], ["Safari", true, true]);
+    assert.deepEqual(automation.pagesWithoutAsking(), ["Safari"]);
+    assert.deepEqual(plans.listSavedRecipes().filter((r) => /apple/.test(r.script)), [], "a browser, not a script for one address");
+
+    // Another address, other words, and the default browser: each shown at once.
+    machine(false);
+    for (const [said, address] of [
+      ["open safari and go to amazon.com", "https://amazon.com"],
+      ["go to github.com/anthropics in Safari", "https://github.com/anthropics"],
+      ["go to example.org", "https://example.org"],
+    ] as const) {
+      const out = await chat(said, [{ content: "the model was asked" }], {});
+      assert.equal(out.asked.length, 0, said);
+      assert.equal(opened().at(-1), `-a Safari ${address}`, said);
+      assert.match(out.reply, /^Done without asking, as you set it to: Go to /, said);
+      assert.equal((out.widgets[0] as { ran?: { status: string } }).ran?.status, "approved", said);
+    }
+    assert.deepEqual(chat.waiting(), []);
+
+    // Asked first again: a card, and nothing opened.
+    const last = (await chat("open safari and go to anthropic.com", [], {})).widgets[0]!;
+    assert.deepEqual(plans.askFirstAgain(last.id!), { ok: true, kind: "page", browser: "Safari" });
+    assert.deepEqual(automation.pagesWithoutAsking(), []);
+    machine(false);
+    await chat("open safari and go to apple.com", [], {});
+    assert.deepEqual(opened(), []);
+    assert.equal(chat.waiting().length, 1);
+    plans.settlePlan(chat.waiting()[0]!.id, "declined", "test");
+  });
+
+  test("what is not kept to run without asking: a part-way run, a changed page, one moment, an app opened on the way, two kinds", async () => {
+    automation.setAutoRun(false);
+    const sid = store.startSession();
+    const shell = (script: string) => [{ summary: "step", script, kind: "shell" as const }];
+    const ran = async (steps: Array<{ summary: string; script: string; kind?: "shell" | "applescript" }>, over: { request?: string | null; source?: string | null } = {}) => {
+      const plan = plans.proposePlan({ sessionId: sid, summary: "S", kind: "shell", steps, request: over.request === undefined ? "do the thing for me" : over.request, source: over.source ?? null });
+      await plans.approvePlan(plans.getPlan(plan.id)!);
+      return plans.greenlightPlan(plan.id);
+    };
+    const refused = (given: Awaited<ReturnType<typeof ran>>) => (given.ok ? "greenlit" : given.reason);
+    assert.match(refused(await ran(shell("exit 3"))), /did not run all the way through/);
+    assert.match(refused(await ran(shell("echo hi"), { request: null })), /does not record what was asked/);
+    assert.match(refused(await ran(shell("echo hi"), { source: "reminder" })), /that one time/);
+    assert.match(refused(await ran(shell("echo hi"), { source: "shortcut" })), /that one time/);
+    assert.match(refused(await ran(shell("echo hi"), { source: "open" })), /only opened an app/);
+    assert.match(refused(await ran(shell("echo changed"), { source: "go:Safari" })), /changed/);
+    assert.match(refused(await ran([...shell("echo one"), { summary: "two", script: "return 2" }])), /mixes kinds/);
+    assert.equal(automation.autoRunEnabled(), false, "a refusal turns nothing on");
+    assert.deepEqual(automation.pagesWithoutAsking(), []);
+    assert.equal(plans.listSavedRecipes().some((r) => r.request === "do the thing for me"), false);
+  });
+
+  test("a plan written for the same words as a saved script takes its place, so the words find one", async () => {
+    automation.setAutoRun(true);
+    const sid = store.startSession();
+    plans.saveRecipe({ name: "tidy_up", summary: "Tidy", script: "echo old", kind: "shell", request: "tidy up the desktop" });
+    const plan = plans.proposePlan({ sessionId: sid, summary: "Tidy up", kind: "shell", steps: [{ summary: "tidy", script: "echo new", kind: "shell" }], request: "tidy up the desktop" });
+    await plans.approvePlan(plans.getPlan(plan.id)!);
+    const given = plans.greenlightPlan(plan.id);
+    assert.ok(given.ok && given.kind === "script");
+    assert.deepEqual([given.name, given.replaced, given.autoRunWasOff], ["tidy_up", true, false]);
+    const kept = plans.listSavedRecipes().filter((r) => r.request === "tidy up the desktop");
+    assert.deepEqual(kept.map((r) => [r.name, r.script, r.safe]), [["tidy_up", "echo new", true]]);
+    plans.forgetRecipe("tidy_up");
+  });
+
+  test("the switch and the browsers are kept apart, and the variable holds the switch off", () => {
+    automation.setAutoRun(true);
+    automation.setPageWithoutAsking("Safari", true);
+    automation.setAutoRun(false);
+    assert.deepEqual(automation.pagesWithoutAsking(), ["Safari"], "turning the switch off forgets no browser");
+    assert.equal(automation.goesWithoutAsking("Safari"), false, "and none goes without asking");
+    automation.setAutoRun(true);
+    assert.equal(automation.goesWithoutAsking("Safari"), true);
+    assert.equal(automation.goesWithoutAsking("Google Chrome"), false);
+    process.env.ENIO_AUTO_RUN = "0";
+    try {
+      assert.equal(automation.goesWithoutAsking("Safari"), false);
+    } finally {
+      delete process.env.ENIO_AUTO_RUN;
+    }
+    automation.setPageWithoutAsking("Safari", false);
+    assert.deepEqual(automation.pagesWithoutAsking(), []);
+    assert.equal(automation.autoRunEnabled(), true, "taking a browser off leaves the switch");
   });
 });

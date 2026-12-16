@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { deleteRecipe, listRecipes, saveRecipe, setAutoRun } from "@/lib/recipes";
+import { askFirstInBrowser, deleteRecipe, listRecipes, saveRecipe, setAutoRun } from "@/lib/recipes";
 
 const BLANK = { name: "", summary: "", script: "" };
 
@@ -35,6 +35,9 @@ export function RecipesPanel({ open }) {
   const [saved, setSaved] = useState([]);
   const [canRun, setCanRun] = useState(true);
   const [autoRun, setAuto] = useState(false);
+  // Browsers greenlit under a page they showed: a site asked for in one of
+  // them opens without asking while the switch is on.
+  const [pages, setPages] = useState([]);
   const [editing, setEditing] = useState(null);
   // Which row is open. Inline rather than a nested sheet: a sheet on top of a
   // dialog is two layers to dismiss for something that is just a script.
@@ -50,6 +53,7 @@ export function RecipesPanel({ open }) {
       setSaved(data.saved ?? []);
       setCanRun(data.desktopActions !== false);
       setAuto(data.autoRun === true);
+      setPages(Array.isArray(data.pages) ? data.pages : []);
     } catch {
       setBuiltin([]);
       setSaved([]);
@@ -179,17 +183,48 @@ export function RecipesPanel({ open }) {
                 <span className="text-foreground">Run safe scripts automatically</span>
                 <br />
                 <span className="text-muted-foreground">
-                  Only scripts on this tab that you ticked “safe”, and the scripts you tried
-                  for a step of an automation in an app on this computer. A plan Enio has just
-                  written always asks first, whatever this says.
+                  Only scripts on this tab that you ticked “safe”, sites in the browsers
+                  listed under this, and the scripts you tried for a step of an automation in
+                  an app on this computer. A plan Enio has just written always asks first,
+                  whatever this says.
                 </span>
               </span>
             </label>
 
+            {pages.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <span>Sites open without asking in</span>
+                {pages.map((browser) => (
+                  <span key={browser} className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5">
+                    <span className="text-foreground">{browser}</span>
+                    <button
+                      className="rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-50"
+                      disabled={busy}
+                      aria-label={`Ask first before opening sites in ${browser}`}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const data = await askFirstInBrowser(browser);
+                          setPages(Array.isArray(data.pages) ? data.pages : []);
+                        } catch (err) {
+                          setError(String(err?.message ?? err));
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             <p className="mb-1.5 text-xs font-medium text-muted-foreground">Yours</p>
             {saved.length === 0 ? (
               <p className="mb-4 text-xs text-muted-foreground">
-                None yet. Approve a plan and choose “Save as recipe”, or write one here.
+                None yet. Under a plan that ran, press “Run without asking next time”, or
+                choose “Save as script” before running one, or write one here.
               </p>
             ) : (
               <ul className="mb-4 flex flex-col gap-1.5">

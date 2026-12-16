@@ -77,6 +77,12 @@ export const automation = () => call("/automation");
 export const setAutoRun = (autoRun) =>
   call("/automation", { method: "POST", body: JSON.stringify({ autoRun }) });
 
+/** Take a browser off the ones that show a page without asking. Putting one
+ *  on is the press under a page it showed (`/plans/:id/greenlight`), never
+ *  a name typed here. */
+export const askFirstInBrowser = (page) =>
+  call("/automation", { method: "POST", body: JSON.stringify({ page, on: false }) });
+
 /** What is on disk: workspace files, and attachments grouped by conversation. */
 export const listFiles = () => call("/files");
 

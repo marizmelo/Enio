@@ -25,6 +25,10 @@ process.env.ENIO_MACHINE_STATE_DIR = join(scratch, "machine");
 process.env.ENIO_MCP_CONFIG = join(scratch, "no-mcp.json");
 delete process.env.ENIO_DESKTOP;
 delete process.env.MAPLE_DESKTOP;
+// Automatic running too: a greenlight turns the stored switch on, and the
+// variable would stand in front of it.
+delete process.env.ENIO_AUTO_RUN;
+delete process.env.MAPLE_AUTO_RUN;
 mkdirSync(process.env.ENIO_DATA_DIR, { recursive: true });
 mkdirSync(process.env.ENIO_WORKSPACE, { recursive: true });
 const bin = join(scratch, "bin");
@@ -38,7 +42,7 @@ const notMac = process.platform !== "darwin";
 const plans = await import("./plans.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
-const { setDesktopControl } = await import("./automation.js");
+const { setDesktopControl, autoRunEnabled, setAutoRun } = await import("./automation.js");
 const { handle } = await import("./routes/plans-routes.js");
 
 let server: Server;
@@ -239,6 +243,9 @@ describe("the plan routes", { skip: notMac }, () => {
       assert.equal(out.status, 409, action);
       assert.match(out.json.error.message, /already running/, action);
     }
+    // Nor greenlit, since what it did is not known yet.
+    const early = await call("POST", `/plans/${id}/greenlight`);
+    assert.deepEqual([early.status, early.json.error.message], [409, "This plan is still running."]);
     assert.equal((await first).status, 200);
     assert.equal(plans.getPlan(id)!.status, "approved");
     assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["ran"]);
@@ -300,5 +307,41 @@ describe("the plan routes", { skip: notMac }, () => {
     assert.equal(refused.status, 409);
     assert.match(refused.json.error.message, /does not record what was asked/);
     assert.equal(plans.getPlan(old.id)!.status, "pending");
+  });
+
+  test("a plan that ran is greenlit by one press, which turns automatic running on, and taken back by another", async () => {
+    setDesktopControl(true);
+    setAutoRun(false);
+    const { id } = proposed([shell("say hi", "echo hi")], { request: "say hi to the terminal please" });
+    const before = await call("POST", `/plans/${id}/greenlight`);
+    assert.equal(before.status, 409);
+    assert.match(before.json.error.message, /has not run yet/);
+    await call("POST", `/plans/${id}/approve`);
+    const out = await call("POST", `/plans/${id}/greenlight`);
+    assert.equal(out.status, 200);
+    assert.deepEqual(
+      { ok: out.json.ok, kind: out.json.kind, autoRunWasOff: out.json.autoRunWasOff, running: out.json.running, others: out.json.others },
+      { ok: true, kind: "script", autoRunWasOff: true, running: true, others: 0 },
+    );
+    assert.equal(out.json.name, "say_hi_to_the_terminal", "named for what was asked, without the please");
+    assert.equal(autoRunEnabled(), true);
+    const kept = () => plans.listSavedRecipes().find((r) => r.name === out.json.name);
+    assert.deepEqual({ safe: kept()?.safe, request: kept()?.request }, { safe: true, request: "say hi to the terminal please" });
+
+    const back = await call("POST", `/plans/${id}/ask-first`);
+    assert.deepEqual({ status: back.status, json: back.json }, { status: 200, json: { ok: true, kind: "script", name: out.json.name } });
+    assert.equal(kept()?.safe, false, "kept, and asks first");
+    assert.equal(autoRunEnabled(), true, "the switch is left as it is: other things may be greenlit");
+
+    // Refused: a plan that stopped part-way, and plans that are not there.
+    const broke = proposed([shell("broke", "exit 3")], { request: "break the terminal please" });
+    await call("POST", `/plans/${broke.id}/approve`);
+    const refused = await call("POST", `/plans/${broke.id}/greenlight`);
+    assert.equal(refused.status, 409);
+    assert.match(refused.json.error.message, /did not run all the way through/);
+    for (const action of ["greenlight", "ask-first"]) {
+      assert.equal((await call("POST", `/plans/00000000-0000-4000-8000-000000000000/${action}`)).status, 404, action);
+    }
+    plans.forgetRecipe(out.json.name);
   });
 });
