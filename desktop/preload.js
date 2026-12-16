@@ -62,7 +62,8 @@ contextBridge.exposeInMainWorld("maple", {
     ipcRenderer.on("automations-draft", handler);
     return () => ipcRenderer.removeListener("automations-draft", handler);
   },
-  /** In the editor's window: steps handed back to the card they came from. */
+  /** In the editor's window: steps handed back to the card they came from,
+   *  or word that a save kept the card's run. */
   automationsToChat(name, detail) {
     ipcRenderer.send("automations-to-chat", name, detail);
   },

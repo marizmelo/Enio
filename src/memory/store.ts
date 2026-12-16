@@ -1014,7 +1014,9 @@ export function conversationMessages(sessionId: string): StoredMessage[] {
   // silently attaching one reply's tools to another is worse than showing
   // none: it is a wrong answer to "where did this come from".
   const assistants = messages.filter((m) => m.role === "assistant");
-  const drafts = new Map<string, { ran?: string }>();
+  const drafts = new Map<string, { ran?: string; runId?: string; nodes?: unknown; edges?: unknown }>();
+  // Each draft's own steps, which a run recorded without its graph goes back to.
+  const drafted = new Map<string, { nodes: unknown; edges: unknown }>();
   for (const turn of routed) {
     const target = assistants.find((m) => m.ts >= turn.startedAt);
     if (target && !target.agent) target.agent = turn.specialist;
@@ -1068,10 +1070,13 @@ export function conversationMessages(sessionId: string): StoredMessage[] {
     // open them with.
     if (step.kind === "harness" && step.name === "flow_draft") {
       try {
-        const f = JSON.parse(step.args || "{}") as { id?: string; nodes?: unknown; ran?: string };
+        const f = JSON.parse(step.args || "{}") as { id?: string; nodes?: unknown; edges?: unknown; ran?: string };
         if (Array.isArray(f.nodes) && f.nodes.length > 0) {
           target.flow = f;
-          if (typeof f.id === "string") drafts.set(f.id, f);
+          if (typeof f.id === "string") {
+            drafts.set(f.id, f);
+            drafted.set(f.id, { nodes: f.nodes, edges: f.edges });
+          }
         }
       } catch {
         /* an unreadable draft leaves the reply as its text, which has the steps */
@@ -1080,16 +1085,39 @@ export function conversationMessages(sessionId: string): StoredMessage[] {
     // A run of that plan: its files ride with the outcome reply, and the
     // draft's card learns it already ran — a restored card still offering
     // "nothing has run" above the reply that says what ran would be a lie.
+    // So would one showing the steps as drafted when an edit ran: the card
+    // takes the graph the last run ran, which is what Run again sends, and
+    // that run's id, which Save adopts as the live card's Save does. A run
+    // recorded without its graph (before the graph was kept, or too long to
+    // keep: flow.ts) leaves the draft's own steps and no run to adopt: the
+    // run is the proof that the steps on the card work, and nothing says
+    // those were the steps it ran.
     if (step.kind === "harness" && step.name === "flow_run") {
       try {
         const r = JSON.parse(step.args || "{}") as {
           flowId?: string;
+          runId?: unknown;
           status?: string;
           artifacts?: Array<{ type?: string; path?: string }>;
+          nodes?: unknown;
+          edges?: unknown;
         };
-        const draft = typeof r.flowId === "string" ? drafts.get(r.flowId) : undefined;
+        const flowId = typeof r.flowId === "string" ? r.flowId : "";
+        const draft = flowId ? drafts.get(flowId) : undefined;
         if (draft && (r.status === "succeeded" || r.status === "failed" || r.status === "cancelled")) {
           draft.ran = r.status;
+          delete draft.runId;
+          if (Array.isArray(r.nodes) && r.nodes.length > 0) {
+            draft.nodes = r.nodes;
+            draft.edges = Array.isArray(r.edges) ? r.edges : [];
+            if (typeof r.runId === "string" && r.runId) draft.runId = r.runId;
+          } else {
+            const own = drafted.get(flowId);
+            if (own) {
+              draft.nodes = own.nodes;
+              draft.edges = own.edges;
+            }
+          }
         }
         for (const a of r.artifacts ?? []) {
           if (!a.path) continue;
@@ -1137,6 +1165,20 @@ export function conversationMessages(sessionId: string): StoredMessage[] {
       if (!list.some((a) => a.path === made.path)) {
         list.push({ type: made.type, path: made.path });
       }
+    }
+  }
+
+  // Save on a reopened card adopts its run, which is what lets the canvas
+  // save something nobody watched run there. Only a run no saved automation
+  // holds can be adopted (adoptRun in pipelines.ts: this is its condition,
+  // change them together), so a run already saved from this card, or gone,
+  // is not offered: Save would make a second automation vouched by nothing.
+  if ([...drafts.values()].some((d) => d.runId)) {
+    const adoptable = getDb().prepare(
+      `SELECT 1 FROM pipeline_runs WHERE id = ? AND pipeline_id NOT IN (SELECT id FROM pipelines)`,
+    );
+    for (const d of drafts.values()) {
+      if (d.runId && !adoptable.get(d.runId)) delete d.runId;
     }
   }
 

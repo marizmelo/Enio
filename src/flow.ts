@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { getAbility } from "./abilities.js";
 import { logMessage } from "./memory/store.js";
-import { recordTurn } from "./memory/traces.js";
+import { MAX_FIELD, recordTurn } from "./memory/traces.js";
 import { currentModelId } from "./model-settings.js";
+import type { PipelineEdge, PipelineNode } from "./pipelines.js";
 import type { Registry } from "./tools/index.js";
 
 /**
@@ -52,9 +53,20 @@ export interface FlowDraft {
   id: string;
   /** What the user asked, kept as the automation's description if saved. */
   request: string;
+  /** In the order the executor will run them, which is the order the reply
+   *  numbers them in. */
   nodes: FlowStep[];
   edges: Array<{ from: string; to: string }>;
 }
+
+/**
+ * A step as it ran: what the card draws (a title and an agent, from the
+ * ability) and every setting the step ran with. The settings are kept
+ * whole rather than named here, because a reopened card's Run again sends
+ * what it was given: a list of fields would drop the next setting a step
+ * gains, and the step would run again without it.
+ */
+export type RanStep = FlowStep & Omit<PipelineNode, "position">;
 
 /** Two things joined in sequence. Deliberately loose: it only has to keep
  *  the composer away from the requests that plainly are one thing. */
@@ -101,17 +113,23 @@ export async function draftFlow(text: string, registry: Registry): Promise<FlowD
   try {
     // Loaded here, not at the top: pipelines.ts imports the turn loop to run
     // its steps, and the turn loop imports this.
-    const { composePipeline } = await import("./pipelines.js");
+    const { composePipeline, validatePipeline } = await import("./pipelines.js");
     const { mentionContext } = await import("./mentions.js");
     const composed = await composePipeline(candidate.request, registry, mentionContext(registry).servers);
     if (!composed.ok || !composed.nodes || composed.nodes.length === 0) return null;
     // Asked for by name, even one step is a plan. Inferred, it has to need
     // two agents — otherwise the plan is ceremony around an ordinary turn.
     if (candidate.why === "joined" && agentsOf(composed.nodes).length < 2) return null;
+    // In the executor's order, not the order the composer wrote them: the
+    // reply numbers the steps, and so does the outcome of running them,
+    // which numbers them as they ran.
+    const drafted = composed.nodes;
+    const valid = validatePipeline(drafted, composed.edges ?? []);
+    const scheduled = valid.ok ? valid.order.map((id) => drafted.find((n) => n.id === id)!) : drafted;
     return {
       id: randomUUID(),
       request: candidate.request,
-      nodes: composed.nodes.map((n) => {
+      nodes: scheduled.map((n) => {
         const ability = getAbility(n.abilityId);
         return {
           id: n.id,
@@ -235,12 +253,61 @@ function madeNothing(abilityId: string, r: FlowStepResult): string | null {
 const EARLIER_REPLY_CHARS = 600;
 
 /**
+ * The steps in the order they ran. The executor reports each step once, as
+ * it reaches it, so the results are its schedule; a step it never reached
+ * comes after them, in the order it was given.
+ *
+ * The order a graph is given in is not the order it runs in. A step added
+ * on the canvas is put at the end of the list and wired in wherever it
+ * goes, and the outcome numbered a step that ran first as the last one,
+ * under the step that was handed its result.
+ */
+export function inRunOrder<T extends { id: string }>(nodes: T[], results: FlowStepResult[]): T[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const placed = new Set<string>();
+  const ran: T[] = [];
+  for (const r of results) {
+    const n = byId.get(r.nodeId);
+    if (!n || placed.has(n.id)) continue;
+    placed.add(n.id);
+    ran.push(n);
+  }
+  return [...ran, ...nodes.filter((n) => !placed.has(n.id))];
+}
+
+/**
+ * The graph a run ran, kept with the run so a reopened conversation's card
+ * shows it and runs it again.
+ *
+ * It was not kept. The card held an edit from the canvas in the window
+ * alone, so after a reload it showed the plan as drafted, marked as having
+ * run, above an outcome that listed a step the draft did not have; and Run
+ * again sent the draft. Titles and agents are the ability's, as in the
+ * outcome; the canvas position is left out, because the card does not lay
+ * steps out and the canvas lays out what it is handed afresh.
+ */
+export function ranGraph(
+  nodes: PipelineNode[],
+  edges: PipelineEdge[],
+  results: FlowStepResult[],
+): { nodes: RanStep[]; edges: PipelineEdge[] } {
+  return {
+    nodes: inRunOrder(nodes, results).map(({ position: _position, ...step }) => {
+      const ability = getAbility(step.abilityId);
+      return { ...step, title: ability?.title ?? step.abilityId, agent: ability?.specialist ?? "generalist" };
+    }),
+    edges: edges.map((e) => ({ from: e.from, to: e.to })),
+  };
+}
+
+/**
  * What a run did, as the reply that goes back into the conversation.
  *
  * Assembled by the harness from the executor's own results, never written
  * by a model: a summary step would be one more generation able to say a
  * failed step worked. Each step is named with the agent that ran it and
- * carries what that agent actually replied, or why it did not run.
+ * carries what that agent actually replied, or why it did not run, and is
+ * numbered in the order it ran (inRunOrder).
  * Titles and agents come from the ability, not from the client's copy of
  * the graph, which may have been edited to say anything.
  */
@@ -250,8 +317,8 @@ export function flowOutcome(
   status: "succeeded" | "failed" | "cancelled",
 ): string {
   const byId = new Map(results.map((r) => [r.nodeId, r]));
-  const ordered = nodes.filter((n) => byId.has(n.id));
-  const finished = ordered.filter((n) => byId.get(n.id)!.status === "finished");
+  const ordered = inRunOrder(nodes, results);
+  const finished = ordered.filter((n) => byId.get(n.id)?.status === "finished");
   const last = finished[finished.length - 1]?.id;
   const hollow = finished.filter((n) => madeNothing(n.abilityId, byId.get(n.id)!) !== null).length;
   const count =
@@ -263,7 +330,7 @@ export function flowOutcome(
       : status === "cancelled"
         ? `You stopped the plan: ${count}.`
         : `The plan did not finish: ${count}.`;
-  const blocks = nodes.map((n, i) => {
+  const blocks = ordered.map((n, i) => {
     const ability = getAbility(n.abilityId);
     const head = `**${i + 1}. ${ability?.title ?? n.abilityId}** (${ability?.specialist ?? "generalist"})`;
     const r = byId.get(n.id);
@@ -289,19 +356,29 @@ export function flowOutcome(
  *
  * The trace step is written before the message so restore pairs them: it
  * matches a step to the first reply at or after the step's time. It carries
- * the draft's id (the card learns it ran) and the files the steps made
- * (the reply keeps its click-to-open chips).
+ * the draft's id (the card learns it ran), the graph that ran (the card
+ * shows that one, edited or not, and Run again runs it: ranGraph), and the
+ * files the steps made (the reply keeps its click-to-open chips).
  */
 export function recordFlowOutcome(run: {
   sessionId: string;
   flowId: string | null;
   runId: string;
-  nodes: Array<{ id: string; abilityId: string }>;
+  nodes: PipelineNode[];
+  edges: PipelineEdge[];
   results: FlowStepResult[];
   status: "succeeded" | "failed" | "cancelled";
   artifacts: Array<{ type: string; path: string }>;
 }): string {
   const reply = flowOutcome(run.nodes, run.results, run.status);
+  const graph = ranGraph(run.nodes, run.edges, run.results);
+  const ran = { flowId: run.flowId, runId: run.runId, status: run.status, artifacts: run.artifacts };
+  // A trace field past MAX_FIELD is cut, and a cut one does not parse: the
+  // reopened card would lose that it ran, and the reply its files, along
+  // with the graph. A graph too long to keep whole (long scripts on a step
+  // can do it) is left out, and that card is the draft's steps again.
+  const whole = JSON.stringify({ ...ran, nodes: graph.nodes, edges: graph.edges });
+  const args = whole.length <= MAX_FIELD ? whole : JSON.stringify(ran);
   const startedAt = Date.now();
   try {
     recordTurn({
@@ -320,7 +397,7 @@ export function recordFlowOutcome(run: {
           seq: 0,
           kind: "harness",
           name: "flow_run",
-          args: JSON.stringify({ flowId: run.flowId, runId: run.runId, status: run.status, artifacts: run.artifacts }),
+          args,
           output: reply,
           error: null,
           durationMs: 0,

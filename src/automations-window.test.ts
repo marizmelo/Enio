@@ -32,15 +32,30 @@ describe("the Automations editor's window", () => {
     assert.match(made, /nodeIntegration: false/);
   });
 
-  test("what it hands back is one of two events by name, from that window only, to the main one", () => {
+  test("what it hands back is one of three events by name, from that window only, to the main one", () => {
     const names = [...main.match(/const TO_CHAT = new Set\(\[([^\]]+)\]\)/)![1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(names, ["enio:flow-edited", "enio:plan-edited"]);
+    assert.deepEqual(names, ["enio:flow-edited", "enio:plan-edited", "enio:flow-saved"]);
     assert.match(main, /if \(!fromAutomations\(event\) \|\| !TO_CHAT\.has\(name\) \|\| !mainWindow \|\| mainWindow\.isDestroyed\(\)\) return;/);
-    // The editor sends those two and nothing else, and no event of its own beside them.
+    // The editor sends those three and nothing else, and no event of its own beside them.
     assert.deepEqual([...editor.matchAll(/toChat\(windowed, "([^"]+)"/g)].map((m) => m[1]), names);
     assert.deepEqual([...editor.matchAll(/new CustomEvent\(([^,)]+)/g)].map((m) => m[1]), ["name"], "every event the editor raises goes through toChat");
     // What it was opened on is given to that window and to no other sender.
     assert.match(main, /ipcMain\.handle\("automations-draft", \(event\) => \{\s*if \(!fromAutomations\(event\)\) return null;/);
+  });
+
+  test("a save tells the plan's card its run was kept, and brings nothing forward", () => {
+    const card = read("desktop", "renderer", "src", "components", "widgets", "FlowWidget.jsx");
+    // Steps handed back take the person to the card; a save leaves them in
+    // the editor with what they saved.
+    const handler = main.slice(main.indexOf('ipcMain.on("automations-to-chat"'));
+    const stays = handler.indexOf('if (name === "enio:flow-saved") return;');
+    assert.ok(stays > 0 && stays < handler.indexOf("mainWindow.restore()") && stays < handler.indexOf("mainWindow.focus()"));
+    // Said only for a save that took a plan's run, naming the card and the run,
+    assert.match(editor, /if \(adopting && draft\?\.id\) toChat\(windowed, "enio:flow-saved", \{ id: draft\.id, runId: adopting \}\);/);
+    assert.match(editor, /\.\.\.\(adopting \? \{ adoptRunId: adopting \} : \{\}\)/);
+    // and the card lets go of that run and no other.
+    assert.match(card, /window\.addEventListener\("enio:flow-saved", onSaved\)/);
+    assert.match(card, /setRunId\(\(r\) => \(r === e\.detail\.runId \? null : r\)\)/);
   });
 
   test("a shell is still the main window's: the second window changes nothing about who a terminal answers", () => {

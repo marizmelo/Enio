@@ -227,8 +227,9 @@ function layout(nodes, edges) {
 /** The steps that use a connected account, and so can be told whose. */
 const ACCOUNT_STEPS = new Set(["read-email", "send-email", "calendar"]);
 
-/** Steps handed back to the card they came from. From the editor's own
- *  window the card is in another window, so the main process carries it. */
+/** Steps handed back to the card they came from, or word that a save kept
+ *  the card's run. From the editor's own window the card is in another
+ *  window, so the main process carries it. */
 const toChat = (windowed, name, detail) => {
   if (windowed && window.maple?.automationsToChat) window.maple.automationsToChat(name, detail);
   else window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -887,18 +888,24 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setError("");
     try {
       const graph = fromFlow();
+      const adopting = !current?.id && lastRunId ? lastRunId : null;
       const pipeline = await savePipeline({
         id: current?.id,
         name: trimmed,
         ...(composedFrom ? { description: composedFrom } : {}),
         // Saving right after a watched draft run brings that run along, so
         // the pipeline arrives already vouched — no ritual second run.
-        ...(!current?.id && lastRunId ? { adoptRunId: lastRunId } : {}),
+        ...(adopting ? { adoptRunId: adopting } : {}),
         ...graph,
       });
       // Whose it is does not change with a save.
       setCurrent((c) => ({ id: pipeline.id, name: pipeline.name, app: c?.app ?? null }));
       setLastRunId(null);
+      // A plan's run now vouches for this automation and for nothing else,
+      // so its card stops offering it: a second Save there would pass "run
+      // it once first" with no run behind it. A reopened card is told by
+      // the agent instead (store.ts).
+      if (adopting && draft?.id) toChat(windowed, "enio:flow-saved", { id: draft.id, runId: adopting });
       refresh();
       return pipeline;
     } catch (err) {

@@ -2063,8 +2063,10 @@ everything the editor draws with. Five things not to undo. Only the main
 window opens it, one at a time, and it goes when the main window goes.
 What crosses is by name and through the main process: the main window
 gives it what to open on (a draft from a reply, a plan's steps), and the
-editor hands steps back as one of the two events in `TO_CHAT`; a name not
-on that list is dropped. Nothing new runs anything: a plan still runs from
+editor hands steps back as one of two events in `TO_CHAT`, or tells a
+plan's card that a save kept its run, the third (`enio:flow-saved`), which
+brings no window forward: the person is still in the editor. A name not on
+that list is dropped. Nothing new runs anything: a plan still runs from
 its card with its approval. `fromWindow` still means the main window, so a
 shell is opened, typed into and read there only, and the second window is
 refused. And a changed plan is asked about once on the way out there too:

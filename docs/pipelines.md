@@ -363,18 +363,22 @@ where its answer arrives:
    step.
 2. **Edit**, if a step is wrong: the plan opens on the automation canvas,
    where you change a step's guidance, add or remove steps, or rewire them.
-   **Use in chat** brings the changed plan back to the card.
+   **Use in chat** brings the changed plan back to the card, its steps
+   listed in the order they will run.
 3. **Run** it from the card. Nothing runs before this, and every safety gate
    still applies inside each step. Each step ticks as its agent works, and
    **Stop** ends it at the next safe point.
-4. **Read the outcome** as the next reply in the thread: every step, the
-   agent that ran it, what that agent said, and the files it made. A step
+4. **Read the outcome** as the next reply in the thread: the steps in the
+   order they ran, each with the agent that ran it, what that agent said,
+   and the files it made. A step
    that failed says so, and so do the steps left waiting behind it. So does
    a step that finished without making the thing it was for, such as a
    document step that wrote no document. A follow-up message can build on
    that reply like any other.
 5. **Save** it from the card once it has run, if you want it again or on a
-   schedule. The run you just watched is what vouches for it.
+   schedule. The run you just watched is what vouches for it, and it
+   vouches once: after you save, the card offers Save again only once it
+   has run again.
 
 The automation window is for changing a plan and keeping it. A plan opened
 from a conversation is not run there, because its answer would never reach
@@ -386,8 +390,12 @@ agent are an ordinary turn, since one agent already does several things in a
 row. To ask for a plan outright, start the message with `plan:`. To skip one,
 start with `@` and an agent's name. `ENIO_FLOW_PLANS=0` turns this off.
 
-The card and the outcome both come back when you reopen the conversation,
-and the card remembers that it ran. An edit you did not run is not kept.
+The card and the outcome both come back when you reopen the conversation.
+The card remembers that it ran and holds the steps that ran last, your
+edits included, so **Run again** runs what it shows, and **Save** keeps
+them with that run as their proof, as it would have before you left. An
+edit you did not run is not kept: reopened, the card has the plan as it
+last ran, or as it was drafted if it never ran.
 
 ## Agents can run your automations
 

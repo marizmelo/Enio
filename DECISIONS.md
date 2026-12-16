@@ -4196,6 +4196,44 @@ one plan, one of which loses the answer); persisting an edit that was never
 run (the card would have to become a stored object with its own lifecycle,
 for a draft someone chose not to run).
 
+**Corrected (December 2026): reopened, the card is the plan that ran.** A
+plan edited on the canvas, a step added in front of the two drafted, and
+run, came back when its conversation was reopened as the two drafted steps
+marked as run, above an outcome of three; Run again would have sent the
+two. The card was rebuilt from the draft's record, and the edit had lived
+only in the card. The graph a run ran is now kept on its `flow_run` step
+(`ranGraph`), each step's settings whole rather than a list of named
+fields, because Run again sends what the card was given, and the reopened
+card takes the last run's graph in place of the draft's. It is kept with
+the run and not written onto the draft because the run is the record
+already written when a plan runs; an edit nobody ran is still not kept,
+for the reason above. A run recorded before this has no graph on its step
+and leaves the card the draft's steps, and so does a graph too long for a
+trace field (`MAX_FIELD`): a field past it is cut, a cut one does not
+parse, and the card would lose that it ran at all. The numbering was
+wrong as well: the canvas puts a step it adds at the end of the list
+wherever it is wired in, and the card and the outcome listed steps in
+stored order, so the step that ran first was numbered last. The outcome
+now follows the executor's results, a draft is sorted by
+`validatePipeline`'s order when it is composed, and the card sorts by a
+copy of that schedule (`lib/run-order.js`), since the window cannot
+import the agent's code;
+`flow.test.ts` holds the copy to the executor on four graphs. A reopened
+card also gets that run's id back, so Save adopts it as the live card's
+Save does, and only while no automation holds it: the restore reads
+`adoptRun`'s condition again, because a run already saved from the card
+would take a second automation past the canvas's "run it once first" with
+nothing vouching for it. A run recorded without its graph offers nothing
+to Save, since nothing says its steps are the card's. The card still on
+screen had the same hole, from before any of this: its Save went on
+offering a run the canvas had just saved. So a save that adopts a plan's
+run tells that card so (`enio:flow-saved`, a third event the editor's own
+window may send, which brings no window forward) and the card lets go of
+that run and no other, so a run made since can still be saved. Driven in
+the bundle in a plain browser against a scratch agent and a stand-in
+model; not in the Electron window, where that event crosses between two
+windows and was not seen to.
+
 **Not built, and when it would be worth it:**
 
 - **One-clause requests for two agents.** "email me a summary of today's

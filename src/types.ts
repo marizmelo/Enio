@@ -172,12 +172,18 @@ export type Widget =
    * A draft plan for a request that takes more than one agent (flow.ts).
    * Unlike `plan` above it is not stored server-side: the client holds the
    * graph, sends it back to run, and the outcome returns to the thread as
-   * a reply. `ran` is set on restore when the trace shows it already did.
+   * a reply. `ran` is set on restore when the trace shows it already did,
+   * and then `nodes` and `edges` are the graph that last ran (ranGraph),
+   * which an edit on the canvas may have changed, and `runId` is that run,
+   * for Save to adopt. A run recorded without its graph leaves the draft's
+   * steps and no `runId`. An edit that has not run is the card's alone, as
+   * a plan's is.
    */
   | {
       type: "flow";
       id: string;
       ran?: "succeeded" | "failed" | "cancelled";
+      runId?: string;
       request: string;
       nodes: Array<{ id: string; abilityId: string; title: string; agent: string; prompt: string }>;
       edges: Array<{ from: string; to: string }>;

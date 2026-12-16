@@ -1103,13 +1103,14 @@ ipcMain.handle("get-token", () => readToken());
  * name. The main window opens the editor, with or without something to
  * open it on: a draft from a reply, or a plan's steps to be changed. And
  * the editor hands steps back to the card they came from ("Use in
- * chat"), as one of the two events in TO_CHAT. Nothing is run by either:
- * a plan runs from its card, with its approval, as before.
+ * chat"), as one of two events in TO_CHAT, or tells a plan's card that a
+ * save kept its run, the third. Nothing is run by any of them: a plan
+ * runs from its card, with its approval, as before.
  */
 let automationsWindow = null;
 /** What the editor is to open on, held until its page asks for it. */
 let automationsDraft = null;
-const TO_CHAT = new Set(["enio:flow-edited", "enio:plan-edited"]);
+const TO_CHAT = new Set(["enio:flow-edited", "enio:plan-edited", "enio:flow-saved"]);
 const fromAutomations = (event) =>
   Boolean(automationsWindow && !automationsWindow.isDestroyed() && event.sender === automationsWindow.webContents);
 
@@ -1156,6 +1157,9 @@ ipcMain.handle("automations-draft", (event) => {
 ipcMain.on("automations-to-chat", (event, name, detail) => {
   if (!fromAutomations(event) || !TO_CHAT.has(name) || !mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send("automations-to-chat", name, detail);
+  // A save only tells the card its run was kept: the person is still in
+  // the editor, with what they saved, and stays there.
+  if (name === "enio:flow-saved") return;
   // The card that now holds the steps is in the conversation.
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();

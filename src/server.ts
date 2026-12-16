@@ -1372,6 +1372,7 @@ async function handle(
         flowId: typeof draft.flowId === "string" ? draft.flowId : null,
         runId: done.runId,
         nodes,
+        edges: draft.edges ?? [],
         results: stepResults,
         status: done.status,
         artifacts: made,

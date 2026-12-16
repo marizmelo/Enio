@@ -51,8 +51,10 @@ export interface TurnRecord {
   steps: StepRecord[];
 }
 
-/** Tool output can be huge; a trace database shouldn't grow without bound. */
-const MAX_FIELD = 20_000;
+/** Tool output can be huge; a trace database shouldn't grow without bound.
+ *  A field cut here is no longer JSON, so what has to be read back whole is
+ *  measured against this before it is written (flow.ts, recordFlowOutcome). */
+export const MAX_FIELD = 20_000;
 const clip = (s: string | null | undefined): string | null =>
   s == null ? null : s.length > MAX_FIELD ? s.slice(0, MAX_FIELD) + "\n[...truncated]" : s;
 
