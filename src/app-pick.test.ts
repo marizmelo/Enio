@@ -532,6 +532,10 @@ function scripted(replies: Reply[]) {
   const queue = [...replies];
   const asked: Array<{ messages: Array<{ role: string; content: unknown }>; tools: string[] }> = [];
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    // The embedding model is fetched through this stub too, on the first
+    // routed message, and would take a scripted reply for a file. Without
+    // embeddings the fast tier says nothing and the model routes.
+    if (/huggingface/.test(String(_url))) throw new Error("no network in tests");
     const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ function: { name: string } }> };
     asked.push({ messages: body.messages ?? [], tools: (body.tools ?? []).map((tool) => tool.function.name) });
     const next = queue.shift() ?? { content: "(done)" };
@@ -833,6 +837,64 @@ const call = async (name: string, args: Record<string, unknown>): Promise<{ text
   return typeof out === "string" ? { text: out } : (out as never);
 };
 const named = { id: "name", label: "Name", type: "text", required: true };
+
+describe("small talk, with an app whose example is a greeting", () => {
+  // The owner's MorningGlow, drafted from "an app that says good morning in
+  // a random language every morning", came with the example "good
+  // morning". From then on "how are we doing today?" went to the keeper,
+  // which asked which app it was for, and so did the next two messages.
+  before(() =>
+    make({
+      id: "morningglow",
+      name: "MorningGlow",
+      description: "Keeps your morning greetings.",
+      words: ["a morning greeting", "morning greetings"],
+      example: "good morning",
+      collections: [{ id: "morning_greetings", label: "Morning greetings", singular: "a morning greeting", plural: "morning greetings", fields: [{ id: "language", label: "language", type: "text" }] }],
+    }),
+  );
+  after(() => unmake("morningglow"));
+
+  test("a greeting is not a routing example, for either router; the other apps' examples are", () => {
+    const texts = keeper.appExamples().map((e) => e.text);
+    assert.equal(texts.includes("good morning"), false);
+    assert.ok(texts.length >= 2, "Contacts and Follow-ups still bring theirs");
+    const exemplars = routingExemplars(allSpecialists());
+    assert.equal(exemplars.some((e) => e.text === "good morning"), false);
+    assert.ok(exemplars.some((e) => e.specialist === "generalist" && /how are you/.test(e.text)), "small talk has an example of its own");
+  });
+
+  test("the question is asked once; a message after it that still says no app is answered", async () => {
+    const ROUTE_KEEPER = { content: '{"specialist": "keeper"}' };
+    const session = store.startSession();
+    // Routed to the keeper (the model router here; the fast tier, in the
+    // owner's window): asked, and how it was routed is on record.
+    const first = await say("Okay, how are we doing today?", [ROUTE_KEEPER], {}, registryOf(), [], session);
+    assert.match(first.reply, /^Which app is this for/);
+    assert.equal(first.asked.length, 1, "the router, and no other model");
+    const { turnsForSession } = await import("./memory/traces.js");
+    const [asked] = turnsForSession(session) as Array<{ steps: Array<{ name: string; args: string }> }>;
+    assert.equal(asked!.steps[0]!.name, "which_app");
+    assert.equal(JSON.parse(asked!.steps[0]!.args).route?.via, "model");
+
+    // Sent to the keeper by name, the question stands: the person chose it.
+    const byName = await say("show me everything", [], { specialist: "keeper" }, registryOf(), [], session);
+    assert.match(byName.reply, /^Which app is this for/);
+
+    // Routed to the keeper again, right after the question, naming no app:
+    // not asked a third time. A model answers it.
+    const again = await say("I just want to know how are you doing today?", [ROUTE_KEEPER, { content: "I'm doing well, thanks for asking." }], {}, registryOf(), [], session);
+    assert.equal(again.reply, "I'm doing well, thanks for asking.");
+    assert.notEqual(again.specialist, "keeper");
+    assert.deepEqual(again.widgets, [], "no card with the apps as buttons");
+
+    // And an answer that names the app is still the answer.
+    await say("show me everything", [], { specialist: "keeper" }, registryOf(), [], session);
+    const answer = await say("in MorningGlow", [ROUTE_KEEPER, { content: "Here are your morning greetings." }], {}, registryOf(), [], session);
+    assert.equal(answer.specialist, "keeper");
+    assert.deepEqual(answer.apps, [{ id: "morningglow", name: "MorningGlow" }]);
+  });
+});
 
 describe("a name that holds another app's, and an id that begins with another's", () => {
   before(() => {

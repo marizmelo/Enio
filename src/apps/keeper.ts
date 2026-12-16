@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { onlyGreets } from "../greeting.js";
 import { appsWithData, installedApps } from "./manifest.js";
 
 /**
@@ -64,10 +65,20 @@ export function keeperSpecialist(): KeeperSpecialist | null {
 
 /** One request per app that the keeper is the answer to, for both routers
  *  (specialists.ts, routing-fast.ts): an agent with no example is
- *  unreachable for anything ambiguous. */
+ *  unreachable for anything ambiguous.
+ *
+ *  Not one that is only a greeting. The owner's MorningGlow, drafted from
+ *  "an app that says good morning in a random language", came with the
+ *  example "good morning", and from then on the fast tier sent "how are
+ *  you?" and "how are we doing today?" to the keeper at a margin of 0.06 to
+ *  0.14, where the keeper asked which app the greeting was for. A greeting
+ *  is said to Enio whatever apps there are. Left out here and not where
+ *  the app is written: what the compiler writes for apps already made does
+ *  not move (versions.ts), and this also covers an example a person typed.
+ *  The app is still reached by its name and its words. */
 export function appExamples(): Array<{ text: string; specialist: string }> {
   if (!config.routingEnabled) return [];
   return appsWithData()
-    .filter((a) => a.manifest.example)
+    .filter((a) => a.manifest.example && !onlyGreets(a.manifest.example))
     .map((a) => ({ text: a.manifest.example!, specialist: KEEPER }));
 }

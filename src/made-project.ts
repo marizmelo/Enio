@@ -181,16 +181,7 @@ export function filesToReadFirst(folder: string, capChars: number, max = 4): str
   return taken;
 }
 
-/**
- * A message that is a greeting or an acknowledgement and nothing else: the
- * one kind of coder turn in a code project that is not about the code.
- * Closed and short on purpose. Reading the files for "thanks" costs a
- * second; not reading them for "fix it" or "still not loading CSS" is an
- * edit made blind, so anything this does not recognise is read for.
- */
-export function onlyGreets(text: string): boolean {
-  return /^\s*(?:hi|hello|hey|yo|thanks|thank you|thx|ty|ok|okay|great|nice|cool|good|perfect|awesome|got it|bye|good (?:morning|afternoon|evening|night))(?:\s+(?:there|enio|again|a lot|so much|very much))?\s*[.!]*\s*$/i.test(
-    text,
-  );
-}
+/** The one kind of coder turn in a code project that is not about the
+ *  code (greeting.ts says why it is closed). */
+export { onlyGreets } from "./greeting.js";
 

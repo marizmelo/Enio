@@ -3725,6 +3725,16 @@ for staleness.
   that names an app is still the answer to the question. When a reply
   repeats under a new model, read `turn_steps` for the turn before
   judging the model: `harness | which_app | 0 ms` was the whole of it.
+  It came back a week later for whole sentences ("Okay, how are we doing
+  today?", then two more), which the router routes and does not carry.
+  The owner's MorningGlow had the routing example "good morning", and the
+  fast tier sent all small talk to the keeper on it, at margins of 0.06
+  to 0.14. An app's example that is only a greeting is no routing example
+  (`appExamples`, read and not compiled, so apps already made are as they
+  were), small talk has a generalist example of its own, and the question
+  is never asked twice in a row to a routed message (`askedWhichAppLast`).
+  The question's trace step now carries how the route was decided, which
+  had to be worked out again from a copy of the apps this time.
 - The Models dialog's rows ran out of its right edge the day one model's
   description was longer than the dialog. Each description is one line cut
   with an ellipsis, the dialog is a grid, and a grid item is never

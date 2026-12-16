@@ -258,6 +258,11 @@ export const FAST_EXEMPLARS: RoutingExample[] = [
   // Advice about a hobby is not a request to operate it: "a good way to
   // learn the guitar" was nearest "play some music", by 0.097.
   { text: "what's a good way to get better at chess", specialist: "generalist" },
+  // Small talk had no exemplar, so it went to whatever was nearest: with an
+  // app whose example was "good morning", that was the keeper, which asked
+  // which app "how are we doing today?" was for. Without one, every agent
+  // scored within 0.02 of the next and the model decided.
+  { text: "hey, how are you doing today?", specialist: "generalist" },
 ];
 
 export interface Exemplar {

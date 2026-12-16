@@ -2002,6 +2002,13 @@ function conversationBlock(): string {
  * by matching tool results, and dropping them produces incoherent follow-ups.
  */
 
+/** Whether this conversation's last turn was the harness asking which app
+ *  a request is for, and nothing else. False when the trace cannot say. */
+function askedWhichAppLast(sessionId: string): boolean {
+  const before = lastTurnsCalled(sessionId, 1)?.[0];
+  return before?.steps.length === 1 && before.steps[0]!.kind === "harness" && before.steps[0]!.name === "which_app";
+}
+
 /**
  * A turn the harness answered itself, with no model: a question it asks,
  * or a part of the window it opens. Said, logged and traced like any
@@ -3241,11 +3248,24 @@ async function runTurnInner(
     // to and took the same card for the model being stuck. No model had
     // been asked. A message that did not choose the keeper and does not
     // say an app is an ordinary message, and the generalist's.
-    if (picked.kind === "ask" && carried) {
+    //
+    // Nor is the question asked twice in a row. A message right after it
+    // that still says no app is not an answer, and asked again it is the
+    // same loop with longer messages: the owner's "I just want to know how
+    // are you doing today?" got the question a third time, routed to the
+    // keeper by the fast tier agreeing with the conversation's last agent,
+    // which was the question. Told by the trace, as the turn after an
+    // unread alarm is; a lost trace leaves the question to be asked. Only
+    // for a routed message: one sent to the keeper by name chose it.
+    if (picked.kind === "ask" && (carried || (!overrides.specialist && askedWhichAppLast(sessionId)))) {
       specialistName = DEFAULT_SPECIALIST;
     } else if (picked.kind === "ask" && !overrides.assembled && !overrides.unattended) {
       setRecordScope(null);
-      return harnessTurn({ userInput, history, sessionId, handlers, reply: picked.reply, widget: picked.widget, specialist: KEEPER, name: "which_app", args: { request: userInput } });
+      // How the route was decided rides along, as it does on a turn the
+      // model answers: which tier sent a greeting here, at what margin,
+      // was otherwise not on record and had to be worked out again.
+      const how = overrides.specialist ? null : lastRouteDecision();
+      return harnessTurn({ userInput, history, sessionId, handlers, reply: picked.reply, widget: picked.widget, specialist: KEEPER, name: "which_app", args: { request: userInput, ...(how ? { route: how } : {}) } });
     }
     if (picked.kind === "app") turnApp = picked.app;
   }
