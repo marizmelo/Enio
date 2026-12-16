@@ -63,6 +63,20 @@ export const revisePlanSteps = (id, steps, instruction) =>
  *  stays waiting. */
 export const testPlanStep = (id, index, script, kind) =>
   call(`/plans/${id}/test`, { method: "POST", body: JSON.stringify({ index, script, kind }) });
+/**
+ * A step in an app on this computer (computer-step.ts on the agent). Each
+ * is a press in the editor. Write asks Enio's own model for the scripts
+ * and runs nothing; Try runs them now, on this computer, and is what lets
+ * a run do the same later; Tried asks whether the text as it stands is
+ * what ran. Write and Try answer `ok` with a reason rather than throwing,
+ * so a failed try still carries what each script said.
+ */
+export const writeComputerStep = (app, task, signal) =>
+  call("/pipelines/computer-step/write", { method: "POST", body: JSON.stringify({ app, task }), signal });
+export const tryComputerStep = (app, scripts) =>
+  call("/pipelines/computer-step/try", { method: "POST", body: JSON.stringify({ app, scripts }) });
+export const computerStepTried = (app, scripts) =>
+  call("/pipelines/computer-step/tried", { method: "POST", body: JSON.stringify({ app, scripts }) }).then((d) => d.tried === true);
 /** Mine the trace history for repeated tool sequences; returns unsaved
  *  drafts. Deliberately a POST the user triggers — it embeds real work. */
 export const suggestPipelines = () =>

@@ -13218,3 +13218,103 @@ agent and a stand-in model, at 800 and 375 wide).
 a line from a conversation, a terminal command, ordering lines by hand. Each
 becomes worth building when somebody asks for it in their own words; the
 first two need their own answer to who writes them.
+
+## A step in an app on this computer: tried once, run as written (December 2026)
+
+**The ask.** The owner, 15 December: "automation, steps for computer
+apps, pick an app and ask to perform a task". An automation could read
+this computer and run a saved safe script, but a step that does something
+in an app had nowhere to go. A plan written in a step was discarded,
+because a run has no approval sheet (the editor-and-engine entry above,
+which held script steps back until somebody agreed what vouching means
+for them).
+
+**What was asked, and the answers.** Two questions, both answered with the
+recommended choice. How does it run? *Tried once, run as written.* Enio's
+model writes the scripts in the editor, the person reads them, can change
+them, and presses Try. Every run after that runs exactly those scripts with
+no model asked, and only while "Run safe scripts automatically" is on.
+Where are they kept? *On the step.* They are part of the automation and
+not listed under Scripts, but the Scripts tab's switch still stops them.
+The three questions the earlier entry left open are answered by that.
+Vouching is a press that ran every script all the way through, kept as a
+mark of exactly that text for exactly that app. A schedule may run what was
+vouched. Saved scripts are untouched.
+
+**How it works.** **Use a computer app** (`COMPUTER_STEP`) carries the app
+(`computerApp`) and the scripts (`scripts`, plan steps) on the node. Writing
+is the operator in an assembled turn, offered `propose_plan` alone, in a
+hidden child session. The plan it proposes is read off the widget, settled
+as declined, and its steps returned to the editor. Trying is `tryScripts`
+behind its route. The mark is a sha256 of the app plus each script's kind
+and text, kept in `tried-scripts.json` in the machine state dir. A run is
+`runTriedScripts` at the top of `runNode`: no turn, no judging of work, the
+scripts' output as the step's reply, defanged.
+
+**Rejected:**
+- *A plan written at every run, waiting for a person.* A schedule at 3am
+  has nobody to show a card to, and a run that waits is a run that never
+  finishes. Offered, not chosen.
+- *The script saved as a recipe and the step naming it.* It would put the
+  step's text on the Scripts tab, where the matcher can offer it for a
+  chat request that happens to match, and an edit there would change an
+  automation nobody opened. Offered, not chosen.
+- *A model's script run with no try.* Never offered: "a plan the model has
+  just composed always goes to the approval sheet" is not negotiable by any
+  setting, and a try is that sheet here.
+- *Values from the step before put into a script.* The saved-script
+  lesson. One press would vouch for every value that ever arrives, and a
+  page read by the step before could choose what runs. What flows in is
+  not passed, and the step says so on its panel.
+- *Marking it tried by a digest the window works out.* The agent works out
+  the mark and keeps it. The window only asks whether the text as it
+  stands was tried, so there is no second copy of how a mark is made.
+- *The summary in the mark.* Renaming what a script does is not a change
+  to what runs, and the first version would have made a person try a
+  script again for fixing a typo in its label.
+- *The composer drafting one.* A step the composer can add is a step the
+  model picks. This one runs whatever was tried, so it is picked by a
+  person (`composerHidden`), and an automation holding one is not an
+  example for the composer.
+- *Reading the app's menus while writing.* The writing turn has
+  `propose_plan` alone. With `window_controls` and `menu_items` it could
+  write click steps by real names, but those read through the bridge and
+  can raise the Accessibility prompt on a press that was only "write".
+  Not measured either way.
+- *A cloud model writing it.* Enio's own model writes; the first version
+  has no send of its own, and "Write it again" is the way to a second
+  draft. A cloud writer would be a sixth send and its own entry.
+
+**Seen.** On the agent, with shell scripts run through the real
+`runScript`: a try notes only what ran all the way through. A run refuses
+scripts nobody tried, scripts changed by a character, the switch off and
+desktop control off, each with its own sentence. What a script prints
+reaches the next step defanged, and nothing from the step before reaches
+a script. The writing turn, with a scripted model, is offered the plan
+tool alone, runs nothing, leaves no plan waiting and no conversation in
+History, and refuses an alarm.
+
+Driven in the bundle in a plain browser against a scratch agent and a
+stand-in model that wrote two shell steps, at 1280 and 700 wide. The step
+is under This computer and its menu listed the 111 apps on disk. Write
+asked the model once, with the plan tool alone, and the plan it proposed
+was settled as declined in the editor's words. Try ran both scripts and
+the step said it was tried, and still said so after a reload, because the
+mark is the agent's. A run with the switch off failed in the step's own
+sentence; the step's button turned the switch on and the next run passed
+what the scripts printed to a Prompt step after it, with no model asked
+for the step itself. One character added was "Not tried as it stands" and
+a refused run; taken out again, it was tried. Saved, the automation kept
+the app and the scripts, opened again with both, and was stopped by the
+switch turned off on the Scripts tab. From a chat card: the step added in
+the editor, handed back with Use in chat, and run from the card, which
+wrote what the scripts printed into the conversation. Three things were
+found that way and changed: the last output took half the step's column
+and left the scripts a strip; at 700 wide the App menu, as wide as its
+longest app name, pushed the column out of the dialog; and the card did
+not say which app the step acts in.
+
+**Not seen:** the 4B writing scripts for a real task, and how often what
+it writes works the first time; an AppleScript step tried in a real app
+and then run on a schedule; the Electron window; 375 wide, where the
+editor does not fit for any step.

@@ -148,8 +148,10 @@ export function RecipesPanel({ open }) {
             {/* One switch for the machine, next to the per-recipe ones it
                 governs -- a checkbox that does nothing until this is on
                 should say so where it is ticked. It stays in THIS panel and
-                names what it covers: nothing on the Automations tab, and
-                nothing in Skills, is governed by it. */}
+                names what it covers. On the Automations tab it governs one
+                thing, a step in an app on this computer, whose scripts run
+                as they were tried (computer-step.ts); nothing in Skills is
+                governed by it. */}
             <label className="mb-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs">
               <input
                 type="checkbox"
@@ -177,7 +179,8 @@ export function RecipesPanel({ open }) {
                 <span className="text-foreground">Run safe scripts automatically</span>
                 <br />
                 <span className="text-muted-foreground">
-                  Only scripts on this tab that you ticked “safe”. A plan Enio has just
+                  Only scripts on this tab that you ticked “safe”, and the scripts you tried
+                  for a step of an automation in an app on this computer. A plan Enio has just
                   written always asks first, whatever this says.
                 </span>
               </span>

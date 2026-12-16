@@ -34,7 +34,7 @@ const r = await import("./apps/records.js");
 const x = await import("./apps/cross-index.js");
 const t = await import("./tools/records.js");
 const p = await import("./pipelines.js");
-const { ABILITIES, APP_STEP, APP_VIEW, APP_FIND, APP_ADD, APP_CHANGE, APP_DELETE, APP_RUN, IN_APP_STEPS, APP_NAMING_STEPS, HARNESS_STEPS, composableAbilityIds, getAbility } = await import("./abilities.js");
+const { ABILITIES, APP_STEP, APP_VIEW, APP_FIND, APP_ADD, APP_CHANGE, APP_DELETE, APP_RUN, COMPUTER_STEP, IN_APP_STEPS, APP_NAMING_STEPS, HARNESS_STEPS, composableAbilityIds, getAbility } = await import("./abilities.js");
 const { KEEPER, KEEPER_TOOLS } = await import("./apps/keeper.js");
 const { SPECIALISTS } = await import("./specialists.js");
 const { aboutItsRows } = await import("./apps/automation.js");
@@ -502,7 +502,7 @@ describe("the app steps a person picks by what they do", () => {
     }
     // The ones no model is asked for hold no work to judge.
     for (const id of HARNESS_STEPS) assert.equal(getAbility(id)!.work, undefined, id);
-    assert.deepEqual([...HARNESS_STEPS], [APP_VIEW, APP_DELETE, APP_RUN]);
+    assert.deepEqual([...HARNESS_STEPS], [APP_VIEW, APP_DELETE, APP_RUN, COMPUTER_STEP]);
   });
 
   test("a view is set only on the step that shows one", () => {

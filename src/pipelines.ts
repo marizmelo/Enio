@@ -11,6 +11,7 @@ import {
   APP_RUN,
   APP_STEP,
   APP_VIEW,
+  COMPUTER_STEP,
   IN_APP_STEPS,
   abilitySkill,
   composableAbilityIds,
@@ -20,7 +21,8 @@ import {
   type StepWork,
 } from "./abilities.js";
 import { asksToAct, requestsCompose, runTurn } from "./agent.js";
-import { listPendingPlans, settlePlan } from "./plans.js";
+import { listPendingPlans, settlePlan, type PlanStep } from "./plans.js";
+import { computerAppIssue, computerScriptsIssue, runTriedScripts } from "./computer-step.js";
 import { pickApp, tellsApp } from "./app-pick.js";
 import { appById } from "./apps/manifest.js";
 import { deleteNamedRow, discardStepForms, saveStepForm, type Wrote } from "./apps/step-write.js";
@@ -97,6 +99,20 @@ export interface PipelineNode {
    * composer's: the step asks no model at all.
    */
   view?: string;
+  /**
+   * The app on this computer a "Use a computer app" step is in, by the
+   * name `open -a` takes (computer-step.ts). Picked by the person from
+   * what is installed; the composer's schema has no such field.
+   */
+  computerApp?: string;
+  /**
+   * What that step runs: the scripts written for its task in the editor,
+   * read there and tried by the person, and run exactly as they stand.
+   * Whether they were tried is not kept here, where a request could set
+   * it: it is the digest of the text, noted on this computer by the press
+   * that ran it (computer-step.ts, wasTried).
+   */
+  scripts?: PlanStep[];
 }
 
 /** An app's id, as far as a step may carry one: the shape only. Whether
@@ -299,6 +315,17 @@ export function validatePipeline(
     }
     if (node.view !== undefined && ability.id !== APP_VIEW) {
       return { ok: false, reason: `Step ${node.id} is set to a view, and a "${ability.title}" step shows none.` };
+    }
+    // And for an app on this computer and its scripts: the shape here,
+    // whether they were tried when the step runs. Anywhere but on that
+    // step they are refused, not ignored: a script on a step that does not
+    // run one is text nobody would see and nobody could take off.
+    if (node.computerApp !== undefined || node.scripts !== undefined) {
+      if (ability.id !== COMPUTER_STEP) {
+        return { ok: false, reason: `Step ${node.id} carries a script, and a "${ability.title}" step runs none.` };
+      }
+      const issue = (node.computerApp !== undefined ? computerAppIssue(node.computerApp) : null) ?? (node.scripts !== undefined ? computerScriptsIssue(node.scripts) : null);
+      if (issue) return { ok: false, reason: `Step ${node.id} cannot be kept as it is. ${issue}` };
     }
   }
   const seen = new Set<string>();
@@ -540,6 +567,18 @@ export function exportPipelineSkill(pipelineId: string): { name: string; dir: st
     .join("\n");
 
   const purpose = pipeline.description || pipeline.name;
+  // The gates line says what is true of these steps: a step in an app on
+  // this computer asks nobody, because a person tried its scripts and
+  // allows tried scripts to run on their own.
+  const runsScripts = pipeline.nodes.some((n) => n.abilityId === COMPUTER_STEP);
+  const gates = runsScripts
+    ? `- A step in an app on this computer runs scripts the user tried, exactly as
+  they were tried, and only while the user lets safe scripts run on their own.
+  Every other step runs under its own approval gates (a written email waits for
+  the person to send it, desktop actions still propose plans), so triggering
+  this is safe to do directly.`
+    : `- Every step runs under its own approval gates (a written email waits for the person to send it, desktop
+  actions still propose plans), so triggering this is safe to do directly.`;
   const body = `---
 name: ${slug}
 description: >-
@@ -559,8 +598,7 @@ ${steps}
 
 ## Rules
 
-- Every step runs under its own approval gates (a written email waits for the person to send it, desktop
-  actions still propose plans), so triggering this is safe to do directly.
+${gates}
 - If run_pipeline answers that no pipeline has that name, it was renamed or
   deleted. Tell the user and stop — its refusal lists what IS available.
 `;
@@ -636,6 +674,11 @@ export function loadPipelineExamples(): PipelineExample[] {
   }
   for (const pipeline of listPipelines()) {
     if (!hasSuccessfulRun(pipeline.id)) continue;
+    // Not one with a step in an app on this computer: the composer writes
+    // words and never a script, and is not offered that step, so shown one
+    // it would copy an ability it cannot use, or the task as another kind
+    // of step that does something else.
+    if (pipeline.nodes.some((n) => n.abilityId === COMPUTER_STEP)) continue;
     byName.set(pipeline.name, {
       name: pipeline.name,
       // The compose prompt rides in description; a hand-built pipeline falls
@@ -1027,7 +1070,14 @@ export function applyChanges(
         delete next.account;
         delete next.app;
         delete next.view;
+        delete next.computerApp;
+        delete next.scripts;
       }
+      // A step in an app on this computer asked for something else in
+      // words: its scripts were written for the words it had, and kept they
+      // would go on doing that under a sentence that says otherwise. The
+      // step is written and tried again in the editor.
+      if (abilityId === COMPUTER_STEP && next.prompt !== was.prompt) delete next.scripts;
       nodes = nodes.map((n, i) => (i === at ? next : n));
       edges = edges.filter((e) => (e.from !== was.id && e.to !== was.id) || fits(e.from, e.to));
     } else if (change.op === "remove") {
@@ -1416,6 +1466,16 @@ export async function runPipeline(
     /** The app this step is in, once that is known: what its forms are put away from. */
     let inApp: { id: string; sessionId: string } | null = null;
     try {
+      // A step in an app on this computer runs the scripts a person tried,
+      // as they stand, with no model asked (computer-step.ts). Nothing that
+      // flowed in goes into them; what they print is what flows on. Here,
+      // in the one function every step goes through, so no caller can
+      // hand such a step to a model's turn instead.
+      if (ability.id === COMPUTER_STEP) {
+        const reply = await runTriedScripts(node.computerApp, node.scripts, { stopped: () => stopRequested.has(pipeline.id) });
+        artifacts.push({ type: "text", text: reply });
+        return { reply, artifacts, sources };
+      }
       // Each step starts from no account of its own. A name at the start
       // of an earlier step's prompt is kept on the session, and the run
       // has one session: without this, "check my work email" in step one

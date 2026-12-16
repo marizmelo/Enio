@@ -158,8 +158,9 @@ A *Control my computer* step can read (today's calendar, your reminders, what
 is on screen) and can run a script you saved and marked safe. A plan it writes
 on the spot needs your approval, and a run has nowhere to ask for it: that
 step **fails and says so**, and the plan is discarded. To have an automation
-do something on this computer, ask for it in a conversation, run the plan
-there, and save it as a script.
+do something in an app on this computer, use the step made for it,
+[**Use a computer app**](#a-step-in-an-app-on-this-computer): its scripts are
+written and tried in the editor, before any run.
 
 **A step is finished when it did its work, not when it stopped talking.** A
 calendar step asked to add something has to add it; a mail step asked for a
@@ -237,6 +238,51 @@ you say whose mailbox it reads or whose address it sends from.
 
 Each step starts fresh: an account named in one step's guidance applies to
 that step, not to the ones after it.
+
+### A step in an app on this computer
+
+**Use a computer app**, under **This computer**, does one thing in an app on
+this computer, the same way every time. Pick the app from the step's **App**
+menu, which lists what is in your Applications folders, and say what to do
+in it: *"make a note called Groceries with milk and eggs"*.
+
+Then press **Write the script**. Enio's own model writes the scripts for
+that, and they appear on the step: each one with what it does, what it runs
+as (AppleScript, Shell or Python) and its whole text. Writing runs nothing.
+Read them, change any of them, remove one or add one by hand. **Write it
+again** asks for new ones, and **Put the last ones back** returns the ones it
+replaced.
+
+**Try it now** runs them on this computer, now, in order, and stops at the
+first one that fails. What each one printed is shown under it. When every
+one ran all the way through, the step says **Tried on this computer**, and
+from then on every run of the automation runs exactly those scripts. No model
+is asked when it runs.
+
+A run runs them only when three things hold, and otherwise the step fails and
+says which:
+
+- **They are the scripts that were tried.** Change a character of one, the
+  order, what one runs as, or the app, and they are not tried any more. Try
+  them again. Renaming what a script does is not a change. Whether a script
+  was tried is kept on this computer only.
+- **"Run safe scripts automatically" is on.** It is the switch on the
+  **Scripts** tab, and this step obeys it at every run. The step offers to
+  turn it on, and says what else that lets run: the scripts you ticked safe
+  on that tab run without asking too.
+- **Desktop control is on.**
+
+Nothing from the steps before goes into the scripts, so what came before
+cannot change what runs. What the scripts print goes on to the next step;
+when they print nothing, the step says what it did ("Done in Notes: …"). A
+script that fails during a run fails the step with its name and what it
+said, and nothing after it runs.
+
+It is a step you add yourself. Enio does not put one into an automation it
+drafts, and changing the automation by describing the change can reword the
+step but not touch its scripts: new words drop them, to be written and tried
+again. Changing the words by hand keeps them, since you can see what they do.
+The scripts are kept on the step, not on the Scripts tab.
 
 ## Prompt steps
 
@@ -379,10 +425,11 @@ only: the built-in scripts are AppleScript, and a saved one needs desktop
 control, which is macOS only. A script saved from a plan is AppleScript, shell
 or Python; one written on the tab is AppleScript.)
 
-The switch that lets a vouched script run without asking lives on that tab and
-governs only that tab. Nothing on the Automations tab, and nothing in
-[Skills](skills.md), is covered by it — and a plan Enio has just written still
-goes to the approval sheet, whatever the switch says. See
+The switch that lets a vouched script run without asking lives on that tab. On
+the Automations tab it covers one thing, the scripts you tried for a
+[step in an app on this computer](#a-step-in-an-app-on-this-computer), and
+nothing in [Skills](skills.md) is covered by it — a plan Enio has just written
+still goes to the approval sheet, whatever the switch says. See
 [Controlling your computer](mac-control.md).
 
 ## Triggers

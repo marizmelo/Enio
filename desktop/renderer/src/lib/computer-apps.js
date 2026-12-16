@@ -89,6 +89,15 @@ export function storeFolder() {
   return store;
 }
 
+/**
+ * The apps in this computer's Applications folders, for a step of an
+ * automation to be in. Read off the disk, so looking asks macOS for no
+ * permission.
+ */
+export function installedApps() {
+  return call("/computer/apps/installed").then((d) => d.apps ?? []);
+}
+
 /** Open a path (alias grammar) in the editor in effect, or a named one. */
 export function openInEditor(path, line, editor) {
   return call("/computer/apps/open", { method: "POST", body: JSON.stringify({ path, line, editor }) });

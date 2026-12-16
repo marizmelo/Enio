@@ -58,7 +58,7 @@ import {
   listConversations,
   startSession,
 } from "./memory/store.js";
-import { ABILITIES, ABILITY_CATEGORIES, APP_RUN, IN_APP_STEPS, abilityAvailability } from "./abilities.js";
+import { ABILITIES, ABILITY_CATEGORIES, APP_RUN, COMPUTER_STEP, IN_APP_STEPS, abilityAvailability } from "./abilities.js";
 import { RESTORED_LINE, notAboutTheCanvas } from "./note-home.js";
 import {
   adoptRun,
@@ -576,6 +576,9 @@ async function handle(
         // "in" for a step in an app, "runs" for the one that runs what an
         // app does), and no box for words when no model reads any.
         namesApp: a.id === APP_RUN ? "runs" : IN_APP_STEPS.includes(a.id) ? "in" : null,
+        // A step in an app on this computer: an app picked from what is
+        // installed, and the scripts written for its task (computer-step.ts).
+        runsScripts: a.id === COMPUTER_STEP,
         takesWords: a.promptTemplate !== "",
         requiredFlag: a.requiredFlag ?? null,
         setup: a.setup ?? null,

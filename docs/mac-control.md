@@ -20,7 +20,7 @@ They answer different questions, and they are deliberately not one switch.
 | | Question it answers | Default |
 |---|---|---|
 | **Desktop control** | May it change anything at all? | off |
-| **Run safe scripts automatically** | May a *vouched* script run without asking? | off |
+| **Run safe scripts automatically** | May a *vouched* script, or a step of an automation you tried, run without asking? | off |
 
 The first is one deliberate click: pick **Control my computer** (or **Screenshot**)
 on the launcher and press **Enable desktop control**. The consent is recorded
@@ -49,8 +49,9 @@ content it reads, so the ability to reach your apps is something you grant,
 never something that ships pre-granted.
 
 {: .warning }
-Auto-run applies **only to scripts you personally ticked "safe"**. A plan Enio
-has just written always goes to the approval sheet, whatever that switch says.
+Auto-run applies **only to what you personally marked safe**: a script you
+ticked, and the scripts you tried for a step of an automation. A plan Enio has
+just written always goes to the approval sheet, whatever that switch says.
 That line is not negotiable by any setting.
 
 ## What works without any flag
@@ -418,6 +419,24 @@ they are the same kind of thing: something that *runs*, picked by name from a
 list you curate. [Skills](skills.md) — know-how in words, which informs but
 cannot act — get their own button instead. Two surfaces, one line between
 them: one acts, the other advises.
+
+## In an automation
+
+An automation can do something in an app on this computer with the step
+**Use a computer app**: pick the app, say what to do in it, and Enio's model
+writes the scripts in the editor, where you read them, change them and press
+**Try it now**. Every run after that runs exactly the scripts that were
+tried, asks no model, and runs them only while desktop control and **Run
+safe scripts automatically** are both on. A script changed since it was
+tried does not run until it is tried again. See
+[Automations](pipelines.md#a-step-in-an-app-on-this-computer).
+
+**Why only the address varies.** A saved script runs the text that ran, every
+time. One press vouching for a script with a blank in it ("delete the files
+older than *N* days", "download *this* and open it") would vouch for values
+nobody saw run, so there is no such blank. A browser takes any address because
+the one step that shows a page is Enio's own, and it does nothing but show the
+page.
 
 ## When something is refused
 

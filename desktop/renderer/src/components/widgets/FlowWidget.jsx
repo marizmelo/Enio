@@ -40,7 +40,10 @@ export function FlowWidget({ id, request, nodes = [], edges = [], ran = null, se
 
   useEffect(() => {
     const shape = (g) =>
-      JSON.stringify([g.nodes.map((n) => [n.id, n.abilityId, n.prompt, n.account ?? ""]), (g.edges ?? []).map((x) => [x.from, x.to])]);
+      JSON.stringify([
+        g.nodes.map((n) => [n.id, n.abilityId, n.prompt, n.account ?? "", n.app ?? "", n.view ?? "", n.computerApp ?? "", JSON.stringify(n.scripts ?? [])]),
+        (g.edges ?? []).map((x) => [x.from, x.to]),
+      ]);
     const onEdited = (e) => {
       if (e.detail?.id !== id || !Array.isArray(e.detail.nodes) || e.detail.nodes.length === 0) return;
       const next = { nodes: e.detail.nodes, edges: e.detail.edges ?? [] };
@@ -78,13 +81,19 @@ export function FlowWidget({ id, request, nodes = [], edges = [], ran = null, se
     try {
       await runDraft(
         {
-          // The account a step was set to on the canvas rides along, or a
-          // plan edited there and run here would run without it.
+          // What a step was set to on the canvas rides along, or a plan
+          // edited there and run here would run without it: the account,
+          // the app and view of a step in one of Enio's apps, and the app
+          // and tried scripts of a step in an app on this computer.
           nodes: graph.nodes.map((n) => ({
             id: n.id,
             abilityId: n.abilityId,
             prompt: n.prompt,
             ...(n.account ? { account: n.account } : {}),
+            ...(n.app ? { app: n.app } : {}),
+            ...(n.view ? { view: n.view } : {}),
+            ...(n.computerApp ? { computerApp: n.computerApp } : {}),
+            ...(n.scripts ? { scripts: n.scripts } : {}),
           })),
           edges: graph.edges,
           // Names the conversation, so the server writes the outcome into it.
@@ -224,6 +233,9 @@ export function FlowWidget({ id, request, nodes = [], edges = [], ran = null, se
                   {/* The guidance, when it is not the text already shown above. */}
                   {edited && !s ? (
                     <span className="block truncate text-muted-foreground" title={n.prompt}>
+                      {/* A step in an app on this computer acts in that app:
+                          the canvas names it, and so does the card. */}
+                      {n.computerApp ? `${n.computerApp}: ` : ""}
                       {n.prompt}
                     </span>
                   ) : null}

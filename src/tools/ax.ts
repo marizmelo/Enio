@@ -317,15 +317,13 @@ export function resolveApp(
 }
 
 /**
- * Every app on disk, by the name `open -a` accepts.
- *
- * The closed list open_app chooses from. Scanned rather than typed for the
- * same reason the model-switch list is: a name with a typo in it should be
- * refused against what actually exists, not attempted. The running-process
- * list is folded in because an app launched from a non-standard location is
- * still openable by name once running.
+ * The apps in the folders apps are installed in, by the name `open -a`
+ * accepts, and nothing else. No process list: that is a question put to
+ * System Events, which macOS answers with a permission prompt the first
+ * time, and a list a person picks from (a step of an automation in an app
+ * on this computer) must not raise one by being opened.
  */
-export async function installedApps(): Promise<string[]> {
+export async function appsOnDisk(): Promise<string[]> {
   const { readdirSync } = await import("node:fs");
   const { homedir } = await import("node:os");
   const names = new Set<string>();
@@ -346,6 +344,20 @@ export async function installedApps(): Promise<string[]> {
       /* A missing directory contributes nothing. */
     }
   }
+  return [...names].sort();
+}
+
+/**
+ * Every app on disk, by the name `open -a` accepts.
+ *
+ * The closed list open_app chooses from. Scanned rather than typed for the
+ * same reason the model-switch list is: a name with a typo in it should be
+ * refused against what actually exists, not attempted. The running-process
+ * list is folded in because an app launched from a non-standard location is
+ * still openable by name once running.
+ */
+export async function installedApps(): Promise<string[]> {
+  const names = new Set<string>(await appsOnDisk());
   try {
     for (const name of await runningApps()) names.add(name);
   } catch {

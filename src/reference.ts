@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ABILITIES, ABILITY_CATEGORIES, HARNESS_STEPS, PORT_TYPES, type Ability } from "./abilities.js";
+import { ABILITIES, ABILITY_CATEGORIES, COMPUTER_STEP, HARNESS_STEPS, PORT_TYPES, type Ability } from "./abilities.js";
 import { KEEPER, KEEPER_TOOLS } from "./apps/keeper.js";
 import { DESIGN_TYPES, DESIGN_TYPE_LABELS, TEMPLATES } from "./apps/design.js";
 import { projectRoot } from "./config.js";
@@ -82,13 +82,13 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   conversations: "Past conversations, their messages and attachments, and the account one uses.",
   projects: "Projects: making, changing, opening, attaching folders.",
   project: "The project open now, and closing it.",
-  pipelines: "Automations: saving, drafting from words, revising, running, stopping, past runs.",
+  pipelines: "Automations: saving, drafting from words, revising, running, stopping, past runs, and writing and trying the scripts of a step in an app on this computer.",
   tasks: "Schedules, the machinery under an automation's schedule.",
   commands: "Shell commands still running in the background: a list and a stop.",
   mcp: "MCP servers. Every write rebuilds the tool registry.",
   accounts: "Connected accounts.",
   apps: "Enio's own apps: rows, forms waiting to be saved, drafts, changes, versions, what an app does by itself.",
-  computer: "The apps on this computer that open a file.",
+  computer: "The apps on this computer that open a file, and the ones a step of an automation may be in.",
   assets: "What Enio made, each with the request that made it.",
   avatar: "The face: the 3D head's file, the photo faces a person made and their pictures, which one is shown, the face builder's page, and the prompts for a face's pictures with the press that has an image provider make one.",
   data: "A person's own data: what is here by group, an export of the ticked groups to a zip, the review of a zip, and a load from one. The main key only; a device's key is refused.",
@@ -278,6 +278,7 @@ const WORK_WHEN: Record<NonNullable<Ability["work"]>[number]["when"], string> = 
 };
 
 function work(ability: Ability): string {
+  if (ability.id === COMPUTER_STEP) return "the scripts a person tried, run as they stand";
   if (HARNESS_STEPS.includes(ability.id)) return "done by the harness";
   if (!ability.work?.length) return "its reply";
   return ability.work.map((w) => `${w.tools.length > 1 ? "one of " : ""}${codes(w.tools)}${WORK_WHEN[w.when]}`).join("; and ");
@@ -288,6 +289,7 @@ function stepNote(a: Ability): string {
   if (a.future) notes.push("not built yet");
   if (a.launcherHidden) notes.push("not a launcher tile");
   if (a.composerHidden) notes.push("picked by a person, never composed");
+  if (a.id === COMPUTER_STEP) notes.push(`its scripts written by ${code(a.specialist)} in the editor; runs only while safe scripts may run on their own`);
   if (a.requiredFlag === "desktopEnabled") notes.push("needs desktop control turned on");
   if (a.requiredFlag === "browserAct") notes.push("needs clicking on web pages turned on");
   if (a.requiredServer) notes.push(`needs the ${a.requiredServer} MCP server`);
@@ -296,7 +298,7 @@ function stepNote(a: Ability): string {
 
 function stepsSection(): string {
   const parts = [
-    "A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply. Three steps ask no agent: the harness shows a view, deletes a named row, and runs what an app does.",
+    "A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply. Four steps ask no agent when they run: the harness shows a view, deletes a named row, runs what an app does, and runs the scripts a person tried for a step in an app on this computer, which the operator wrote in the editor.",
     "",
     `What flows between steps is one of: ${codes(PORT_TYPES)}.`,
   ];

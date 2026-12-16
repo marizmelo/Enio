@@ -585,8 +585,69 @@ still stored in `plans`, still run only by `POST /plans/:id/approve`, and
 still held to desktop control and one-shot approval. Nothing in the editor
 runs, saves or schedules a plan, and a script node must never reach the
 automation executor: that would be scripts running with no approval sheet.
-Making script steps real automation steps is a design of its own
-(DECISIONS.md), not a shortcut to take from the editor.
+Scripts in an automation came later as a design of their own, a step with
+its own vouching (next entry). It is not a plan's script node let through,
+and a plan's steps are not turned into one.
+
+**A step in an app on this computer runs what a person tried, as it
+stands.** The owner asked for "steps for computer apps: pick an app and
+ask to perform a task", and on 15 December 2026 picked how it runs:
+written in the editor, tried once, run as written, kept on the step. Two
+others were offered and not chosen. One was a plan written at every run
+for a person to approve, which a run has no sheet to show. The other was
+a script kept as a saved script. A model's script running with no press
+behind it was never offered ("Auto-run applies only to recipes a person
+marked safe"). **Use a computer app** (`COMPUTER_STEP` in `abilities.ts`,
+`src/computer-step.ts`) works like this. A person picks an app off the
+disk (`appsOnDisk`, which asks System Events nothing, so the menu is no
+permission prompt) and says the task. **Write the script** asks the
+operator for one `propose_plan` call (`writeComputerStep` in
+`computer-step-write.ts`) and shows its steps on the step. **Try it now**
+runs them and, when every one ran, keeps a mark of them in the machine
+state dir (`tried-scripts.json`). Eight things not to undo. A run asks no
+model. The executor runs the stored scripts (`runTriedScripts`) only when
+three things hold: the mark of exactly those scripts for that app is kept,
+auto-run is on, and desktop control is on. Otherwise it fails and says
+which. Each is asked at every run, never read off a save. The mark is the
+app plus each script's kind and text, and not its summary, so a renamed
+script stays tried and a changed character does not. Nothing that flowed
+in goes into a script. This is the saved-script lesson: one press must not
+vouch for values nobody saw run. What the scripts print flows out,
+defanged where it is made (`replyOf`, `failureOf`), because it reaches the
+next step's prompt, and a failed run reaches a conversation, without
+passing `executeCall`. Only a person's press tries. `tryScripts` and the
+mark's writer are named by the route and nothing else, and
+`computer-step.test.ts` walks the sources for it. A try needs desktop
+control, as approving a plan does. Whoever holds the bearer token can try,
+which runs what the request carries; `docs/remote-access.md` says so.
+Writing runs nothing and leaves nothing waiting. The turn is `assembled`,
+so no shortcut that acts on a chat message fires: an app asked for is not
+opened, no alarm is set, no greenlit script runs. It is offered
+`propose_plan` alone, because `mac_recipe` would run a safe script and
+`open_app` opens. It runs in a hidden child session. The plans it proposed
+are settled at once as declined, in the editor's words
+(`WRITTEN_FOR_STEP`), and only those: the plan session is one variable for
+the process. A plan with a `source` is refused, because the harness
+compiled it for one moment or one request. The step is a person's: the
+composer is never offered it (`composerHidden`), an app's automation may
+not hold it (`APP_SCOPE`), and an automation holding one teaches the
+composer nothing (`loadPipelineExamples`). A described change that rewords
+it drops its scripts (`applyChanges`), because a review row cannot show
+them; the person's own typing keeps them, because the panel shows them.
+The Scripts tab's switch governs it, and that tab says so. The step offers
+to turn the switch on, saying what else that lets run, as the greenlight
+card does. A tried mark is this computer's. It is machine state, so it is
+not exported and not loaded, and an automation loaded elsewhere is tried
+again there. `run_pipeline` and a schedule both run a vouched automation
+holding one with nobody there. That is the point of it, and it is the rule
+a safe saved script already had. Run on the agent with shell scripts
+through the real `runScript` and a scripted model writing, and driven in
+the bundle in a plain browser against a scratch agent and a stand-in model,
+at 1280 and 700 wide: written, tried, refused with the switch off, run with
+what it printed passed on, refused for one changed character, saved and
+opened again, and run from a chat card. Not seen: the 4B writing scripts
+for a task, an AppleScript step tried and then run on a schedule, and the
+Electron window.
 
 **A note with nowhere said is asked about; a note in Enio's notes is
 written by the model and placed by the harness.** "Write a note with my
@@ -2600,6 +2661,8 @@ src/
   machine.ts      what is on this computer, job by job, and what Enio can do with each
   llama-runtime.ts  the second runtime Enio starts and stops: llama.cpp's server, for the catalogue entries that say so
   computer-apps.ts  the apps on this computer that open a file (the editor picker)
+  computer-step.ts  a step in an app on this computer: the tried mark, a try, a run of what was tried
+  computer-step-write.ts  the operator writing a step's scripts in the editor; runs nothing
   app-pick.ts     which of Enio's apps a turn is in; told or asked
   account-call.ts one call to a connected account, by script or by sign-in
   google-api.ts   the sign-in route: the script's operations, from Google's own services

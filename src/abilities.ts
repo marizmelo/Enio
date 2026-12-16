@@ -137,8 +137,18 @@ export const IN_APP_STEPS: readonly string[] = [APP_STEP, APP_VIEW, APP_FIND, AP
 /** The steps that name an app at all: those, and the one that runs what an
  *  app does, which is not in the app and is no part of an app's own. */
 export const APP_NAMING_STEPS: readonly string[] = [...IN_APP_STEPS, APP_RUN];
+/**
+ * The step in an app on this computer (Notes, Safari, Music): what it
+ * runs is a script written for its task in the editor, read and tried
+ * there by a person, and run as it is from then on (computer-step.ts).
+ * Named here because the executor runs it with no model asked, and the
+ * node carries what no other step does: the app by its name on disk and
+ * the scripts themselves.
+ */
+export const COMPUTER_STEP = "computer-app";
+
 /** The steps the harness does itself, with no model asked. */
-export const HARNESS_STEPS: readonly string[] = [APP_VIEW, APP_DELETE, APP_RUN];
+export const HARNESS_STEPS: readonly string[] = [APP_VIEW, APP_DELETE, APP_RUN, COMPUTER_STEP];
 
 export interface StepWithholds {
   when: "always" | "no-change-asked" | "no-open-asked" | "told" | "not-told";
@@ -319,6 +329,40 @@ export const ABILITIES: Ability[] = [
     ],
     withholds: { when: "no-open-asked", tools: ["open_app"] },
     requiredFlag: "desktopEnabled",
+    setup: {
+      summary: "Desktop control is off until you opt in.",
+      steps: [
+        "Click Enable desktop control below (or set ENIO_DESKTOP=1).",
+        "macOS will still ask for Automation access per app.",
+      ],
+      docs: "docs/mac-control.md",
+    },
+  },
+  {
+    // An app on this computer, picked from what is installed, and a task in
+    // it. Its agent writes a script for the task in the editor, where the
+    // person reads it, can change it, and tries it; a run then runs that
+    // script as it stands, with no model asked, and only once it has run
+    // all the way through when tried (computer-step.ts). A plan the model
+    // composes during a run would have nobody to approve it, which is why
+    // "Control my computer" fails a step that writes one; here the writing
+    // happens where somebody is. The owner chose this over a run that
+    // waits for an approval (December 2026, DECISIONS.md).
+    // Not a launcher tile (in a conversation the operator does this) and
+    // not offered to the composer, which writes words and never a script.
+    id: COMPUTER_STEP,
+    title: "Use a computer app",
+    category: "computer",
+    description: "Pick an app on this computer and say what to do in it. Enio writes the script, you try it once, and every run does exactly that.",
+    icon: "mouse-pointer-click",
+    specialist: "operator",
+    promptTemplate: "___",
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["propose_plan"],
+    requiredFlag: "desktopEnabled",
+    launcherHidden: true,
+    composerHidden: true,
     setup: {
       summary: "Desktop control is off until you opt in.",
       steps: [

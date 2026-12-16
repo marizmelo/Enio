@@ -24,6 +24,7 @@ import {
   Inbox,
   LayoutGrid,
   Loader2,
+  MousePointerClick,
   Pencil,
   PencilLine,
   Search,
@@ -72,6 +73,7 @@ import { ChangeProposal } from "@/components/ChangeProposal";
 import { clearSchedule, listTasks, setSchedule } from "@/lib/tasks";
 import { DAY_NAMES, composeSchedule, describeSchedule, parseSchedule } from "@/lib/schedule";
 import { RecipesPanel } from "@/components/RecipesPanel";
+import { ComputerStepPanel, stopComputerWrites } from "@/components/ComputerStepPanel";
 
 const ICONS = {
   "pencil-line": PencilLine,
@@ -93,6 +95,7 @@ const ICONS = {
   pencil: Pencil,
   trash: Trash2,
   play: Play,
+  "mouse-pointer-click": MousePointerClick,
 };
 
 const STATUS_RING = {
@@ -125,6 +128,7 @@ function AbilityNode({ data, selected }) {
         <span className="truncate text-xs font-medium">{data.title}</span>
       </div>
       <p className="mt-1 line-clamp-2 text-[10px] leading-tight text-muted-foreground">
+        {data.computerApp ? `${data.computerApp}: ` : ""}
         {data.prompt}
       </p>
       <Handle type="source" position={Position.Right} className="!bg-muted-foreground" />
@@ -302,6 +306,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   }, [refit]);
   const leaveCanvas = useCallback(() => {
     canvasToken.current += 1;
+    // A script being written for a step of this canvas is for nobody now.
+    stopComputerWrites();
     setPaletteNote("");
     setLeaving(false);
     setProposal(null);
@@ -328,6 +334,19 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const counter = useRef(0);
+  /** Changes one step's data, for a press whose answer comes later. Once the
+   *  canvas has been left the answer is for a canvas nobody has open, and an
+   *  id like "n1" may be another automation's step by then. */
+  const stepPatcher = useCallback((id) => {
+    const token = canvasToken.current;
+    return (fields) => {
+      if (canvasToken.current !== token) return;
+      setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...fields } } : n)));
+    };
+  }, []);
+  useEffect(() => {
+    if (!open) stopComputerWrites();
+  }, [open]);
 
   const byId = useMemo(() => new Map(abilities.map((a) => [a.id, a])), [abilities]);
   // The connected accounts, for the picker on a step that uses one. Asked
@@ -467,6 +486,10 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
             account: n.account,
             app: n.app,
             view: n.view,
+            // A step in an app on this computer: which app, and the
+            // scripts that were written and tried for it.
+            computerApp: n.computerApp,
+            scripts: n.scripts,
             status: null,
           },
         })),
@@ -503,7 +526,17 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   useEffect(() => {
     if (!open || !draft?.nodes?.length) return;
     toFlow(
-      draft.nodes.map((n) => ({ id: n.id, abilityId: n.abilityId, prompt: n.prompt, account: n.account, app: n.app, view: n.view, position: undefined })),
+      draft.nodes.map((n) => ({
+        id: n.id,
+        abilityId: n.abilityId,
+        prompt: n.prompt,
+        account: n.account,
+        app: n.app,
+        view: n.view,
+        computerApp: n.computerApp,
+        scripts: n.scripts,
+        position: undefined,
+      })),
       draft.edges ?? [],
     );
     setComposedFrom(draft.request ?? "");
@@ -537,6 +570,12 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         // automation: there the step is in that app, whatever it says.
         ...(n.data.app && !current?.app ? { app: n.data.app } : {}),
         ...(n.data.view ? { view: n.data.view } : {}),
+        ...(n.data.computerApp ? { computerApp: n.data.computerApp } : {}),
+        // The scripts as the panel holds them, and nothing the panel keeps
+        // beside them: whether one is being tried is not part of the step.
+        ...(Array.isArray(n.data.scripts) && n.data.scripts.length > 0
+          ? { scripts: n.data.scripts.map((st) => ({ summary: st.summary ?? "", script: st.script ?? "", kind: st.kind ?? "applescript" })) }
+          : {}),
         position: n.position,
       })),
       edges: edges.map((e) => ({ from: e.source, to: e.target })),
@@ -560,6 +599,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         ...(n.account ? { account: n.account } : {}),
         ...(n.app ? { app: n.app } : {}),
         ...(n.view ? { view: n.view } : {}),
+        ...(n.computerApp ? { computerApp: n.computerApp } : {}),
+        ...(n.scripts ? { scripts: n.scripts } : {}),
         title: byId.get(n.abilityId)?.title ?? n.abilityId,
       })),
       edges: g.edges,
@@ -1069,6 +1110,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   const selectedKind = selected ? byId.get(selected.data.abilityId) : null;
   const stepApps = appsForStep(selectedKind, ownApps);
   const stepViewApp = selected ? (ownApps.find((a) => a.id === (current?.app?.id ?? selected.data.app)) ?? null) : null;
+  // A step's scripts being written or tried: a run now would run what is
+  // there before the answer, and a save would keep it.
+  const stepBusy = nodes.some((n) => n.data?.writing || n.data?.trying);
 
   const deleteConfirmed = async () => {
     const target = confirmDelete;
@@ -1689,7 +1733,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
               </ReactFlow>
             </div>
 
-            <div className={`flex shrink flex-col gap-2 ${planEdit ? "w-[min(20rem,38%)]" : "w-56"}`}>
+            <div
+              className={`flex min-w-0 shrink flex-col gap-2 ${planEdit || selectedKind?.runsScripts ? "w-[min(20rem,38%)]" : "w-56"}`}
+            >
               {selected && selected.type === "script" ? (
                 <>
                   <div className="flex items-center justify-between gap-1">
@@ -1786,25 +1832,31 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                       <X className="size-3.5" />
                     </button>
                   </div>
-                  <Textarea
-                    className={cn("min-h-28 flex-1 text-xs", selectedKind?.takesWords === false && "hidden")}
-                    value={selected.data.prompt}
-                    disabled={running}
-                    placeholder={
-                      selected.data.abilityId === "app-delete"
-                        ? "Which row? Write its whole name out: Delete Tom Reed."
-                        : "What should this step do? Guidance in plain words — the agent keeps its own tools."
-                    }
-                    onChange={(e) =>
-                      setNodes((ns) =>
-                        ns.map((n) =>
-                          n.id === selected.id
-                            ? { ...n, data: { ...n.data, prompt: e.target.value } }
-                            : n,
-                        ),
-                      )
-                    }
-                  />
+                  {selectedKind?.runsScripts ? (
+                    // A step in an app on this computer: its app, its task,
+                    // the scripts written for it and the press that tries them.
+                    <ComputerStepPanel key={selected.id} node={selected} running={running} patcher={stepPatcher} />
+                  ) : (
+                    <Textarea
+                      className={cn("min-h-28 flex-1 text-xs", selectedKind?.takesWords === false && "hidden")}
+                      value={selected.data.prompt}
+                      disabled={running}
+                      placeholder={
+                        selected.data.abilityId === "app-delete"
+                          ? "Which row? Write its whole name out: Delete Tom Reed."
+                          : "What should this step do? Guidance in plain words — the agent keeps its own tools."
+                      }
+                      onChange={(e) =>
+                        setNodes((ns) =>
+                          ns.map((n) =>
+                            n.id === selected.id
+                              ? { ...n, data: { ...n.data, prompt: e.target.value } }
+                              : n,
+                          ),
+                        )
+                      }
+                    />
+                  )}
                   {ACCOUNT_STEPS.has(selected.data.abilityId) ? (
                     <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                       Account
@@ -1927,7 +1979,14 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                     </label>
                   ) : null}
                   {selected.data.reply ? (
-                    <div className="min-h-0 flex-1 overflow-y-auto rounded-md border bg-muted/40 p-2">
+                    <div
+                      className={cn(
+                        "min-h-0 flex-1 overflow-y-auto rounded-md border bg-muted/40 p-2",
+                        // Beside a computer step's scripts, which need the
+                        // room: given half the column, they were a strip.
+                        selectedKind?.runsScripts && "max-h-28 flex-none",
+                      )}
+                    >
                       {/* The Undo is beside the heading and not under the
                           text: this box is a few lines tall and scrolls,
                           and under the account of a row it was out of
@@ -1997,7 +2056,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                   onChange={(e) => setName(e.target.value)}
                 />
                 {fromChat ? (
-                  <Button size="sm" className="gap-1" disabled={busy || nodes.length === 0} onClick={useInChat}>
+                  <Button size="sm" className="gap-1" disabled={busy || stepBusy || nodes.length === 0} onClick={useInChat}>
                     <Check className="size-3.5" /> Use in chat
                   </Button>
                 ) : running ? (
@@ -2005,14 +2064,14 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                     <Square className="size-3.5" /> Stop
                   </Button>
                 ) : (
-                  <Button size="sm" className="gap-1" disabled={busy || nodes.length === 0} onClick={run}>
+                  <Button size="sm" className="gap-1" disabled={busy || stepBusy || nodes.length === 0} onClick={run}>
                     <Play className="size-3.5" /> Run
                   </Button>
                 )}
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busy || running || nodes.length === 0 || (!current?.id && !hasRun)}
+                  disabled={busy || running || stepBusy || nodes.length === 0 || (!current?.id && !hasRun)}
                   title={
                     !current?.id && !hasRun
                       ? "Run it once first — an automation is saved after you've seen it work"

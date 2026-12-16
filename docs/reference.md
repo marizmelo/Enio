@@ -109,7 +109,7 @@ A tool held by no agent is not offered on a routed turn. Tools from an MCP serve
 
 Read from `src/abilities.ts`.
 
-A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply. Three steps ask no agent: the harness shows a view, deletes a named row, and runs what an app does.
+A step is one agent turn. The code calls a step kind an ability, and an automation a pipeline. The same list is the launcher's tiles. A step is finished when it called the tools that are its work, never because it replied; a step with none is finished by its reply. Four steps ask no agent when they run: the harness shows a view, deletes a named row, runs what an app does, and runs the scripts a person tried for a step in an app on this computer, which the operator wrote in the editor.
 
 What flows between steps is one of: `text`, `file`, `document`, `image`, `email_draft`, `url`, `plan`.
 
@@ -153,6 +153,7 @@ What flows between steps is one of: `text`, `file`, `document`, `image`, `email_
 | Step | Id | Agent | Takes | Gives | Its work is | Notes |
 |---|---|---|---|---|---|---|
 | Control my computer | `control-mac` | `operator` | text | plan, text | `open_app` when it asks to open an app; and one of `mac_recipe`, `propose_plan`, `take_screenshot` when it asks for anything else | needs desktop control turned on |
+| Use a computer app | `computer-app` | none | text | text | the scripts a person tried, run as they stand | not a launcher tile; picked by a person, never composed; its scripts written by `operator` in the editor; runs only while safe scripts may run on their own; needs desktop control turned on |
 | Screenshot | `screenshot` | `operator` | text | image, file | `take_screenshot` | needs desktop control turned on |
 | Automate my house | `automate-house` | `operator` | text | text | its reply | needs the home MCP server |
 
@@ -268,7 +269,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/capabilities` | The live inventory described above. | `src/server.ts` |
 | `/cloud` | Cloud models: whether a key is held (never the key), which model answers, a send a person pressed, and whether one answers the conversation. | `src/routes/cloud-routes.ts` |
 | `/commands` | Shell commands still running in the background: a list and a stop. | `src/server.ts` |
-| `/computer` | The apps on this computer that open a file. | `src/routes/computer-apps-routes.ts` |
+| `/computer` | The apps on this computer that open a file, and the ones a step of an automation may be in. | `src/routes/computer-apps-routes.ts`, `src/routes/computer-step-routes.ts` |
 | `/conversations` | Past conversations, their messages and attachments, and the account one uses. | `src/routes/accounts-routes.ts`, `src/server.ts` |
 | `/data` | A person's own data: what is here by group, an export of the ticked groups to a zip, the review of a zip, and a load from one. The main key only; a device's key is refused. | `src/routes/data-routes.ts` |
 | `/devices` | Paired devices (a phone): the list, pairing one, removing one, and the address they are told. The main key only; a device's key is refused. | `src/routes/devices-routes.ts` |
@@ -288,7 +289,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/permissions` | Which macOS grants Enio holds. | `src/server.ts` |
 | `/personality` | Enio's manner. | `src/routes/personality-routes.ts` |
 | `/ping` | Whether the agent is up. The one path that needs no token, and it says nothing else. | `src/server.ts` |
-| `/pipelines` | Automations: saving, drafting from words, revising, running, stopping, past runs. | `src/routes/automation-author-routes.ts`, `src/server.ts` |
+| `/pipelines` | Automations: saving, drafting from words, revising, running, stopping, past runs, and writing and trying the scripts of a step in an app on this computer. | `src/routes/automation-author-routes.ts`, `src/routes/computer-step-routes.ts`, `src/server.ts` |
 | `/plans` | Computer plans: the pending ones, testing a step, revising, approving, saving as a script. | `src/routes/plans-routes.ts` |
 | `/project` | The project open now, and closing it. | `src/server.ts` |
 | `/projects` | Projects: making, changing, opening, attaching folders. | `src/server.ts` |

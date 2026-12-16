@@ -12,6 +12,7 @@ import { handle as personality } from "./personality-routes.js";
 import { handle as avatar } from "./avatar-routes.js";
 import { handle as avatarFaces } from "./avatar-faces-routes.js";
 import { handle as computerApps } from "./computer-apps-routes.js";
+import { handle as computerStep } from "./computer-step-routes.js";
 import { handle as apps } from "./apps-routes.js";
 import { handle as assets } from "./assets-routes.js";
 import { handle as files } from "./files-routes.js";
@@ -51,4 +52,4 @@ export interface RouteContext {
 
 type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
 
-export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, apps, assets, files, devices, outbox, plans, teach, learn, lessons, automationAuthor, data, alarms];
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, computerStep, apps, assets, files, devices, outbox, plans, teach, learn, lessons, automationAuthor, data, alarms];
