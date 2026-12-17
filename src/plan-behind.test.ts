@@ -42,6 +42,7 @@ const store = await import("./memory/store.js");
 const { closeDb } = await import("./memory/db.js");
 const { runTurn } = await import("./agent.js");
 const { buildDesktopTools, setPlanSession } = await import("./tools/desktop.js");
+const { getPlan, planAsked } = await import("./plans.js");
 after(() => {
   closeDb();
   rmSync(scratch, { recursive: true, force: true });
@@ -75,20 +76,25 @@ const tools = notMac ? [] : buildDesktopTools();
 const registry = { all: tools, byName: new Map(tools.map((t) => [t.name, t])), dropped: [] };
 
 type Step = { summary: string; script: string; kind?: string };
-/** The steps of the plan one message proposes, as they were stored. */
-async function proposed(message: string, args: Record<string, unknown>): Promise<Step[]> {
+type Said = { role: "user" | "assistant"; content: string };
+/** The plan one message proposes, as its card carries it. */
+async function proposedPlan(message: string, args: Record<string, unknown>, history: Said[] = []): Promise<{ id: string; steps: Step[] }> {
   const sid = store.startSession();
-  const widgets: Array<{ type: string; steps?: Step[] }> = [];
+  const widgets: Array<{ type: string; id?: string; steps?: Step[] }> = [];
   setPlanSession(sid);
   model({ name: "propose_plan", args });
   try {
-    await runTurn(message, [], registry as never, sid, { onWidget: (w) => widgets.push(w as never) }, { specialist: "operator" });
+    await runTurn(message, history as never, registry as never, sid, { onWidget: (w) => widgets.push(w as never) }, { specialist: "operator" });
   } finally {
     globalThis.fetch = realFetch;
   }
   const plan = widgets.find((w) => w.type === "plan");
-  assert.ok(plan?.steps, `a plan was proposed for "${message}"`);
-  return plan.steps;
+  assert.ok(plan?.steps && plan.id, `a plan was proposed for "${message}"`);
+  return { id: plan.id, steps: plan.steps };
+}
+/** The steps of the plan one message proposes, as they were stored. */
+async function proposed(message: string, args: Record<string, unknown>): Promise<Step[]> {
+  return (await proposedPlan(message, args)).steps;
 }
 
 // Notes and a shell step: the shell step does not need an app in front,
@@ -132,5 +138,63 @@ describe("whether an app a plan opens comes to the front", { skip: notMac }, () 
       ],
     });
     assert.match(steps[0]!.script, /"open -a "/);
+  });
+});
+
+// Which apps the person asked to see is kept with the plan, read when it is
+// proposed: "ok, open it" asks for the app the reply before named, and when
+// the plan is approved later that reply is no longer in view. The hidden
+// screen keeps none of these (hidden-screen.ts).
+describe("the apps the person asked to see, kept with the plan", { skip: notMac }, () => {
+  test("read with the reply before in view", async () => {
+    const history: Said[] = [
+      { role: "user", content: "can you help with my notes?" },
+      { role: "assistant", content: "I can open Notes for you and list the folder." },
+    ];
+    const plan = await proposedPlan("ok, open it and list the folder", notesAndShell, history);
+    assert.deepEqual(planAsked(getPlan(plan.id)!), ["Notes"]);
+  });
+
+  test("the harness's reading, written over whatever the model said", async () => {
+    const plan = await proposedPlan("list the folder and keep my notes handy", { ...notesAndShell, appsAsked: ["Notes", "Safari"] });
+    assert.deepEqual(planAsked(getPlan(plan.id)!), []);
+    assert.equal(getPlan(plan.id)!.asked, null);
+  });
+
+  test("by the name the step opens, when a shorter one was said", async () => {
+    // "QuickTime" is QuickTime Player on every Mac: the step opens that,
+    // and that is the name the hidden screen reads off the step. Asked for
+    // by "ok, open it" after a reply that named it, which is gone by the
+    // time the plan is approved: only what was kept says it was asked for.
+    const history: Said[] = [
+      { role: "user", content: "can you play my recording?" },
+      { role: "assistant", content: "I can open QuickTime for you and list the folder." },
+    ];
+    const request = "ok, open it and list the folder";
+    const plan = await proposedPlan(
+      request,
+      {
+        summary: "Open QuickTime and list the folder",
+        steps: [
+          { summary: "Open QuickTime", open: "QuickTime" },
+          { summary: "List the folder", shell: "ls" },
+        ],
+      },
+      history,
+    );
+    assert.match(plan.steps[0]!.script, /"QuickTime Player"/);
+    const asked = planAsked(getPlan(plan.id)!);
+    assert.ok(asked.includes("QuickTime Player"), `kept by the name opened: ${JSON.stringify(asked)}`);
+    const { keptFor } = await import("./hidden-screen.js");
+    const run = keptFor(plan.steps as never, request, { asked });
+    assert.deepEqual(run.asked, ["QuickTime Player"], "approved later, the run keeps nothing the person asked for");
+  });
+
+  test("an app a script names is read too", async () => {
+    const plan = await proposedPlan("open TextEdit and write hello", {
+      summary: "Write hello",
+      steps: [{ summary: "Write it", script: 'tell application "TextEdit" to make new document with properties {text:"hello"}' }],
+    });
+    assert.deepEqual(planAsked(getPlan(plan.id)!), ["TextEdit"]);
   });
 });

@@ -795,6 +795,180 @@ the menu step's way back to the front only in the test's window, with
 `ENIO_TEST_FRONT=1`. Not seen: the Electron window, any other app, and an
 app that makes no window until it is brought forward.
 
+**The hidden screen is where Enio's windows go, never its keyboard, and
+only the person moves it.** The owner asked (15 December 2026) for Enio to
+act on their screen or on a hidden one, with a sign of what is there, a
+way to bring it to them, and the same by voice. With the switch on, a
+display no monitor shows is held by a helper for as long as `enio serve`
+runs (`scripts/hidden_screen.py`, `src/hidden-screen.ts`), and an app a
+plan opens that the request did not ask to see is moved there the moment
+its window appears. Ten things not to undo. Which apps is the harness's,
+read off the text that runs (`planApps`, `keptFor`) and decided with the
+helper: named by the run, not the person's, not asked for, started while
+it ran, and kept until its process ends or it is brought to them,
+whatever kind of app it is while a run goes on (Docker gives up its Dock
+icon when its dashboard closes, and opens it again in the same process);
+with no run left, one that has neither a Dock icon nor a window is let
+go, by an answer of its own that lists none, with a minimized or
+full-screen window counted, and never on a question it was too busy to
+answer. The
+person's, to a run, is every app running when it began (of
+any kind: a menu-bar app of theirs too), started beside it, or brought to
+them, by name as well as by process, so a step that quits one and opens
+it again does not take it; a run that begins after it was quit may. By
+name only an app counts (`an_app`): an extension or a service inside
+another app's bundle can carry that app's name (an extension of
+Messages called "Messages" runs with the app closed), and counted it made
+the app the person's to every run. An app is known by its bundle's name as well as the name it gives
+itself (Visual Studio Code calls itself Code), and is said by the first.
+One a step gives by the path to its bundle is said by the bundle's name,
+however long the path (`bundleName`): capped at 80 characters before the
+path was cut down, a step that opened an app from a long folder named no
+app, and its run kept nothing.
+The model chooses none of it. Asked for is read when the plan is proposed, by
+`openAsked` with the reply before in view ("ok, open it"), for every app
+the plan names, written over whatever the call carried (`appsAsked`), and
+kept with the plan (`asked` on `plans`) for its approval and Run again,
+when that reply is gone, under the name it was said by and the name the
+step opens (`askedAs`: "Kindle" opens Amazon Kindle); an asked app's
+launch is waited for like the run's own. A plan of nothing but opens, the harness's step that goes to a
+page among them (`opensOnly`), keeps nothing and counts what it opens as
+asked for, and so does `open_app`: an app asked for that an earlier run
+kept comes back to the person as the run starts. A run the person is
+watching (a step tested, a step in an app tried, the run that saves a
+script) keeps nothing and brings back what it names (`watched`). The
+setting and Bring here are the person's: the switch on This computer and
+its Try again, the indicator's menu, their words through a closed grammar
+ahead of routing (`screen-ask.ts`, which is how voice reaches it, in an
+app's window too and with a file open beside the thread, where the turn
+reads them without the "@canvas" tag first and stays the coder's with the
+file unless the harness answers them: `screenWords`), and
+`POST /screen`; no tool, turn of a model, automation or schedule turns it
+on or off or presses Bring here, and `hidden-screen.test.ts` walks the
+sources for it. What else goes back to the person's screen is the
+harness's reading of what is theirs: an asked app as its run starts, a
+kept app they bring forward (below), anybody else's window that lands
+there. The grammar reads only what is surely this screen: "this screen",
+"the main screen", "my monitor", "a virtual display" and "a separate
+screen" are the person's own as often and are the model's, so is "work on
+my screen" with the screen off, a thing said with "the" brings only an
+app of that whole name ("put the code here" is not Visual Studio Code)
+unless the hidden screen is named, "bring that window here" is the
+model's, and so is a name that is not the whole name of an app on this
+computer ("get the link from the hidden screen", and "the file", which
+Bluetooth File Exchange has a word of: `namesAnApp`). A person is never
+an app ("bring me back": "me" is Microsoft Excel's first letters, which
+count only beside a word of the name said whole), and a name two apps
+there fit is asked about, never said to be absent. `screen-ask.test.ts`
+holds both lists, so add the sentence there before widening it. One process holds it
+(`holdScreenHere`, called by `enio serve` alone, once it is listening):
+the terminal's chat and `enio daemon` run plans on the person's screen,
+and words there that name the hidden screen or ask to work on it point to
+the app, because a second helper would be a second screen. A second `enio
+serve` on the same state folder is the same case, and is held off by a
+lease: the kernel's lock on that folder itself, taken by its open
+(`O_EXLOCK`, opened to be searched, which is all reading the setting in
+it asks), which the kernel gives one process at a time and takes back
+when that process ends, however it ends, and not when a program it
+started runs on. The folder is what scopes it: a process pointed at
+another (every test suite is, the real helper's included) holds a screen
+of its own. The second says another Enio holds it (`HELD_ELSEWHERE`),
+works on the person's screen whatever the shared setting says, asks again
+every few seconds, and takes the lease over once the holder has gone,
+making the screen if the setting says so, and only when the lock is had:
+an error says nothing about who holds it. A holder whose folder was moved
+and made again locks the new one at its next look and follows its setting
+both ways (the screen made when it asks for one; let go, with what was
+kept brought back, when it does not), and lets its screen go when another
+process locked that first; a lock met with no other folder at the path is
+its own, and a path that will not say what is at it (an ACL can deny that
+of a folder that still locks) is another's folder, never none. Only the boot makes the folder: one moved
+away while Enio runs stays away. Where no lock can be had at boot (a file
+system with no locks, a folder this process is shut out of), each process
+holds the screen with no lease, says why in its log, and goes on asking:
+one screen held is better than none, and the first that can lock keeps
+it, making the screen the setting asks for, while the others let theirs
+go. It was a socket in the temp folder, then a file in this folder, and
+every way those went wrong was a file outliving or overtaking a process:
+do not go back to a lease that has to be cleaned up after. In
+that process switches are made one at
+a time (`inTurn`): the helper let go has ended before the next is made,
+each answers only its own commands, and words that switch it are answered
+after the switches already asked for (`screenSettled`). It does not give
+Enio a keyboard and nothing may say it does: a step that presses keys
+takes the person's while it runs, and when a step leaves it with an app
+on the hidden screen the helper gives it back after the last step that
+types or presses in an app (`hold`: `takesKeyboard` of "keys", or
+`pressesInApp`; a step that only brings its app forward brings forward
+what it needs), never in between, where the plan's next keys would land
+in the person's app, and to the last app of theirs in front, or the one
+they were in when the step began if that has quit, a menu-bar app's
+window included, never a launch a run will keep, which can come forward
+before it is kept (`to_keep`); the card's "takes your keyboard" still holds. A kept app
+that comes forward with no step in hand comes to the person, because they
+brought it forward or a run the helper was not told of did, and what they
+type next goes to it; just after a step, or while a kept app's own launch
+is finishing (`settling`: five seconds from its first window or from
+one more, a splash's main window, each only if it shows in its first
+twenty seconds, and not one a step of a run that names the app made;
+twenty while it has none; a read it did not answer shows nothing), it is
+that launch, and the keyboard goes back instead. What the person brings
+forward has its minimized windows left to macOS, which does there what it
+does on their screen (the Dock icon brings one back, a thumbnail that one,
+Command-Tab none), and what comes back is moved to them by the look for
+strays: asking back the first one brought a window nobody clicked, made
+main over the one they did, because a window on its way back from the
+Dock reads as minimized after its app is in front, and waiting for it is a
+guess at a time macOS was never measured to take. Enio's own Bring brings
+the first back when nothing else would show; just after a click in the
+Dock it can bring it beside the clicked one, which is said and left. Every command of a run carries the run's id,
+a start not answered in time is ended all the same, and an ended run is
+kept a moment for a launch its last step started and told nothing more,
+so two runs at once are told apart and none stays open in the helper.
+Everything degrades: a Mac that cannot make one, a helper that fails or
+dies, and no Accessibility grant are said by the switch, with Try again
+where the screen can be made, and a plan then runs on the person's
+screen, never a failed plan; a Mac whose macOS has no way to make one is
+known from the helper's first try (`lasting`) and not tried again while
+Enio runs, and neither the switch nor the words offer it; a run the helper refuses runs on the
+person's screen, and a step answered late leaves the rest of its run
+untold, never stopped. While the screen is locked macOS moves no window:
+what a run opens stays where macOS put it and goes to the hidden screen at
+unlock, with nothing said. One identity, three serials: macOS keeps a
+root-owned colour profile for each display it has seen, so a display per
+run would leave one each time. The display stays where macOS puts it and
+the pointer is put back at the edge, because moving the display pins it
+until its process ends, and an event tap is a fourth grant. A window of
+anybody else's whose middle lands there is moved to the person's screen,
+by its middle so a window parked half off an edge stays put. And a
+screenshot is not of it: the whole screen is the main display, and the
+window in front passes over a window whose middle is on the hidden screen,
+by the display's identity in the bridge (`window_seen`) and by where the
+agent was told it is in the fallback (`onHiddenScreen`, read again when
+the displays are arranged again), which then takes the whole of the
+person's screen and says why, because an app a step brought forward there
+stacks its windows above the person's. The helper's
+bookkeeping is driven command by command against made-up apps by the
+tests, each fix taken out once to see its check fail; the agent's side
+against a stand-in helper; the real helper with the session locked and
+again unlocked, and once all three parts of its test on the real screen
+(`ENIO_TEST_SCREEN=1`: a window a run opened behind kept and brought
+back, one opened in front kept with the keyboard held and then given
+back, one asked for back on the person's screen); the window in the bundle in a plain
+browser against a scratch agent (switch, boot, a plan's app kept from a
+card, Bring here, the words); the menu again from the keyboard in the
+phone page against a scratch agent with no runtime; and Try again in the
+phone page against a stand-in helper that failed its first start. Not
+seen: the indicator in the Electron window, the pointer at the edge, and a
+screenshot passing over a real window there. Not explained: the owner's
+own run of the real test failed at its first wait, the helper having kept
+the app and listed no window of it for twelve seconds with the display in
+its place; two traced runs and 48 launches of a probe app did not bring
+it back, so a wait that runs out now says what the agent holds and what
+macOS answers. The suite gives its agents no runtime unless that variable
+is set: with the installed one, only the setting being off kept a holder
+with no stand-in from making a real display.
+
 **A plan step can be AppleScript, shell or Python** (`kind` on the step,
 missing means AppleScript). The model writes Python far better than it writes
 AppleScript — that asymmetry is the point, since moving work down from GUI
@@ -1037,8 +1211,10 @@ window is called a guess that often fails, and something never run is
 called unchecked; do not round these up. Nothing is probed: whether macOS
 lets Enio into an app is learned when the app is used, and a check at
 launch would be a permission prompt nobody chose. And it is read-only about
-the jobs until choosing is built (the page's one button turns desktop
-control off, which is taking a consent back and not choosing a home): a default home is state that decides a later turn, which
+the jobs until choosing is built (the page's button turns desktop
+control off, which is taking a consent back and not choosing a home, and
+its hidden-screen switch says where windows go, which is not a home for
+a job either): a default home is state that decides a later turn, which
 DECISIONS already declined once for a turn's answer, so when it comes it is
 a setting the person makes on purpose, in one place, never something kept
 from a reply. Linux has the same jobs with its own apps and no claim that
@@ -2765,6 +2941,9 @@ src/
   alarms.ts       Enio's own alarms: the rows, what the conversation is told, the clock that rings one
   alarms-cli.ts   enio alarm, enio timer: the person's commands
   day-check.ts    a day's name against a date: the list to copy from, the check
+  hidden-screen.ts  where Enio works: the setting, the helper that holds the hidden screen, what a run tells it, Bring here
+  screen-ask.ts   "work on the hidden screen", "bring it here": the person's words, and the harness's answer
+  open-asked.ts   whether the person asked for an app to be opened; the plan tool and the hidden screen both ask it
   machine.ts      what is on this computer, job by job, and what Enio can do with each
   llama-runtime.ts  the second runtime Enio starts and stops: llama.cpp's server, for the catalogue entries that say so
   computer-apps.ts  the apps on this computer that open a file (the editor picker)
@@ -2828,6 +3007,7 @@ src/
   data-load.ts    the review of a zip and the load: placed by the table, what is replaced exported first
   data-jobs.ts    the one export or load the window has running
   screen-lock.ts  whether this Mac's screen is locked, and what a screenshot and a failed step say when it is
+  (scripts/hidden_screen.py  the hidden screen itself: makes the display, keeps a run's apps on it, brings them back)
   tailnet.ts      the https address Tailscale gives this computer, suggested for a pairing
   tools/          one file per tool group
 ui/               React inspector (esbuild, no dev server)
@@ -2960,6 +3140,13 @@ for staleness.
 
 ## Things that have bitten before
 
+- Three lease tests failed in the owner's terminal and nowhere else. Each
+  read what another process printed, a bare `true` or a number, and with
+  `FORCE_COLOR` set, as a terminal that draws colour sets it,
+  `console.log` writes those with colour codes round them even into a
+  pipe. A process a test reads prints a string (`String(x)`), which is
+  never coloured. Run a suite that starts processes once with
+  `FORCE_COLOR=1`.
 - Backticks inside a SQL comment inside a JS template literal terminate the
   string. `src/memory/db.ts` uses plain words instead.
 - tesseract.js reports a missing language file by throwing from inside a worker

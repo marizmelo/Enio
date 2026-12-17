@@ -13379,11 +13379,14 @@ one keyboard focus per login, whichever display a window is on: a
 keystroke into an app on a display nobody looks at is still a keystroke
 taken from the person's document. The trouble is focus, not pixels.
 
-**Not built: a virtual display.** `CGVirtualDisplay` is private API (what
-DeskPad and BetterDisplay use), the same moving-target kind as the
-SkyLight event posting rejected above, and it buys nothing until a step
-needs pixels, which no step here does: clicking is by name. **Not built: a
-virtual machine.** A macOS guest is a second login with a focus of its
+**A virtual display, declined at first.** `CGVirtualDisplay` is private
+API (what DeskPad and BetterDisplay use), the same moving-target kind as
+the SkyLight event posting rejected above, and it buys nothing until a
+step needs pixels, which no step here does: clicking is by name. That was
+a recommendation, written here as if it were settled; the owner decided
+the other way the same day, for where windows go rather than for pixels
+("Enio works on a hidden screen, when the person chooses", below). **Not
+built: a virtual machine.** A macOS guest is a second login with a focus of its
 own, which is the real form of "a screen of its own"; but every app Enio
 works in would have to be in the guest, signed in again, with the
 person's data shared in and the Automation and Accessibility grants given
@@ -13608,3 +13611,841 @@ Close included; nothing from a card.
 nor whole) becoming the rule rather than the exception. A display does
 not give Enio a keyboard of its own; a second login does, which is a
 virtual machine here and a display server of its own on Linux.
+
+## Enio works on a hidden screen, when the person chooses (December 2026)
+
+**The ask.** The owner, 15 December, after the entry above: an option to
+have Enio act on their screen or on a hidden one; while it works hidden,
+something that says so and a way to bring its work to the screen they are
+at; and the same by voice. The entry above had declined a display of
+Enio's own, as a recommendation. This is that display, built for where
+windows go: it does not give Enio a keyboard, and nothing here says it
+does.
+
+**What was built.** A display made with `CGVirtualDisplay` and held by a
+helper (`scripts/hidden_screen.py`, run by the runtime's interpreter, the
+one the bridge uses, which already has Accessibility) for as long as
+`enio serve` runs with the setting on (`screen.json` in the machine state
+folder, `src/hidden-screen.ts`). An app a plan opens that the request did
+not ask to see is moved there by AX as soon as its window appears, and the
+plan works in it there. The setting changes three ways and no others: the
+switch under This computer, the person's words read by a closed grammar
+ahead of routing (`screen-ask.ts`, which is how voice reaches it), and
+`POST /screen`. A button in the top bar is drawn only while it is on,
+with what is on it and Bring here.
+
+**Measured on the owner's Mac, macOS 26.6.2, two monitors, with the
+session locked for most of it.**
+- The four classes are there. A display is made in a quarter of a second
+  and reports its bounds a tenth of a second later, placed by macOS beside
+  the main display, sharing its left edge.
+- Released, or its process gone, a display stayed while the monitors were
+  asleep and the session locked, for as long as it was watched (minutes);
+  waking the monitors (`caffeinate -u`) retired every one at once.
+  go-macos/virtualdisplay reports, on the same macOS, that a process's exit
+  reclaims its display within about two seconds when the Mac is awake.
+- A display with the vendor, product and serial of one still being retired
+  is not made (`initWithDescriptor:` answers nil), so three serials are
+  tried. macOS keeps a colour profile for each identity, owned by root and
+  never removed, in `/Library/ColorSync/Profiles/Displays`: one identity is
+  reused for that reason, never one per run. The probes for this left
+  three profiles named "Enio probe" there.
+- Moving the display to a corner of the person's screens, so the pointer
+  could not reach it, through a display configuration for this process
+  only, took ten seconds a try with the session locked and failed (1014),
+  and go-macos/virtualdisplay says a change of arrangement after creation
+  pins a virtual display until its process ends. Not built: the display
+  stays where macOS put it, and the pointer is put back at the edge it
+  crossed, looked for every tenth of a second. An event tap would hold the
+  edge exactly and needs Input Monitoring, a fourth grant.
+- A process that runs for hours never sees an app launch through
+  `NSWorkspace` unless its run loop turns: not seen in six seconds without,
+  seen after 6.6 with. The helper turns it between looks.
+- While locked, a window's position read as nothing and setting it was
+  refused (-25205). The helper tries again on every look, so a plan
+  approved from a phone is tidied onto the hidden screen at unlock.
+- `setTerminationHandler:` cannot be given a block from pyobjc (no
+  signature for it); it is left unset, as go-macos/virtualdisplay advises.
+
+**Which apps go there, and the alternatives.** An app the plan names (read
+off the text that runs: the harness's open step, the bridge's commands,
+`tell application` and `tell process`, JXA's `Application()`, a shell's
+`open -a`, Python's `["open", "-a", …]`), that was not the person's while
+the run went on (running when it began, of any kind; started beside it;
+brought to them; by name as well as by process), that `openAsked` did not
+find in the request when the plan was proposed, with the reply before in
+view, and that starts while the run goes on. A plan of nothing but
+opens keeps nothing: approving it was approving that the app opens where
+the person is, so what it opens counts as asked for (below). Rejected:
+moving every window of an app a plan works in,
+which would take the person's own Notes window off their screen in the
+middle of a sentence, and an app the person already had open stays where
+it is, at the cost that a plan working in it works where they can see.
+Rejected too: knowing an app as the run's by the process a step started,
+because `open` hands the launch to LaunchServices and the app's parent is
+launchd, not the step.
+
+**The keyboard.** One focus per login, as the entry above says. When a
+step leaves the keyboard with an app on the hidden screen, the helper
+gives it back to the app the person had in front, or the last of theirs
+in front when that one has quit: after that step, or, when a later step
+types or presses in an app, after the last of those (`hold`). A kept app
+that comes forward with no step in hand is brought to their screen,
+since otherwise they type into a window they cannot see: they brought it
+forward (a Dock click, ⌘-Tab), or a run the helper was not told of did.
+In the two seconds after a step, one that comes forward is that step's
+launch finishing, and the keyboard goes back instead. Neither while a
+step runs or a run holds: then the keyboard is the plan's.
+
+**A window that turns up there.** A window of an app that is not kept,
+whose middle is on the hidden screen, is moved to the person's: an app
+putting a window back where it last was, or an alert. Its middle, not its
+corner: a window the person parked half off the left edge of their screen
+has its corner on the hidden screen and stays where they put it.
+
+**Not built:** screenshots of the hidden screen and a live view of it in
+Enio's window (the later steps of the proposal); acting only in the window
+a plan opened, when the person also has that app open (the bridge acts in
+the app's focused window wherever it is); the hidden screen for a plan run
+anywhere but the app's agent (below); a sheet or alert of a kept
+app shown to the person as it appears; Linux, where a display of one's own
+is the platform's.
+
+**Checked:** everything above but the moves, by the stand-in helper in
+`hidden-screen.test.ts` and against the real helper with the session
+locked (made, a run told, a launched app kept and brought back, released
+on stdin closing). Then in the bundle in a plain browser at 1280 wide,
+against a scratch agent with the real helper and a stand-in model, the
+session still locked: the switch on This computer made a display; the
+agent started again with it on and made one at boot; "what's on the
+hidden screen?" was answered with no model asked; a plan run from its
+card opened a test app of its own, which the helper kept (the pill in
+the top bar said 1 and its menu listed the app); Bring here emptied the
+list; and "Hey Enio, work on my screen." turned it off and the button
+left the top bar. The menu first offered "say 'bring it here'" beside
+Work on my screen, which is another act; each spoken form now sits
+beside its own press. Then on 16 December, with the Mac unlocked, the
+real-window test (`ENIO_TEST_SCREEN=1`): a window of the test's own,
+opened behind during a run, said it was on the hidden screen
+(`NSWindow.screen`), Bring here put it back on the person's screen, and
+once the helper was let go only the two real displays were left.
+**Not seen:** the indicator in the Electron window, the pointer stopping
+at the edge, a model's own plan kept there, and how often a kept app's
+dialog sits unseen there.
+
+**A review, and what it changed (16 December).** The first build was read
+by reviewers told to break it, before it was committed: of their 28
+findings, 26 were confirmed, one was plausible and one was refuted. What
+changed, and what each fix chose against:
+
+- *The keyboard between steps.* It was given back after every step. A
+  plan that opens an app in one step and types into it in the next then
+  typed into whatever the person had in front, because the second step's
+  keystrokes go to the frontmost app, and the first step's end had made
+  that theirs. Now the agent tells the helper, with each step's end,
+  whether a later step types or presses in an app (`hold`), read off the
+  steps as `openBehind` reads them, and the keyboard is given back after
+  the last such step, or when the run ends however it ends. Rejected:
+  holding it to the end of every run, which leaves the person's keys in
+  an app they cannot see through every step that does not need them.
+- *Two runs at once.* The helper counted runs and shared one set of
+  names, one step flag and one "running before". One run's step end gave
+  the keyboard back in the middle of another's step, the first run to end
+  threw away the second's names, and a run whose start was answered after
+  the agent's five seconds was never ended, so its names were kept for
+  every run after. Each run now has the agent's id on every command, a
+  start not answered in time is ended all the same (the helper reads in
+  order, so the end comes after the start it reads late), a run that
+  never told a step is let go at once, and the keyboard is given back
+  only when no run has a step in hand.
+- *An app the person asked for.* Kept by one run, it stayed on the hidden
+  screen when a later request asked for it ("open Numbers"), because an
+  app already running is never moved: the person's open put a window they
+  could not see in front. Asked for, it now comes back as the run starts,
+  and `open_app` runs its open as a run of one step so the same holds
+  there. The harness's step that goes to a page was read as an app the
+  request did not name ("go to apple.com" names no browser) and kept the
+  browser out of sight; a plan of nothing but opens now counts what it
+  opens as asked for, that step included.
+- *Which process holds it.* `enio chat` runs its turns in a process of
+  its own, and `enio daemon` fires schedules in one. The setting is a
+  file every process reads, the screen a helper one process holds: the
+  terminal's words turned the setting on, made nothing, and the switch
+  then said "on" over a screen nobody held. Only the agent the window
+  talks to holds it now (`holdScreenHere`), and anywhere else the words
+  say to use the app. Rejected: a helper per process, which would make a
+  second display with the same identity, refused while the first exists.
+- *The words.* "Bring it back", "put it here", "move this here", "show me
+  your work" and "bring it to the front" were read as about the hidden
+  screen, and are said of a file, a line of code or a sum as often. So
+  were "change the background screen" and "switch the virtual display",
+  read as the place to work. "Everything" is now brought only by "bring"
+  to a place, or to a screen; "back" alone only for an app on it, by its
+  whole name ("text" is not TextEdit); the screen as a place needs its
+  preposition after a verb that does not take it as an object. A phone's
+  curly apostrophe is read as a straight one.
+- *Smaller ones.* A name sent wrong to `POST /screen/bring` was read as
+  "everything", which puts every window in front of whoever is at the
+  computer: refused now. The menu's actions were buttons inside a menu,
+  which takes Tab away, so no keyboard reached them: menu items now. The
+  switch could not be turned off once the runtime was gone. With no
+  Accessibility grant every move failed with nothing said: the helper
+  now makes no screen and says why. A menu-bar app the person had
+  running, which becomes an ordinary app when it opens a window, was not
+  in "running before" and could be kept: every app counts now. An app
+  brought here while the run that kept it went on was kept again at the
+  next look. The pointer could wander onto the hidden screen while a
+  step waited for a window. Away from the computer, "Bring here" said
+  here and meant the computer.
+
+The refuted one: that "where are you working?" and "use my screen" are
+answered about screens on an install that never turned the hidden screen
+on. The verifier held that the grammar was written to read them. Half of
+it was taken anyway: with the hidden screen off, "where are you
+working?" is as often about a folder, so a question of where that does
+not name the hidden screen is left to the model then. The helper's own
+bookkeeping is now tested command by command against made-up apps (26
+checks in `hidden-screen.test.ts`), which the stand-in helper never
+could: it writes down what it was told and does nothing with it. The
+menu was driven again in the phone page (no bridge) against a scratch
+agent with the setting on and no runtime, so no display was made: opened
+and pressed from the keyboard, worded for the computer's screen, and the
+switch turned off where the screen cannot be made; "Hey Enio, work on
+the hidden screen." was answered with no model asked and left the
+setting off.
+
+**A second review, and what it changed (16 December).** The fixed build
+was read again the same way, before it was committed: of 23 findings, 22
+were confirmed and one was plausible. What changed, and what each fix
+chose against:
+
+- *An app of the person's, opened again.* The helper knew the person's
+  apps by process and kept a run's by name, so a plan that quit an app of
+  theirs and opened it again ("restart Safari", `killall Finder` and a
+  Finder step) kept the new process, the person's own windows with it, on
+  the hidden screen, for good. What was the person's while a run went on
+  is now theirs to that run by name too: running when it began, started
+  beside it, or brought to them. A menu-bar app started while another run
+  went on had been missed (after the first run began only ordinary apps
+  were counted), and is counted now. A run that begins after the app was
+  quit may keep it. Rejected: one set for every run, which kept an app
+  brought here once out of every run until no run was going, so with a
+  long automation running it was never kept again.
+- *An app asked for, slow to start.* The run that asked for it did not
+  wait for its launch, so once that run had ended a run beside it that
+  named the app kept it. It is waited for now like the run's own.
+- *The keyboard, given back to nobody.* When the app the person had in
+  front quit during a step, nothing was given the keyboard and it stayed
+  with the app out of sight. It goes to the last of theirs in front now.
+- *Runs the helper is not told of.* The person bringing a kept app forward
+  was told apart from the app bringing itself forward by their input in
+  the last second and a half. A run the helper was not told of (a step
+  tested in the editor, a script tried or saved, a plan from the terminal,
+  a schedule `enio daemon` fires) bringing a kept app forward then read
+  as nobody: the keyboard went back to the person and the app stayed out
+  of sight while the step worked in it. The input test is gone: a kept app
+  that comes forward with no step in hand comes to the person, except in
+  the two seconds after a step. Inside the agent the three runs it had not
+  told are told now, as runs the person is watching: they keep nothing and
+  bring back what they name. Rejected: keeping the input test and telling
+  every run, because two of them run in another process, which by design
+  holds no screen.
+- *Asked for, read once.* Whether the person asked for an app was read
+  again when the plan was approved, without the reply before: "ok, open
+  it", after a reply that offered Numbers, was asked for when the plan was
+  proposed (so Numbers opened in front) and not when it was approved (so
+  it was kept out of sight). It is read when the plan is proposed, kept
+  with the plan (`asked` on `plans`), and used for its approval and Run
+  again, and what the model put in the call is written over.
+- *A step that only brings an app forward.* It held the keyboard as one
+  that types would, so the person's keys went to an app out of sight for
+  every step in between. It needs no hold: it brings forward what it
+  needs.
+- *Switching.* Off and on were not made one at a time, and a helper let
+  go wrote the module's state as it exited: the switch read "failed" over
+  a live helper, a start could leave another helper running (a second
+  display, held until the agent exited), and "work on the hidden screen"
+  said while it was being let go was answered as on while the screen
+  ended up off. Switches are made one at a time now, the helper let go has
+  ended before the next is made, each helper answers only its own
+  commands, and words that switch it are answered after the switches
+  already asked for.
+- *The words.* "This screen", "the main screen", "my monitor", "a virtual
+  display", "a separate screen", "the background screen" and "a private
+  screen" are said of the person's own screens, or of a design, as often,
+  and were read as a switch with no model asked, even with the hidden
+  screen off. They are the model's now, and so is "work on my screen"
+  with the screen off. "Bring the hidden screen here" was read as an app
+  called "hidden screen", "bring all windows here" as one called "all",
+  "bring that window here" as one called "that", and "put the code here"
+  brought Visual Studio Code. The hidden screen named, and all of a kind,
+  are everything now; one window not named is the model's; a name said as
+  a thing brings only an app of that whole name. In `enio chat`, which
+  holds no screen, everything read as about it was answered "use the app",
+  "where are you working?" included: only words that name the hidden
+  screen, or ask to work on it, are answered there now. A screen being
+  made, or one that failed, was answered as one turned off.
+- *What a screenshot is of.* "The window in front" was the first ordinary
+  window in the window server's stack, which is one for every display, so
+  an app a step brought forward on the hidden screen was what the model
+  was shown as the window the person was looking at. The bridge passes
+  over a window whose middle is on the hidden screen, known by the
+  display's identity, and the fallback over a rect System Events gives
+  that lies there, known by where the agent was told the screen is.
+  Rejected: a screenshot of the hidden screen when asked for "the window
+  in front", which is a picture the person has never seen.
+- *Smaller ones.* Three of the helper's checks could not fail, one
+  because the fix it held did nothing; every fix of this round was taken
+  out once to see its check fail, and there are 36 checks now. The window
+  said a screen that failed was worked around "until it does", which
+  nothing makes happen: it says Enio works on the person's screen
+  instead, and offers **Try again** in the menu and on This computer,
+  except where the screen cannot be made at all. Away from the computer,
+  "your screen" and "come to you" say the computer's. The sentence that
+  answers "work on the hidden screen", and the switch's paragraph, said
+  the keyboard comes back after each step.
+
+Checked beyond the tests: the window in the phone page against a scratch
+agent with a stand-in helper whose first start failed: the line in red,
+Try again in the menu and on This computer each making the screen, the
+computer's screen named, at 800 and 375 wide. Not run since this round:
+the real helper (`ENIO_TEST_SCREEN=1`), so the keyboard held for a later
+step and an asked app brought back are still not seen on the real
+screen, nor a screenshot passing over a real window there.
+
+**A third review, and what it changed (16 December).** Read again the
+same way, before it was committed: of 22 findings, 20 were confirmed and
+two were plausible, and two of the confirmed were one fault seen twice.
+What changed, and what each fix chose against:
+
+- *Whose an app is, by name.* Since the second review the person's apps
+  are theirs by name, and the names were read off every process running:
+  an extension of Messages called "Messages", and a view service called
+  "Shortcuts", run with neither app open, which made both apps the
+  person's to every run, never kept. Only an app counts by name now (an
+  ordinary app, or a bundle that is not inside another app's bundle).
+  And a launch of one run's that is still a menu-bar app (it becomes an
+  ordinary one when its window opens) was counted as the person's by a
+  run that began meanwhile; it is left to the run that owes it.
+- *A launch that finishes late.* A kept app that comes forward with no
+  step in hand comes to the person, and a plan's own launch did that when
+  its first window showed more than two seconds after its step ended:
+  the step stops waiting for the window after two. While a kept app is
+  still starting (five seconds from its first window, twenty while it
+  has none) its coming forward is the launch, and the keyboard goes back
+  instead. Rejected: waiting longer at every step, which holds the
+  person's keyboard for the slowest app there is.
+- *The keyboard, given back to the right app.* It went back to the app in
+  front when the step began, before the one the person had moved to
+  during a long step; it goes to the last of theirs in front now, and to
+  the first only when that one has quit. An app counted as gone unless it
+  was an ordinary one, so with a menu-bar app's window in front the
+  keyboard was given to nobody; any app still running counts now.
+- *Asked for, by the name that opens.* The name kept as asked for was
+  the one the model wrote, and the run looked for the one the step opens
+  ("Kindle" opens Amazon Kindle), so "ok, open it" still hid the app.
+  Both are kept.
+- *Two agents on one computer.* Every `enio serve` took the screen at
+  boot, before it was listening: a second agent made a second helper and
+  a second display, and the two wrote one setting. The first to listen
+  holds a lease, a socket in the temporary folder named for the state
+  folder, and a second is told another Enio holds it, works on the
+  person's screen, and takes the lease over once the first has gone, by
+  the socket refusing a connection (written so here, and not true until
+  the fourth review: nothing asked again). Rejected: a process id in a
+  file, which a process started later can be given again.
+- *Words beside a file, or in an app.* With a file open beside the thread
+  the window adds "@canvas" to every message, spoken ones too, and the
+  turn is the coder's with that file; in an app's window the turn is the
+  keeper's. Neither read the screen words. The tag is taken off words
+  that are about the screen, and the gate lets them through in an app.
+  Found twice, by two reviewers. (The fourth review undid the first
+  half: the tag stays, below.)
+- *Visual Studio Code.* The stand-in helper called it that; the real one
+  says what the app calls itself, "Code". The helper now says the
+  bundle's name beside it, an app is found by either, said by the
+  bundle's, and a name said as a thing ("put the code here") is matched
+  against the bundle's whole name only.
+- *A Mac that cannot make one.* The words, the switch and the menu
+  offered to try again on a macOS that has no way to make it. The helper
+  marks that failure as lasting, the agent does not try again while it
+  runs, and the window says "No hidden screen here" and why.
+- *Words one away.* "Show me what's on the hidden screen", "is the
+  hidden screen off?", "bring everything from the hidden screen" and
+  "bring Notes from the hidden screen" went to the model, which has no
+  tool for any of them, while the forms one word away were read. They
+  are read now, and the test that held one of them as naming the screen
+  now holds that it is read.
+- *Nothing to bring, or no answer* (plausible). The helper answering that
+  nothing matched, because the app had quit or been brought by the
+  button a moment before, was said as the screen not answering. The two
+  are told apart, and the route answers 503 only for the second.
+- *Working.* The menu said Enio was working on the hidden screen, with
+  its icon pulsing, during every run, a step tested on the person's
+  screen included; only a run that may keep something counts now.
+- *The window.* A failed press's line stayed under a list that said
+  otherwise, until the next press: it goes when the menu opens again.
+  This computer's switch went stale when the words changed the setting:
+  it looks again after every reply and every three seconds. A press
+  showed nothing until the screen was made, up to fifteen seconds: the
+  switch moves at once and the line says it is being made.
+- *Where the screen is* (plausible). The agent read it once, at the
+  start; the helper now sends it again when the displays are arranged
+  again.
+- *Checks that could not fail.* The check that an asked app's launch is
+  waited for passed without the fix, because the run named the app as
+  well as asking for it; three fixes of the second round, and the
+  bridge's choice of window, had no check at all. Each has one now, and
+  every fix in the helper was taken out once (51 of 51 failed a check),
+  as was every fix of this round in the agent, in its built file (21 of
+  21). The bridge's choice of window is a function of its own now
+  (`window_seen`), run on made-up windows.
+- *One the fixes made.* The bridge's choice of window was written as a
+  function under the name of the bridge's own `front_window`, and Python
+  kept the second without a word: every command that reads, presses or
+  types in an app's window failed before it began. The whole suite found
+  it (the bridge's typing test), not the review. It has a name of its own
+  now, and a test holds that no function of the bridge or the helper is
+  defined twice.
+- *The page.* It said a screenshot asked for the front window takes the
+  front window the person can see; where the bridge cannot capture, it
+  takes the whole screen and says why, and the page says that too.
+
+**A fourth review, and what it changed (16 December).** Read again the
+same way, still before it was committed: of 21 findings, 19 were
+confirmed and two were plausible, and three of the confirmed were one
+fault seen three times (the lease). What changed, and what each fix chose
+against:
+
+- *The lease was never taken over.* What this file and CLAUDE.md said
+  above was not done: the lease was asked for once, at boot, and a second
+  agent went on saying another Enio held the screen after that one had
+  quit. It asks again every five seconds now, and once the first has gone
+  it holds the screen and makes it if the setting says so. Found with it:
+  two agents starting in the same millisecond both held it, every round
+  of 20 with no file there (the slower was told EEXIST, which was not
+  counted as taken) and 2 of 20 with a stale one (both found it stale,
+  and the slower removed the quicker's socket by name). Whose socket the
+  path names a moment after listening decides it now: one held it in 20
+  rounds of 20 each way, and in 15 of 15 where the slower was told
+  EEXIST. And closing a server removes its path by name,
+  which by then can be another process's socket (seen in a scratch
+  script), so a server that lost is left open and never closed; a holder
+  looks at its file every thirty seconds, makes it again when a cleaner
+  removed it, and lets its screen go when another socket is there. The
+  suite holds it with two agents started in the same millisecond, six
+  rounds, half of them over a stale file (one holds it every round), and
+  with a socket put at the path while it is being taken (that one wins,
+  and the one that lost leaves it there, at the take and at a let go).
+  Rejected: a lock file with a process id (above), and closing the
+  loser's server, which handed the lease to a third process.
+- *Words beside a file, again.* The third review took the "@canvas" tag
+  off any words the grammar read, and the grammar reads "put the code
+  here" and "bring back the old header", which are about the file as
+  often: the turn went to a model with no file and no coder whenever the
+  harness did not answer, which is most of the time. The tag stays now,
+  and the turn loop reads the words without it first (`screenWords`):
+  only an answer of the harness's takes the turn from the coder.
+- *Off the hidden screen, said as people say it.* "Bring it here from the
+  hidden screen" was read as an app called "it here", and answered
+  "Nothing called it here is on the hidden screen" over a list holding
+  what was asked for; so were "me Notes", "Notes and Safari", "all my
+  windows", "VS Code" and "the Kindle". The place may come first, "me"
+  after the verb is taken off, two to four apps are each brought, "my
+  apps", "both" and "all my windows" are everything, an app goes by the
+  first letters of its words ("VS Code"), and with the hidden screen
+  named, "the Kindle" is Amazon Kindle. A name that is no app on this
+  computer ("get me the link from the hidden screen", "the error
+  message") is the model's, read off the Applications folders and never
+  off System Events, which would ask the person for a permission.
+  Rejected: refusing "get … from", which "get Safari from the hidden
+  screen" is too.
+- *Names in any script.* On a Mac set to Japanese, Notes calls itself
+  メモ, and a name was squeezed to its Latin letters and digits: メモ
+  became nothing, and nothing matched every such app at once. Letters and
+  digits of any script count now, in the helper and the agent, and a
+  name with none matches nothing.
+- *Words one away, again.* "Which apps are on the hidden screen?", "is the
+  hidden screen turned on?", "turn the hidden screen back on", "use the
+  hidden screen again", "stop working on the hidden screen", "show me the
+  apps on the hidden screen", "take everything off the hidden screen"
+  and "go back to the hidden screen" are read, with their neighbours.
+- *A promise that cannot be kept.* On a Mac that cannot make one, the
+  first "work on the hidden screen" was answered "until it works, I'll
+  keep working on your screen". It is said as every later ask is: no
+  hidden screen here, and why.
+- *The window.* "Work on my screen" in the indicator's menu was drawn as
+  done before it was answered, which took the indicator and its menu
+  away, so a press that failed said so nowhere: it is drawn once it is
+  answered. A look every three seconds, asked before a press was
+  answered, drew the switch back the way it was: a look asked before a
+  press began or ended is let go. "Trying…" could never be seen (the
+  button goes the moment it is pressed) and is gone. Driven in the phone
+  page against a scratch agent and a stand-in helper: a press with the
+  agent gone left the menu open over its error; with the screen being
+  made by another press, the switch turned off stayed off for the 4.3
+  seconds its press took, where a build with the look's guard taken out
+  turned it back on a second after the press and kept it on for 3.4; and
+  Try again, in the menu and on This computer, said "Making the hidden
+  screen…" for the three seconds a failing start took, then the failure
+  with Try again, and never "Trying…".
+- *The screenshot's note.* With every window there was on the hidden
+  screen, the bridge took the whole screen and the model was told the
+  front window's bounds were unreadable. The bridge says why it took the
+  whole screen now (`whole_screen_why`), and the note says the window in
+  front is on the hidden screen.
+- *The page.* It said an app the person brings forward during a step
+  comes to them once the plan gives the keyboard back; the keyboard goes
+  back to the app they were in, and that app stays on the hidden screen
+  until it is brought.
+- *A check that could not see methods.* The test that no function is
+  defined twice read only top-level functions, and the bug it was written
+  for was a method's kind of mistake. It reads methods by their class now,
+  and holds itself to a class with a method written twice.
+- *The helper.* Four findings were the helper's own, and each was an
+  app of the person's taken for a kept one, or the other way round. A
+  launch a run would keep, in front a moment before it was kept, was
+  taken for the app the person was in, and the keyboard was given back to
+  it: whether an app in front is a run's launch is asked before it is
+  noted as theirs (`to_keep`). Docker gives up its Dock icon when its
+  dashboard closes, and was forgotten then as if it had quit, so the
+  dashboard opened again in the same process came to the person's screen:
+  a kept app is forgotten when its process ends, whatever kind of app it
+  is meanwhile (`alive`). A splash, and then a main window that came
+  forward with it more than five seconds later, was taken for the
+  person's doing and brought to them: a window more while the app was
+  kept less than twenty seconds ago starts its settling again. And
+  run-end's grace, which keeps a late launch from being taken for the
+  person's, failed no check when taken out: it has one.
+
+**A fifth review, and what it changed (16 December).** The fourth round's
+fixes read again the same way: of 14 findings, 13 were confirmed and one
+was plausible, and seven were the lease, which was then replaced.
+
+- *Words that were taken for names.* The fourth round read "get … from
+  the hidden screen" as a request, counting on a name that is no app to
+  go to the model; but a word counted as an app's name when it was any
+  one word of a name on disk, or the first letters of two of its words.
+  So "the file" was Bluetooth File Exchange, "the photo" Photo Booth, "the
+  IP" Image Playground, and "bring me back" was Microsoft Excel, by its
+  first letters. Only the whole name of an app on this computer is said
+  to be absent now (`namesAnApp`); first letters count beside a word of
+  the name said whole ("VS Code", not "VSC" or "MS Excel"); and a person
+  ("me", "us", "you") is never an app. Rejected: a list of words that are
+  not names, which would have to hold every word of every app's name.
+- *Two answers that were not true.* In a list, an app the hidden screen
+  did not answer for was said not to be there: it is said not answered
+  now, as it was for one app. And a name two apps there fit ("Microsoft",
+  with Word and Excel on it) was said not to be there: it is asked about,
+  with both named.
+- *Two fixes held by nothing in between.* The fourth round's fix for
+  words beside a file was held by a test that built the turn's overrides
+  by hand: a message is sent through the chat route with a file open now,
+  both ways (answered by the harness, and the coder asked with the file).
+  And the bridge's answer saying why it took the whole screen was held at
+  both ends and not in the bridge: its capture is run now against
+  stand-ins for macOS's frameworks.
+- *The indicator after a takeover.* A second agent takes the screen over
+  by itself once the first has gone, and the window was not told: while
+  another Enio held it, nothing was drawn and it looked every thirty
+  seconds. It looks every three while another holds it (`elsewhere` on
+  `GET /screen`). Driven in the phone page against two scratch agents on
+  one state folder, with stand-in helpers and the setting on: with the
+  holder killed, the indicator showed 4.1 seconds later; with the change
+  taken out of the build, 19.6.
+- *The lease, replaced.* The socket in the temp folder still had seven
+  faults: two agents that found the same stale socket could both hold the
+  screen for good (one removed the other's file by name between its
+  listen and its look), a temp folder named otherwise (TMPDIR) was a
+  second lease, a cleaner that removed the file let a waiting agent in
+  before the holder looked, a holder busy for a second was taken for
+  gone (plausible: the probe needed its own loop held a second and a
+  half), the tests failed off macOS, nothing held the look's re-arm, and
+  every run of the suite left six sockets in the person's temp folder.
+  Each was a file outliving or overtaking a process, so the lease is no
+  longer a file anything cleans up after: it is the kernel's lock on
+  `hidden-screen.lock` in the state folder, taken by the open itself
+  (`O_EXLOCK`), which the kernel gives to one process at a time and takes
+  back when that process ends, however it ends. Measured before it was
+  written, through Node on this Mac: of eight processes racing for it
+  one held it, a second open in the same process was refused, kill -9
+  let it go, and a program the holder started did not keep it (a file is
+  closed on exec). Rejected: `fcntl` locks, which a process loses when it
+  closes any descriptor of the file, and a socket kept with more checks.
+
+- *The helper, read on its own, twice.* Its fixes from the fourth round
+  were read the same way, and six findings came back, one important. A
+  splash that the main window replaced between two looks was one window
+  and then one window, so settling did not start again: windows are told
+  apart now and not counted (one window read twice is equal and two are
+  not, CFEqual, measured with the runtime's PyObjC). A window a later step
+  of the run made, a File > New, was taken for the launch's, and kept the
+  person's click from bringing the app after the run: a window made while
+  a step of the run is in flight is only noted. An app whose name is only
+  symbols ("★") could be brought by nothing: a name is matched as written
+  before it is squeezed, in the helper and the agent. The helper squeezed
+  with casefold and the agent with toLowerCase, so Straße and Strasse were
+  one app to the helper and two to the agent: both squeeze the same way
+  now, NFKC and then lower case. The Docker fix kept a menu-bar app for as
+  long as it ran, listed with no window and brought with nothing to type
+  into: with no run left, an app that has neither a Dock icon nor a window
+  is let go. And three clauses failed no check when taken out, which now
+  do. Read again, three more came back. The let-go took a busy app's
+  half-second timeout for an answer of no window, and did not count a
+  minimized or a full-screen window: it lets go only on an answer that
+  lists none, and counts both. With two runs at once, a step of the other
+  run hid a launch's main window: a step counts as a window's maker only
+  in an app its own run names. And two pieces of code failed no check;
+  one of them (`pid == self.me` in `to_keep`) could decide nothing and was
+  taken out.
+
+Not run since this round: the real helper (`ENIO_TEST_SCREEN=1`), and
+the window in the Electron app.
+
+**A sixth review, and what it changed (16 December).** The lease's
+replacement and the helper's last fixes were each read by a reviewer told
+to break them. The lease's reader found the socket's seven faults closed
+(thirty rounds of eight processes racing, one holder in each; a holder
+busy for three seconds kept it; nothing left in the temp folder; the lock
+not passed to the helper) and six more, each confirmed by a second
+reader. The helper's reader found six, each shown by a probe against
+made-up apps.
+
+- *An error was taken for a free lease.* A waiting agent whose ask met
+  any error but "another holds it" (a file made read-only for a moment,
+  no descriptors left) held the screen beside the holder, and went on
+  holding it once the error had cleared: two screens. It asks again now,
+  because a lease held a moment ago is somebody's still.
+- *A holder with no lease never asked again, and the open asked for more
+  than a lock needs.* The file was opened for writing, so one left
+  read-only (an Enio run under a umask that drops write left one) made
+  every agent hold a screen of its own with no lease, and none of them
+  asked again. The lease is the lock on the state folder itself now,
+  opened for reading, and a holder with no lease asks at every look: had,
+  it keeps it; held by another, its screen goes. Rejected: the file opened
+  for reading, which still left a file to be made read-only, owned by
+  somebody else, or removed; the folder holds everything Enio keeps on the
+  computer, and nothing removes it while Enio runs. Measured first,
+  through Node: of eight processes racing for a folder's lock one held it,
+  three runs of three, and a folder nobody can read is refused (EACCES)
+  where one that can only be read is locked.
+- *Letting go of the lease left the screen.* `holdScreenHere(false)`, a
+  test's way of letting go, released the lease and left the helper
+  running, and another agent could then make a second screen: the screen
+  goes first.
+- *An overlap, said as one.* A holder whose folder is moved and made
+  again, and locked by a waiting agent before the holder looks, keeps its
+  screen until that look, five seconds at most. The comment said it lets
+  its screen go; it says when.
+- *What no test reached.* An error at a waiting agent's ask, at a
+  holder's look and at boot, the turn a retry belongs to, and a helper
+  that outlives its agent were reached by nothing, and a mutation in each
+  passed the suite. Each has a test now. Twenty-one mutations of the
+  lease's code were run against the lease's eleven tests and nineteen
+  failed one; the two left are the turn checks in a look and in its
+  re-arm, which the act that changes the turn makes needless by clearing
+  the timers first.
+- *Words that said more than the code.* The header said one process on
+  the computer holds it; it is one per state folder, which every test
+  suite redirects, the real helper's included. CLAUDE.md and the page say
+  so now, and what happens when the folder cannot be read.
+- *The helper's six.* A read the app was too busy to answer still started
+  a kept app's settling again, now during another run's step as well: the
+  look stored no windows for it, so at the next answer the window it
+  already had looked new, and the person's click on it in the five
+  seconds after was given back. A look reads once now, every window the
+  app lists, and a read with no answer changes nothing. A minimized
+  window was counted by the let-go and by nothing else: the list said the
+  app had none, and Bring left it minimized, an app brought forward with
+  nothing to type into. Every listed window is counted now, and Bring
+  shows a minimized or full-screen window again, waits a moment for it,
+  and then moves it. An app that answers "no value" or "not supported"
+  when it has no window was kept until it quit: those answers are its own
+  word that it has none, and only a timeout or a refusal is no answer.
+  Full screen was taken out of rather than left: left, the window would
+  sit in a space nobody sees while its app had the keyboard, and the cost
+  is that a kept app's window full screen on the person's own display
+  comes back as an ordinary one. Nothing held the names a step counts
+  under (Visual Studio Code calls itself Code), and two checks do now.
+  The suite's own copy of the helper's checks was still the 83, which
+  passed on every mutant the newer ones caught, and against the new
+  helper it would have made real Accessibility reads for its made-up
+  apps: it is the 138 now, with Accessibility replaced by an empty
+  stand-in before any check. And CLAUDE.md said a kept app is kept until
+  it quits, which is true only while a run goes on. Twenty-seven
+  mutations of these fixes each failed one of the 138. Not run on a real
+  Mac: whether apps come back when told to stop being minimized or full
+  screen, and how long that takes.
+
+**A seventh review, and what it changed (16 December).** The sixth
+round's fixes were read the same way. The lease's reader found its six
+closed and six more, each confirmed by a second reader. The helper's
+found its six closed and five more: the second reader confirmed three
+and called two plausible, because they need a window that does not come
+back when asked, which nobody has measured.
+
+- *A folder made again where the person had moved theirs.* The lease
+  made the state folder at every look and every ask, not only at boot.
+  Moved away while Enio ran, `~/.enio` was back and empty five seconds
+  later, and the person's, moved back with mv, went inside it. Only the
+  boot makes it now: a look or an ask that finds nothing waits.
+- *A lease had later made no screen.* With the folder unreadable at
+  boot, the setting could not be read either, so no screen was made; and
+  once it could, the agent that kept the lease never made one, with the
+  window offering no Try again. A look that takes the lock now makes the
+  screen the setting asks for.
+- *The open still asked for more than a lock needs.* Opened for reading,
+  a folder made searchable and not readable (0300, 0100) could not be
+  locked while its setting could still be read, and a second Enio held a
+  screen beside the first. It is opened to be searched now (`O_SEARCH`),
+  which was measured to lock at 0300 and 0100 and to be refused only
+  where the setting cannot be read either. Where a kernel refuses the
+  flag, which a macOS older than the one that documents it may do, it is
+  opened for reading as before: no older macOS was run.
+- *Its own lock, met again.* A folder moved away and back between a
+  look's two questions met the holder's own lock, which was taken for
+  another's: under a program swapping it every few milliseconds the
+  holder let its screen go ten times in six seconds. The fix the reader
+  tried asked once more after the open, which a folder away again by
+  then still defeats; the holder lets go now only when another folder is
+  at the path. Real swaps find that race only now and then (the reader's
+  version failed a swapping test in 2 runs of 5), so a test makes it
+  certain: every stat of the path says there is no folder, while the open
+  meets the real one, locked by the holder (Node's
+  `syncBuiltinESMExports` puts the stand-in under the module's own
+  import). The reader's version fails it in 5 runs of 5. A test of real
+  swaps stays, for two seconds.
+- *Three mutations no test caught, and a test that could leave a
+  process.* A look that kept the old lock, a holder with no lease that
+  let go at an error, and a log line said at every look each passed the
+  suite; each fails one now. And the test whose helper runs on after its
+  agent left that helper running when it failed before reading its pid.
+- *Held by tests, taken out one at a time.* Thirty-two mutations of the
+  lease's code were run against its seventeen tests, and twenty-nine
+  failed one. The three left are the turn checks in a look and in its
+  re-arm, as before, and the fallback for a kernel that refuses the flag,
+  which this one never does.
+
+- *The helper's five.* Showing a window again had made Bring slow: it
+  waited up to a second and a half for each minimized or full-screen
+  window, one after another, and while the screen was locked too, when
+  macOS moves nothing. Seven such windows held a run's start past the
+  agent's ten seconds, and the plan then ran on the person's screen. It
+  does not wait while the screen is locked now (the window is asked back,
+  and the look for strays moves it at unlock), and one Bring has one
+  deadline however many windows it shows, a run's start that lets several
+  apps go included. Bring raised the first window the app listed, which
+  could be one still in the Dock: it raises the first it moved, or
+  nothing. It took every minimized window out of the Dock, where opening
+  the app on the person's own screen would have left them: it leaves
+  them, and brings one back only when the app comes forward with nothing
+  else to show (the next review narrowed that again). A full-screen
+  window on the hidden screen of an app nobody kept was never moved,
+  because the look for strays passed over full-screen windows: it is
+  taken out of full screen there and moved at the next look, and one full
+  screen on the person's own displays is never touched, since the hidden
+  screen shares no point with them. And CLAUDE.md said a click on a
+  window an app shows while starting is given back for twenty seconds at
+  most, which held only for a later window: an app kept with no window
+  had the person's first click given back whenever it came. A first
+  window counts as the launch's only in the app's first twenty seconds
+  now. Twenty-five mutations each failed one of 166 checks, and twenty
+  thousand made-up runs had no Bring or run's start past ten seconds,
+  where the helper before had forty-two.
+
+**An eighth review, of the helper, and what it changed (16 December).**
+The fix for the five asked back the first minimized window of an app the
+person brought forward when nothing else would show. On a made-up Mac that
+models macOS's way back from the Dock, a click on the thumbnail of a second
+minimized window brought the first one too, made main over the one
+clicked: a window on its way back reads as minimized for a moment after
+its app is in front, and the look saw nothing to show. The reviewer
+proposed waiting six tenths of a second for a window to come back before
+asking; the second reader showed a way back of a second defeats it, and
+how long macOS takes has never been measured. So the Bring the look makes
+asks no minimized window back at all and leaves them to macOS, which does
+on the hidden screen what it does on the person's own (the Dock icon
+brings one back, a thumbnail that window, Command-Tab none), and the look
+for strays moves what came back to the person's screen within about a
+second. Enio's own Bring (the menu, the person's words, `POST /screen`)
+still brings the first back when nothing else would show, since an app
+brought forward with nothing in it takes the keyboard with nothing to
+type into. The other four findings were checks missing: a Bring that moved
+no window raising one anyway, the look's Bring not bringing the app
+forward, the lock read once before a wait rather than at each turn of it,
+and the twenty-second limit moved later for a first window. Each has a
+row now.
+
+The ninth review, of that change, found one race and three checks missing.
+The race was one the helper's own words denied: Enio's Bring pressed while
+a window the person clicked in the Dock is still on its way back finds that
+window minimized too, and brings the first beside it, made main over it, up
+to a look after the click, or for the whole way back while a step, the
+moment after one, or a launch that is settling keeps the app. The
+reviewer's patch read a Bring that close to a click as the look's; it was
+declined for the reason the wait was, and the race is said in the helper
+instead. The checks: the repo's test still carried those from before the
+round, so `npm test` could not tell the two helpers apart; none held how
+soon a window back from the Dock reaches the person (a look for strays made
+three times slower passed); and none on an app with one window (the old
+rule kept for it passed). The checks are 190 now, and the test carries
+them. Of 74 mutations written by the one who made the change and by both
+who read it, 67 fail a check. Of the seven left, two read the lock one turn
+of the wait late (a tenth of a second), three move the twenty-second limit
+by less than a second, which a look every quarter second can hardly tell,
+and two change nothing a person can see: bringing forward an app already in
+front, and raising a window after it has left full screen. Twenty thousand
+made-up runs of each of three fuzzers were clean. None of it has run on a
+real Mac: how long a window takes to come back from the Dock, whether it
+reads as minimized meanwhile, and which window the Dock icon brings back
+are modelled, not measured.
+
+**The first runs outside this session, and the lease read an eighth time
+(16 December).** The owner ran the suite with the real helper in their own
+terminal: 80 tests, 4 failed. Three were lease tests reading another
+process's printed `true`, which their terminal's `FORCE_COLOR` had wrapped
+in colour codes; a process a test reads prints strings now. The fourth was
+the real helper's test at its first wait, the window still on their screen.
+Two traced runs followed, each with their yes. The first passed that part
+and failed the next: a step that opens an app by the path to its bundle
+(103 characters) was read as naming no app, because names were capped at 80
+characters before a path was cut down to the bundle's name, so the run was
+started with no names and the helper kept nothing. The readers take up to
+1,024 characters now and the name is cut out first; the old cap and the
+old order each fail the new test. The second traced run passed all 81,
+which is the first time all three parts of the real test passed on the
+real screen. The owner's first failure did not come back, there or in 48
+launches of a probe app polled as the helper polls (40 with Chrome in
+front, 8 with Claude: each listed its window within four tenths of a
+second). The system log of their run shows the display made in its place,
+the helper asking the app from its first moment, the step's end taking its
+full two seconds for a window, and nothing moved for twelve; it does not
+show why no window was listed. So a wait of that test that runs out says
+what the agent holds and what macOS answers about the app (the grant, the
+lock, its windows by Accessibility with the error code, the window
+server's list, the displays).
+
+The lease's reader found five more, each confirmed by a second reader.
+The suite itself could make a real display: its agents were given the
+installed runtime, and only the setting being off stopped a holder with
+no stand-in (with `makeIfChosen` made eager, the lease tests asked the
+runtime's interpreter for the helper sixteen times and passed); they are
+given none now unless the real helper is asked for. A waiting agent's ask
+that made the folder, and a lock that fell back to reading on any error,
+each passed the suite; each fails a test now. A folder that will not say
+what it is (an ACL that denies reading its attributes still lets it be
+locked and its setting read) was read as no folder, so a holder met
+another's lock there and kept its screen: only "no such folder" means
+none now. And a folder made again without the choice in it left the
+screen on, with the window told "mine" and drawing nothing: the look that
+takes its lock lets the screen go, what was kept brought back first, as
+the person's own switch does. Seven mutations of these each fail the
+test meant for it. Known and left: a folder restored by a slow copy can
+be locked before its `screen.json` arrives, and the screen then stays
+off with the setting saying hidden until the switch is pressed; and at
+boot such an ACL folder gives no lease until the first look. A third
+review, of this round's changes, was cut short by a spending limit: the
+suite's half finished (nothing wrong with the runtime being withheld, two
+small faults in the new failure message and a comment, fixed), and the
+halves on the names read from paths and on the lease's two fixes did not
+run. Those two rest on the mutations above and nothing else.

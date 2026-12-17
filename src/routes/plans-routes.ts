@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
 import { desktopEnabled } from "../tools/desktop.js";
+import { onScreen } from "../hidden-screen.js";
 import { revisePlan } from "../revise.js";
 import {
   againPlan,
@@ -88,7 +89,18 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
     const kind = PLAN_KINDS.includes(body.kind as PlanKind)
       ? (body.kind as PlanKind)
       : (stored?.kind ?? "applescript");
-    const out = await runScript(script, kind);
+    // Where the person is: they are watching the test. Told to the hidden
+    // screen as a run whose every app is theirs, so an app an earlier run
+    // kept there comes back to them first, and nothing this opens is kept.
+    const step = { script, kind };
+    const out = await onScreen([step], null, async (screen) => {
+      await screen.beforeStep(step);
+      try {
+        return await runScript(script, kind);
+      } finally {
+        await screen.afterStep();
+      }
+    }, { watched: true });
     sendJson(res, 200, { ok: out.ok, output: out.output });
     return true;
   }

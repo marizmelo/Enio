@@ -294,6 +294,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/project` | The project open now, and closing it. | `src/server.ts` |
 | `/projects` | Projects: making, changing, opening, attaching folders. | `src/server.ts` |
 | `/recipes` | Scripts: the built-in ones and the ones a person saved. | `src/server.ts` |
+| `/screen` | Where Enio works: on the person's screen or on a hidden screen of its own, what is on the hidden one, and Bring here. | `src/routes/screen-routes.ts` |
 | `/settings` | The desktop control switch. | `src/server.ts` |
 | `/skills` | Skills and their source. | `src/routes/skills-routes.ts` |
 | `/tasks` | Schedules, the machinery under an automation's schedule. | `src/routes/tasks-routes.ts` |

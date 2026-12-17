@@ -8,6 +8,7 @@ import { detectPlatform } from "../platform.js";
 import { readImage } from "../vision.js";
 import type { BuiltinTool, JsonSchema, Widget } from "../types.js";
 import { listSavedRecipes, osascriptFailure, proposePlan, runScript, type PlanKind, type SavedRecipe } from "../plans.js";
+import { onHiddenScreen, onScreen } from "../hidden-screen.js";
 import { compileAction as compilePackAction, heldToLists, packChanges, packReadings, readStep, shapeOf, stepForPackTurnedOff, turnedOff } from "../packs.js";
 import { autoRunEnabled, desktopControlStored } from "../automation.js";
 import { alarmStep } from "../alarm-ask.js";
@@ -210,11 +211,12 @@ async function withoutOwnWindow<T>(capture: () => Promise<T>): Promise<T> {
 async function captureLeavingOut(
   file: string,
   window: boolean,
-): Promise<{ window: boolean } | null> {
+): Promise<{ window: boolean; hidden: boolean } | null> {
   const name = ownAppName();
   const out = (await axBridge(["capture", file, ...(window ? ["--window"] : []), "--leave-out", name])) as {
     ok: boolean;
     window?: unknown;
+    why?: unknown;
     left_out?: unknown;
   };
   if (!out.ok) return null;
@@ -225,7 +227,8 @@ async function captureLeavingOut(
   }
   const leftOut = Array.isArray(out.left_out) ? out.left_out : [];
   if (process.env.ENIO_APP_NAME && leftOut.length === 0) return null;
-  return { window: out.window === true };
+  // "hidden": every window there was is on Enio's hidden screen.
+  return { window: out.window === true, hidden: out.why === "hidden" };
 }
 
 /**
@@ -293,10 +296,11 @@ const screenshotTool: BuiltinTool = {
     // the workspace root with nothing saying what it was a screenshot of.
     const file = placeNewFile(`screen-${Date.now()}.png`);
     const WHOLE_SCREEN = "\n\n(Captured the whole screen — the frontmost window's bounds were unreadable.)";
+    const HIDDEN_FRONT = "\n\n(Captured the whole screen — the window in front is on Enio's hidden screen, which the person cannot see.)";
     let note = "";
     const captured = await captureLeavingOut(file, Boolean(args.window));
     if (captured) {
-      if (args.window && !captured.window) note = WHOLE_SCREEN;
+      if (args.window && !captured.window) note = captured.hidden ? HIDDEN_FRONT : WHOLE_SCREEN;
     } else {
       try {
         await withoutOwnWindow(async () => {
@@ -308,8 +312,11 @@ const screenshotTool: BuiltinTool = {
             // the user was actually looking at, not the window they typed the
             // request into.
             const rect = await frontWindowRect();
-            if (rect) flags.push(`-R${rect}`);
-            else note = WHOLE_SCREEN;
+            const [x, y, w, h] = (rect ?? "").split(",").map(Number);
+            // A window on Enio's hidden screen is not one the person is
+            // looking at: the whole of theirs instead.
+            if (rect && !onHiddenScreen(x! + w! / 2, y! + h! / 2)) flags.push(`-R${rect}`);
+            else note = rect ? HIDDEN_FRONT : WHOLE_SCREEN;
           }
           await run("screencapture", [...flags, file], { timeout: 15_000 });
         });
@@ -989,7 +996,13 @@ const recipeTool: BuiltinTool = {
       // read. Everything else -- an unmarked recipe, auto off -- goes to the
       // sheet instead of running silently, which is stricter than before.
       if (saved.safe && autoRunEnabled()) {
-        const out = await runScript(saved.script, saved.kind);
+        const step = { script: saved.script, kind: saved.kind };
+        const out = await onScreen([step], turnMessageSaid(), async (screen) => {
+          await screen.beforeStep(step);
+          const run = await runScript(saved.script, saved.kind);
+          await screen.afterStep();
+          return run;
+        });
         return out.ok
           ? capped(out.output) || "(nothing to report)"
           : `"${name}" failed: ${out.output}`;
@@ -1301,6 +1314,18 @@ async function resolveOpenTarget(asked: string): Promise<{ ok: true; name: strin
   return resolved.ok ? { ok: true, name: resolved.name, note } : { ok: false, reason: resolved.reason };
 }
 
+/** The apps the person asked to see, by the names the model wrote and by
+ *  the installed names the plan resolved them to (`openedAs`, written name
+ *  in lower case to the app opened). Anything that is not a short name of
+ *  one line is left out. */
+export function askedAs(said: unknown[], openedAs: Map<string, string>): string[] {
+  const names = said
+    .filter((a): a is string => typeof a === "string" && a.trim() !== "" && a.length <= 80 && !/[\n\r]/.test(a))
+    .map((a) => a.trim());
+  const resolved = names.map((a) => openedAs.get(a.toLowerCase())).filter((a): a is string => !!a);
+  return [...new Set([...names, ...resolved])];
+}
+
 /** How the tool's answer begins when it declined to open an app nobody
  *  asked for and asked for a plan instead. The turn loop reads it. */
 export const NOT_OPENED = "Not opened.";
@@ -1390,8 +1415,19 @@ const openAppTool: BuiltinTool = {
 /** Opens an app the person asked for, and says whether it came up. */
 async function openNow(name: string, note = "", wasOpen?: boolean): Promise<string> {
   const before = wasOpen ?? (await appIsRunning(name));
+  // As a run of one open (hidden-screen.ts): an app asked for is the
+  // person's, so one an earlier run kept on the hidden screen comes back
+  // to them before it is brought forward, and no run going on keeps it.
+  const step = { script: `open -a ${shellWord(name)}`, kind: "shell" as const };
   try {
-    await run("open", ["-a", name], { timeout: 15_000 });
+    await onScreen([step], null, async (screen) => {
+      await screen.beforeStep(step);
+      try {
+        await run("open", ["-a", name], { timeout: 15_000 });
+      } finally {
+        await screen.afterStep();
+      }
+    });
   } catch (err) {
     return `Could not open ${name}: ${(err as Error & { stderr?: string }).stderr?.trim() || (err as Error).message}`;
   }
@@ -1817,6 +1853,12 @@ const proposeTool: BuiltinTool = {
       kind: "applescript",
       steps,
       request: turnMessageSaid(),
+      // The harness's reading of which apps the person asked to see
+      // (agent.ts, markPlanOpens), kept for the hidden screen. Names only,
+      // as they were written and as they were resolved here: the person
+      // said "Kindle", the step opens Amazon Kindle, and the hidden screen
+      // reads the name the step opens.
+      asked: Array.isArray(args.appsAsked) ? askedAs(args.appsAsked, openedAs) : null,
       ...(datedAlarm ? { source: "alarm" } : packAction ? { source: packAction } : {}),
     });
 

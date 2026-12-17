@@ -4,6 +4,7 @@ import { ModelPicker } from "@/components/ModelPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TipButton } from "@/components/TipButton";
 import { AlarmBell } from "@/components/AlarmBell";
+import { HiddenScreen } from "@/components/HiddenScreen";
 import { cn } from "@/lib/utils";
 import { openExternal } from "@/lib/outside";
 
@@ -219,6 +220,9 @@ export function StatusBar({
         {/* Alarms and timers: what is set, a form to set another, and Stop
             for one that is ringing. Always there, as the way to set one. */}
         <AlarmBell ready={loaded && phase === "ready"} />
+        {/* The hidden screen: drawn only while Enio works on one, with what
+            is on it and Bring here. */}
+        <HiddenScreen ready={loaded && phase === "ready"} />
         <TipButton tip="Files" className="size-7" onClick={onFiles}>
           <FolderOpen className="size-3.5" />
         </TipButton>

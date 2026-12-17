@@ -620,9 +620,68 @@ def do_locked():
     return 0
 
 
+# Enio's own hidden screen, by the identity scripts/hidden_screen.py gives
+# the display it makes (hidden-screen.test.ts holds the two to each other).
+HIDDEN_VENDOR, HIDDEN_PRODUCT = 0x454E, 0x494F
+
+
+def hidden_screen_rects(Quartz):
+    """Where Enio's hidden screen is, in global points, when it is there:
+    a window on it is one the person cannot see."""
+    try:
+        err, ids, count = Quartz.CGGetOnlineDisplayList(32, None, None)
+    except Exception:
+        return []
+    if err != 0:
+        return []
+    out = []
+    for display in list(ids)[:count]:
+        if Quartz.CGDisplayVendorNumber(display) == HIDDEN_VENDOR and Quartz.CGDisplayModelNumber(display) == HIDDEN_PRODUCT:
+            b = Quartz.CGDisplayBounds(display)
+            out.append((b.origin.x, b.origin.y, b.size.width, b.size.height))
+    return out
+
+
+def window_seen(listed, left_out_pids, left_out_names, hidden):
+    """The number of the window the person was looking at, from the window
+    server's list, front to back: the first ordinary window (layer 0) of
+    some size that is not of an app left out, and not on Enio's hidden
+    screen, by where its middle is (`hidden` in global points). None when
+    there is none."""
+    for info in listed:
+        if info.get("kCGWindowLayer", 1) != 0:
+            continue
+        if info.get("kCGWindowOwnerPID") in left_out_pids:
+            continue
+        if (info.get("kCGWindowOwnerName") or "").casefold() in left_out_names:
+            continue
+        bounds = info.get("kCGWindowBounds") or {}
+        if bounds.get("Width", 0) < 40 or bounds.get("Height", 0) < 40:
+            continue
+        mx = bounds.get("X", 0) + bounds.get("Width", 0) / 2
+        my = bounds.get("Y", 0) + bounds.get("Height", 0) / 2
+        if any(x <= mx < x + w and y <= my < y + h for x, y, w, h in hidden):
+            continue
+        return info.get("kCGWindowNumber")
+    return None
+
+
+def whole_screen_why(listed, left_out_pids, left_out_names, hidden):
+    """Why a picture of one window became one of the whole screen, for what
+    the model is told: "hidden" when there were windows to take and every
+    one was on Enio's hidden screen, "unreadable" otherwise (no window, or
+    one macOS would not hand over)."""
+    if (
+        window_seen(listed, left_out_pids, left_out_names, hidden) is None
+        and window_seen(listed, left_out_pids, left_out_names, []) is not None
+    ):
+        return "hidden"
+    return "unreadable"
+
+
 def do_capture(path, window_mode, leave_out):
-    """A screenshot of the main display, or of the frontmost window, with
-    the apps named in leave_out not in it.
+    """A screenshot of the main display, or of the frontmost window the
+    person can see, with the apps named in leave_out not in it.
 
     The app left out is Enio's own. It is in front because the person just
     typed into it, and a picture with it in is a picture of the conversation,
@@ -688,34 +747,28 @@ def do_capture(path, window_mode, leave_out):
 
     filt = None
     whole_screen = False
+    why = None
     if window_mode:
         # Front to back, as the window server stacks them. The first ordinary
         # window (layer 0) that is not one of the apps left out is the window
         # the person was looking at before they turned to Enio. Owner and
         # number are readable without Screen Recording; only titles are not.
+        # Not one on Enio's hidden screen: the stack is one for every
+        # display, and an app a step brought forward there stacks its
+        # windows above the person's.
         listed = Quartz.CGWindowListCopyWindowInfo(
             Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
             Quartz.kCGNullWindowID,
         ) or []
-        front = None
-        for info in listed:
-            if info.get("kCGWindowLayer", 1) != 0:
-                continue
-            if info.get("kCGWindowOwnerPID") in left_out_pids:
-                continue
-            if (info.get("kCGWindowOwnerName") or "").casefold() in wanted:
-                continue
-            bounds = info.get("kCGWindowBounds") or {}
-            if bounds.get("Width", 0) < 40 or bounds.get("Height", 0) < 40:
-                continue
-            front = info.get("kCGWindowNumber")
-            break
+        hidden = hidden_screen_rects(Quartz)
+        front = window_seen(listed, left_out_pids, wanted, hidden)
         for window in content.windows():
             if front is not None and window.windowID() == front:
                 filt = SCK.SCContentFilter.alloc().initWithDesktopIndependentWindow_(window)
                 break
         if filt is None:
             whole_screen = True
+            why = whole_screen_why(listed, left_out_pids, wanted, hidden)
 
     if filt is None:
         display = next((d for d in content.displays() if d.displayID() == main_id), None)
@@ -753,6 +806,7 @@ def do_capture(path, window_mode, leave_out):
         "ok": True,
         "path": path,
         "window": bool(window_mode) and not whole_screen,
+        **({"why": why} if why else {}),
         "left_out": sorted({app.applicationName() for app in left_out}),
     }))
     return 0

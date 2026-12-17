@@ -312,6 +312,10 @@ function migrate(d: Database.Database): void {
   // off a plan that ran has to hold what ran, and the trace holds what the
   // model wrote (lesson-store.ts).
   addColumn(d, "plans", "edited", "INTEGER NOT NULL DEFAULT 0");
+  // The apps the person asked to see, read when the plan was proposed with
+  // the reply before the request in view, JSON. The hidden screen keeps
+  // none of them when the plan runs, whenever it is approved.
+  addColumn(d, "plans", "asked", "TEXT");
   // The running summary compaction produces mid-session, kept so the final
   // session summary can cover the whole arc instead of the first 12k chars.
   addColumn(d, "sessions", "fold_summary", "TEXT");

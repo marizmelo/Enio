@@ -24,6 +24,10 @@ import { autoRunEnabled, goesWithoutAsking } from "./automation.js";
 import { packGuide, packRequest, planFor } from "./packs.js";
 import { desktopEnabled, goToStep, NOT_OPENED, offerSavedRecipe, planReply, saysPlanWaits, siteAddress } from "./tools/desktop.js";
 import { anyBrowser, browserCalled, isBrowser } from "./browsers.js";
+import { openAsked } from "./open-asked.js";
+import { planApps } from "./hidden-screen.js";
+import { answerScreenAsk, screenAsk } from "./screen-ask.js";
+export { openAsked };
 import { NEVER_RAN, neverRan } from "./tool-detail.js";
 import { toolMakes, toolReads, toolsWhere, traitsOf } from "./tool-traits.js";
 import { verificationFor, verifyFailed } from "./verify.js";
@@ -213,46 +217,6 @@ function withDateOnLatest(messages: Message[], alsoSay = ""): Message[] {
     ...messages.slice(0, last),
     { ...m, content: `${m.content}\n\n(Today is ${day}, about ${time}.)${alsoSay ? `\n\n${alsoSay}` : ""}` },
   ];
-}
-
-/**
- * Whether the person asked for this app to be opened.
- *
- * open_app runs as soon as it is called, and the model calls it on the
- * way to other things: asked to "check the browser for my email" it
- * opened one (the wrong one), and the person learned of it when the
- * window appeared. Opening is easy to undo, which is why it was never
- * gated; that the person did not choose it is a different complaint, and
- * the one they made. So an app-open they did not ask for is put to them
- * as a plan (tools/desktop.ts), and this is the test for "asked".
- *
- * Asked: the message has a word for opening, and names the app -- by a
- * word of its name, or as "the browser" for a browser. "Open it" counts
- * when the reply before named the app, which is what follows "I would
- * open Notes". A check of words, not a judgement: it leans towards the
- * plan, and a plan costs one press.
- */
-const OPEN_WORD = /\b(?:open|launch|start|switch(?:\s+over)?\s+to|bring\s+up|pull\s+up|fire\s+up|go\s+to|show\s+me|take\s+me\s+to)\b/i;
-const NOT_A_NAME = new Set(["app", "the", "and", "for", "google", "microsoft", "apple", "adobe", "desktop", "pro"]);
-export function openAsked(message: string, app: string, lastReply = ""): boolean {
-  const verb = OPEN_WORD.exec(message);
-  if (!verb) return false;
-  // What follows the word for opening: "is Chrome why my laptop won't
-  // start" names the app and asks for nothing to be opened. "Run" and
-  // "load" are not in the list at all -- "run the numbers" is not Numbers.
-  const text = message.toLowerCase();
-  const after = text.slice(verb.index + verb[0].length);
-  const parts = app.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const names = parts.filter((w) => w.length >= 3 && !NOT_A_NAME.has(w));
-  // A name with no word that long is matched whole ("open TV and play
-  // the next episode" asked for TV), and so is the way a long name is
-  // typed: joined, or as initials and its last word ("vscode").
-  if (names.length === 0 && parts.join("").length >= 2) names.push(parts.join(" "));
-  if (parts.length > 1) names.push(parts.join(""), parts.slice(0, -1).map((w) => w[0]).join("") + parts.at(-1)!);
-  const named = (where: string) => names.some((w) => new RegExp(`\\b${w}\\b`).test(where));
-  if (named(after)) return true;
-  if (/\bbrowser\b/.test(after) && (anyBrowser(app) || isBrowser(app))) return true;
-  return /\b(?:open|launch|start)\s+(?:it|that|this|them)\b/.test(text) && named(lastReply.toLowerCase());
 }
 
 /**
@@ -597,6 +561,12 @@ export interface TurnOverrides {
    *  `files` like any attachment; this says which one it is, so the prompt can
    *  frame it as the thing being worked ON rather than read from. */
   canvasPath?: string | null;
+  /** Words about where Enio works ("bring it here"), said with a file open
+   *  beside the thread, without the "@canvas" tag the window put on them
+   *  (`beside` in server.ts). The turn reads them before anything else,
+   *  and only an answer of the harness's takes it from the coder and the
+   *  file: words it does not answer are about the file as often. */
+  screenWords?: string;
   /** A run with nobody at the other end (a scheduled prompt): a question
    *  the harness would ask has no one to answer it. */
   unattended?: boolean;
@@ -2559,6 +2529,29 @@ async function runTurnInner(
     }
   }
 
+  // "Work on the hidden screen", "bring it here", "what's on the hidden
+  // screen?" (screen-ask.ts): where Enio works is the person's setting,
+  // switched and acted on by the harness with no model asked, typed or
+  // said aloud. "Bring it here" with nothing of Enio's to bring is not
+  // claimed, and goes on to be routed as before. Not in a step or with
+  // nobody there: the screen is chosen by somebody at the computer. In an
+  // app's window too, as "run Good Morning" is: the words are about Enio,
+  // not about the app's rows, and the keeper has no answer to them. And
+  // with a file open beside the thread, the words as said (`screenWords`):
+  // a turn the harness does not answer stays the coder's, with the file.
+  const screenWords = overrides.screenWords ?? null;
+  if (
+    !overrides.assembled &&
+    !overrides.unattended &&
+    (screenWords !== null ||
+      ((!overrides.specialist || overrides.specialist === "operator" || overrides.app) && !(overrides.skills?.length) && !(overrides.files?.length)))
+  ) {
+    const words = screenWords ?? userInput;
+    const asked = screenAsk(words);
+    const answer = asked ? await answerScreenAsk(asked, words).catch(() => null) : null;
+    if (answer) return harnessTurn({ userInput: words, history, sessionId, handlers, reply: answer.reply, name: "hidden_screen", args: answer.args, specialist: "operator" });
+  }
+
   // "Set an alarm for 7:30", "timer for 10 minutes", "cancel the alarm"
   // (alarm-ask.ts): an alarm of Enio's own, set by the harness from the
   // person's words with no model asked. Routed to the operator it was a
@@ -3736,7 +3729,21 @@ async function runTurnInner(
       ),
     ].filter((v): v is string => typeof v === "string" && v.trim() !== "");
     const opensAsked = !!overrides.assembled || named.some((app) => openAsked(userInput, app, replyBefore));
-    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked, opensAsked }) } };
+    // Which of the apps it names or scripts the person asked to see, read
+    // now, with the reply before in view: kept with the plan, so that when
+    // it is approved the hidden screen keeps none of them (hidden-screen.ts).
+    // Written over whatever the call carried, as the two above are.
+    const scripts = [args, ...(Array.isArray(args.steps) ? args.steps : [])].flatMap((step: unknown) => {
+      if (!step || typeof step !== "object" || Array.isArray(step)) return [];
+      const s = step as Record<string, unknown>;
+      return [
+        typeof s.script === "string" ? { script: s.script, kind: s.kind === "shell" || s.kind === "python" ? s.kind : ("applescript" as const) } : null,
+        typeof s.shell === "string" ? { script: s.shell, kind: "shell" as const } : null,
+        typeof s.python === "string" ? { script: s.python, kind: "python" as const } : null,
+      ].filter((x): x is { script: string; kind: "applescript" | "shell" | "python" } => x !== null);
+    });
+    const appsAsked = [...new Set([...named.map((app) => app.trim()), ...planApps(scripts)])].filter((app) => openAsked(userInput, app, replyBefore));
+    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked, opensAsked, appsAsked }) } };
   };
   /** Apps the model went to open unasked this turn, found closed, and was
    *  asked to plan for: which, and where in the steps. */

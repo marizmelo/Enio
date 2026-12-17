@@ -116,7 +116,7 @@ export function takesKeyboard(step: { script: string; kind?: PlanKind }): FrontR
  * answered as done: a window of a test's own showed it. So an app the plan
  * opens is left in front for it, as every open was before.
  */
-function pressesInApp(step: { script: string; kind?: PlanKind }): boolean {
+export function pressesInApp(step: { script: string; kind?: PlanKind }): boolean {
   const kind = step.kind ?? "applescript";
   const raw = step.script ?? "";
   const text = kind === "applescript" ? raw.replace(QUOTED_DATA, 'quoted form of ""') : raw;

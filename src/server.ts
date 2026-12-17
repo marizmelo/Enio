@@ -60,6 +60,7 @@ import {
 } from "./memory/store.js";
 import { ABILITIES, ABILITY_CATEGORIES, APP_RUN, COMPUTER_STEP, IN_APP_STEPS, abilityAvailability } from "./abilities.js";
 import { RESTORED_LINE, notAboutTheCanvas } from "./note-home.js";
+import { screenWordsBesideCanvas } from "./screen-ask.js";
 import {
   adoptRun,
   composePipeline,
@@ -86,6 +87,7 @@ import { addServer, readMcpConfig, removeServer, setServerDisabled } from "./mcp
 import { scanLibrary } from "./library.js";
 import { startScheduler } from "./tasks.js";
 import { startAlarms } from "./alarms.js";
+import { holdScreenHere, onScreen } from "./hidden-screen.js";
 import { mcpStatus } from "./tools/mcp.js";
 import {
   backgroundCommands,
@@ -242,6 +244,17 @@ export async function serve(): Promise<void> {
   });
 
   server.listen(config.agentPort, config.agentHost, async () => {
+    // The hidden screen is held by this process for as long as it runs,
+    // when the person chose it (hidden-screen.ts), and only once it has its
+    // port: a second `enio serve` that cannot listen must not make a screen
+    // on its way out. Only here, the agent the window talks to, and only
+    // the first on its state folder: a second process holding one would be
+    // a second screen. A Mac that cannot make one says why when asked.
+    // Held, it makes the screen when the person chose it; held elsewhere,
+    // it asks again and takes it over once that Enio has gone.
+    void holdScreenHere().then((held) => {
+      if (!held) console.log("  hidden screen: held by another Enio on this computer; plans here run on your screen until that one quits");
+    });
     // The router's fast tier loads its embedding model on first use; do
     // that now rather than inside the first turn.
     const { warmFastRouter } = await import("./routing-fast.js");
@@ -325,7 +338,22 @@ function projectDetail(project: Project) {
 /** Chat turns being answered now (routes/index.ts, `turnRunning`). */
 let turnsInFlight = 0;
 
-async function handle(
+/**
+ * A message sent with a file open beside the thread, which the window tags
+ * "@canvas": whether the turn keeps the file, what it says, and the words
+ * about where Enio works the turn loop reads first. A message that is not
+ * about the file is untagged (note-home.ts). Words about the screen keep
+ * the tag (screenWordsBesideCanvas says why).
+ */
+export function beside(said: string, before: string): { said: string; canvas: boolean; screenWords: string | null } {
+  const untagged = notAboutTheCanvas(said, before);
+  if (untagged !== null) return { said: untagged, canvas: false, screenWords: null };
+  return { said, canvas: true, screenWords: screenWordsBesideCanvas(said) };
+}
+
+/** Every route. Exported for the tests that send a message the way the
+ *  window does; nothing outside this file calls it. */
+export async function handle(
   req: IncomingMessage,
   res: ServerResponse,
   registry: Registry,
@@ -1017,7 +1045,17 @@ async function handle(
       // script is a judgement about one already known to work, not a reason
       // to fire something with a side effect again.
       if (!existing || existing.script !== script || existing.kind !== kind) {
-        const run = await runScript(script, kind);
+        // Run where the person is, who pressed Save and is watching: told
+        // to the hidden screen as a run whose every app is theirs.
+        const step = { script, kind };
+        const run = await onScreen([step], null, async (screen) => {
+          await screen.beforeStep(step);
+          try {
+            return await runScript(script, kind);
+          } finally {
+            await screen.afterStep();
+          }
+        }, { watched: true });
         if (!run.ok) {
           sendJson(res, 400, {
             error: { message: "That script failed, so it was not saved." },
@@ -1760,15 +1798,22 @@ async function handle(
     typeof payload?.canvas_path === "string" && payload.canvas_path.trim()
       ? payload.canvas_path.trim()
       : null;
-  // "@canvas" on a message that is not about the open file (note-home.ts).
+  // "@canvas" on a message that is not about the open file (note-home.ts):
+  // the window tags every message while a canvas is open. Words about
+  // where Enio works ("bring it here", said with a file open) keep the
+  // tag, and the turn is the coder's with the file as before, but the turn
+  // loop reads the words without it first (`screenWords`, screen-ask.ts):
+  // taken off here, "put the code here" and "bring back the old header"
+  // reached a model with no file and no coder whenever the harness did not
+  // answer them, which is most of the time.
   let said = String(lastUser.content ?? "");
+  let screenWords: string | null = null;
   if (ctx.canvasPath) {
     const before = [...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string" && m.content && !RESTORED_LINE.test(m.content));
-    const untagged = notAboutTheCanvas(said, String(before?.content ?? ""));
-    if (untagged !== null) {
-      said = untagged;
-      ctx.canvasPath = null;
-    }
+    const read = beside(said, String(before?.content ?? ""));
+    said = read.said;
+    screenWords = read.screenWords;
+    if (!read.canvas) ctx.canvasPath = null;
   }
   const mentions = parseMentions(said, ctx);
   const prompt = mentions.text;
@@ -1786,6 +1831,7 @@ async function handle(
     // Only when it actually resolved into this turn's files: a pinned canvas
     // the message never referred to is not what the turn is about.
     canvasPath: ctx.canvasPath && mentions.files.includes(ctx.canvasPath) ? ctx.canvasPath : null,
+    ...(screenWords !== null ? { screenWords } : {}),
     ...(inApp
       ? {
           app: inApp.id,

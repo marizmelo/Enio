@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { autoRunEnabled } from "./automation.js";
 import { config } from "./config.js";
+import { onScreen, type ScreenRun } from "./hidden-screen.js";
 import { PLAN_KINDS, runScript, type PlanKind, type PlanStep } from "./plans.js";
 import { neutralizeControlTokens } from "./sanitize.js";
 import { screenLocked, withLockNote } from "./screen-lock.js";
@@ -160,11 +161,14 @@ async function runInOrder(
   scripts: PlanStep[],
   locked: () => Promise<boolean | null>,
   stopped: () => boolean = () => false,
+  screen?: ScreenRun,
 ): Promise<ScriptResult[]> {
   const results: ScriptResult[] = [];
   for (const [i, step] of scripts.entries()) {
     if (stopped()) break;
+    await screen?.beforeStep(step);
     const run = await runScript(step.script, step.kind ?? "applescript");
+    await screen?.afterStep();
     if (!run.ok) {
       const lock = await locked().catch(() => null);
       results.push({ step: i + 1, summary: step.summary, ok: false, output: withLockNote(run.output, lock) });
@@ -230,7 +234,10 @@ export async function tryScripts(
   trying = true;
   try {
     const steps = cleanScripts(scripts);
-    const results = await runInOrder(steps, opts.locked ?? screenLocked);
+    // Where the person is, since they are watching it: told to the hidden
+    // screen as a run whose every app is theirs, so one an earlier run
+    // kept comes back to them first, and nothing it opens is kept.
+    const results = await onScreen(steps, null, (screen) => runInOrder(steps, opts.locked ?? screenLocked, undefined, screen), { also: [app], watched: true });
     if (results.length === steps.length && results.every((r) => r.ok)) {
       markTried(scriptsMark(app, steps));
       return { ok: true, results, tried: true };
@@ -271,7 +278,10 @@ export async function runTriedScripts(
   if (!autoRunEnabled()) throw new Error(AUTO_RUN_OFF);
   const steps = cleanScripts(scripts);
   if (!wasTried(app, steps)) throw new Error(NOT_TRIED);
-  const results = await runInOrder(steps, opts.locked ?? screenLocked, opts.stopped);
+  // On the hidden screen when the person chose it: nobody is watching a
+  // run, and the app it opens is its own. A try (above) is a person
+  // watching, and runs where they are.
+  const results = await onScreen(steps, null, (screen) => runInOrder(steps, opts.locked ?? screenLocked, opts.stopped, screen), { also: [app] });
   if (results.some((r) => !r.ok)) throw new Error(failureOf(results, steps.length));
   if (results.length < steps.length) {
     const ran = results.length;

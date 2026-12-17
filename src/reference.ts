@@ -77,6 +77,7 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   alarms: "Enio's own alarms and timers: what is set, one set for a moment or from words, Cancel, and Stop for one that is ringing. The requests and answers are in docs/alarms.md.",
   automation: "Whether scripts marked safe may run without asking.",
   settings: "The desktop control switch.",
+  screen: "Where Enio works: on the person's screen or on a hidden screen of its own, what is on the hidden one, and Bring here.",
   files: "Stored files: a list, a delete, and a picture's bytes for a client with no bridge to the disk.",
   devices: "Paired devices (a phone): the list, pairing one, removing one, and the address they are told. The main key only; a device's key is refused.",
   conversations: "Past conversations, their messages and attachments, and the account one uses.",

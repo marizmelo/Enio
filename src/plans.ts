@@ -10,6 +10,7 @@ import { currentModelId } from "./model-settings.js";
 import { stem } from "./suggest.js";
 import { config } from "./config.js";
 import { screenLocked, withLockNote } from "./screen-lock.js";
+import { onScreen } from "./hidden-screen.js";
 import { autoRunEnabled, pagesWithoutAsking, setAutoRun, setPageWithoutAsking } from "./automation.js";
 
 /**
@@ -79,11 +80,32 @@ export interface Plan {
    * `open` is an app the model went to open without being asked to.
    */
   source?: string | null;
+  /**
+   * The apps the person asked to see, as the harness read them when the
+   * plan was proposed, JSON. Read then because the reply before the
+   * request was in view: "ok, open it" after "I can open Notes" asks for
+   * Notes, and the request alone no longer says so when the plan is
+   * approved. The hidden screen keeps none of these (hidden-screen.ts).
+   */
+  asked?: string | null;
 }
 
 /** The columns of a plan, as every read here selects them. */
 const PLAN_COLUMNS = `id, session_id AS sessionId, summary, kind, payload, status, result,
-              created_at AS createdAt, request, source`;
+              created_at AS createdAt, request, source, asked`;
+
+/** The apps a plan's person asked to see (Plan.asked), read leniently:
+ *  anything unreadable is none, which is every plan from before it was
+ *  kept. */
+export function planAsked(plan: Pick<Plan, "asked">): string[] {
+  if (!plan.asked) return [];
+  try {
+    const raw = JSON.parse(plan.asked) as unknown;
+    return Array.isArray(raw) ? raw.filter((a): a is string => typeof a === "string" && a.trim() !== "").map((a) => a.trim()) : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * The steps of a plan, whatever shape it was stored in.
@@ -136,6 +158,7 @@ export function proposePlan(input: {
   steps: PlanStep[];
   request?: string | null;
   source?: string | null;
+  asked?: string[] | null;
 }): Plan {
   const plan: Plan = {
     id: randomUUID(),
@@ -148,14 +171,15 @@ export function proposePlan(input: {
     createdAt: now(),
     request: input.request?.trim().slice(0, 600) || null,
     source: input.source ?? null,
+    asked: input.asked && input.asked.length > 0 ? JSON.stringify(input.asked.slice(0, 20)) : null,
   };
 
   getDb()
     .prepare(
-      `INSERT INTO plans (id, session_id, summary, kind, payload, status, created_at, request, source)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+      `INSERT INTO plans (id, session_id, summary, kind, payload, status, created_at, request, source, asked)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
     )
-    .run(plan.id, plan.sessionId, plan.summary, plan.kind, plan.payload, plan.createdAt, plan.request, plan.source);
+    .run(plan.id, plan.sessionId, plan.summary, plan.kind, plan.payload, plan.createdAt, plan.request, plan.source, plan.asked);
 
   return plan;
 }
@@ -323,21 +347,29 @@ export async function approvePlan(
   const results: StepResult[] = [];
   let failed = false;
 
-  for (const [i, step] of steps.entries()) {
-    // Each step by its own kind: a plan may open an app with AppleScript and
-    // then do the real work in Python, which is the point of having kinds.
-    const run = await runScript(step.script, step.kind ?? "applescript");
-    if (!run.ok) {
-      // Approved from a phone, nobody may be at the computer. A locked
-      // screen is then the first thing to know about a step that failed,
-      // and the step's own error ("no window") does not say it.
-      const locked = await (opts.locked ?? screenLocked)().catch(() => null);
-      results.push({ step: i + 1, summary: step.summary, output: withLockNote(run.output, locked), ok: false });
-      failed = true;
-      break;
+  // On the hidden screen when the person chose it (hidden-screen.ts): an
+  // app the plan opens and the request did not ask to see is kept there,
+  // and the apps read as asked for when it was proposed are not.
+  // On their screen, or with the screen not on, the hooks do nothing.
+  await onScreen(steps, plan.request, async (screen) => {
+    for (const [i, step] of steps.entries()) {
+      // Each step by its own kind: a plan may open an app with AppleScript and
+      // then do the real work in Python, which is the point of having kinds.
+      await screen.beforeStep(step);
+      const run = await runScript(step.script, step.kind ?? "applescript");
+      await screen.afterStep();
+      if (!run.ok) {
+        // Approved from a phone, nobody may be at the computer. A locked
+        // screen is then the first thing to know about a step that failed,
+        // and the step's own error ("no window") does not say it.
+        const locked = await (opts.locked ?? screenLocked)().catch(() => null);
+        results.push({ step: i + 1, summary: step.summary, output: withLockNote(run.output, locked), ok: false });
+        failed = true;
+        break;
+      }
+      results.push({ step: i + 1, summary: step.summary, output: run.output, ok: run.ok });
     }
-    results.push({ step: i + 1, summary: step.summary, output: run.output, ok: run.ok });
-  }
+  }, { asked: planAsked(plan) });
 
   let savedAs: string | null = null;
   if (!failed && opts.saveAs) {
@@ -758,6 +790,7 @@ export function againPlan(id: string): { ok: true; plan: Plan } | { ok: false; r
       steps: planSteps(plan),
       request: plan.request ?? null,
       source: plan.source ?? null,
+      asked: planAsked(plan),
     }),
   };
 }

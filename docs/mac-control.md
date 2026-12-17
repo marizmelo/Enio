@@ -136,9 +136,10 @@ my screen", and enio's own window is never that answer — it is in front
 because you just typed into it, and leaving it in means the model reads its
 own conversation back as evidence. So enio's windows are left out of the
 picture, through macOS's ScreenCaptureKit (macOS 14 and later), and nothing
-on your screen moves. Asking for just the front window captures the window
-you were looking at before you turned to enio, by itself, so whatever
-overlaps it is not in the shot.
+on your screen moves. A screenshot is of your main screen, the one with the
+menu bar. Asking for just the front window captures the window you were
+looking at before you turned to enio, by itself, so whatever overlaps it is
+not in the shot.
 
 Where ScreenCaptureKit cannot be used (an older macOS, or an install from
 before it was added, until its next update), enio hides itself for the
@@ -245,6 +246,121 @@ menu command (`menu`): one that acts on a window, as Close and Save do, does
 nothing while its app is behind, and macOS answers that it was done all the
 same. When the command turns out to be turned off, nothing runs and your
 keyboard goes back to the app you were in.
+
+### A hidden screen
+
+Enio can also work on a screen of its own that no monitor shows, so the apps
+a plan opens stay out of your way. Turn it on under **Settings → This
+computer → Work on a hidden screen**, or tell Enio, typed or aloud: "work on
+the hidden screen". "Work on my screen" turns it off.
+
+While it is on:
+
+- **An app a plan opens that you did not ask to see** goes to the hidden
+  screen: it is moved there as soon as its window appears, and the plan works
+  in it there. Ask for it ("open Numbers and make a budget", or just "open
+  Numbers") and it comes to you as before, from the hidden screen if an
+  earlier plan left it there; "ok, open it", after Enio offered to open
+  Numbers, asks for it too, because whether you asked is read when the plan
+  is proposed. A plan that only opens apps, or goes to a page, opens them
+  where you are, and an app you already had open is never moved, even when
+  a plan quits it and opens it again.
+- **A screen button in the top bar** says what is on the hidden screen. Its
+  menu lists each app with **Bring here**, has **Bring all here**, and
+  **Work on my screen**. You can also say "bring it here", "bring Numbers
+  here", "bring Numbers and Pages here", "bring it here from the hidden
+  screen", "bring the hidden screen here", "show me what you're doing" or
+  "what's on the hidden screen?". An app goes by its own name or a short
+  one ("VS Code" for Visual Studio Code). Brought here, an app is yours
+  again and stays where you put it. Its minimized windows stay in the Dock,
+  unless it has no other window, when the first of them comes; pressed
+  just after you click a window in the Dock, it can bring that first one
+  beside the one you clicked. A full-screen window leaves full screen on
+  its way to you. Words about your own screens ("this
+  screen", "my monitor", "a separate screen") are not read as about this
+  one: say "the hidden screen". Asked for something on the hidden screen
+  that is not the whole name of an app ("get the link from the hidden
+  screen", "get the file from the hidden screen"), Enio's model answers, as
+  it would without the hidden screen. A name that fits two apps there
+  ("bring Microsoft from the hidden screen", with Word and Excel on it) is
+  asked about.
+- **An app on the hidden screen that you bring forward yourself**, from the
+  Dock or with ⌘-Tab, comes to your screen, because otherwise you would be
+  typing into a window you cannot see. So does one that a plan run from the
+  terminal brings forward. Not while a step is running, or is holding your
+  keyboard for the next one: then the keyboard is the plan's, and the app
+  stays on the hidden screen. When the plan is done with your keyboard it
+  goes back to the app of yours you were in, not to that one, which stays
+  where it is until you bring it with the screen button. And not while
+  an app a step opened is still finishing starting (up to twenty seconds
+  while it has no window, and a few seconds after its first window, or its
+  main window when a splash came first, when that appears within those
+  twenty), when it may come forward by itself: then your keyboard goes
+  back to you. Its windows you minimized stay in the Dock, as they would
+  on your screen: its Dock icon brings one back, a window's thumbnail
+  brings that one, and ⌘-Tab none, and what comes back is moved to your
+  screen within about a second.
+- **The pointer stops at the edge** where the hidden screen begins, as it
+  does at an edge with no screen past it, and is put back if it gets over.
+
+What it does not change:
+
+- **Your keyboard.** A Mac has one keyboard focus however many screens it
+  has, so a step that presses keys still takes your keyboard while it runs,
+  as it does on your screen. When it leaves your keyboard with an app on the
+  hidden screen, Enio gives it back to the app of yours you were in last
+  (or, if that one has quit, the one you were in when the step began):
+  after that step, or, when a later
+  step of the plan types or presses a button in an app, after the last of
+  those, so the plan's keys never land in your app. Until
+  then a key you press goes to the plan's app, out of sight. "The card says
+  when a plan will take your keyboard", above, still holds.
+- **What Enio sees.** A screenshot is of your main screen, as before, and
+  never of the hidden one. Asked for the front window, Enio passes over a
+  window on the hidden screen, though an app a step brought forward there
+  is in front of yours, and takes the front window you can see; when it
+  cannot tell the windows apart that way, it takes your whole screen and
+  says why.
+- **A window that would land there by itself**, such as an app putting a
+  window back where it last was, is moved to your screen, out of full
+  screen if it was in it. So is any window of an app Enio did not open
+  for the plan.
+
+Plans you approve, a script marked safe that runs without asking, and an
+automation's [step in an app on this computer](pipelines.md#a-step-in-an-app-on-this-computer)
+work on the hidden screen. Testing a step in the editor, **Try it now** on a
+step in an app, and the run that saves a script run where you can see them,
+and bring an app they name back from the hidden screen. The hidden screen
+lasts while Enio runs; turning it off, or quitting
+Enio, puts everything on it on your screen. While your Mac is locked macOS
+moves no windows, so a plan approved from your phone opens its apps where
+macOS puts them and they are tidied onto the hidden screen once you unlock;
+the screen button does not say the Mac was locked.
+
+The hidden screen belongs to Enio's app. A plan you approve in the terminal
+(`enio chat`), and an automation that `enio daemon` runs on a schedule, work
+on your screen whatever the switch says, and words about the hidden screen,
+said in the terminal, tell you to use the app. If a second Enio runs on
+the same computer with the same settings folder (a second `enio serve`;
+the folder is `~/.enio` unless `ENIO_MACHINE_STATE_DIR` names another),
+the first one holds the hidden screen; the second works on your screen and
+says another Enio holds it. Once the first one quits, the second takes the
+hidden screen over within a few seconds, and makes it if the switch is on.
+If the settings folder cannot be opened when Enio starts, each Enio says
+why in its log, works on your screen (it cannot read the switch either)
+and keeps asking; once the folder can be opened again, one of them takes
+the hidden screen, and makes it if the switch is on.
+
+It is made with a part of macOS that Apple has not published (the one
+DeskPad and BetterDisplay use) and needs Enio's Python runtime, which
+`install.sh` sets up, and Accessibility for that runtime, which typing
+through the bridge already needs; without it no window could be moved, so
+the switch says so and Enio works on your screen. If a later macOS takes
+that part away, the switch says "No hidden screen here" and why, Enio
+works on your screen, and nothing offers to try again until Enio starts
+again. When the screen could be made but was not (it failed to start, or
+went away), the switch and the screen button say so, Enio works on your
+screen, and **Try again** on either makes it again.
 
 ### Changing a plan
 
