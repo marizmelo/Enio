@@ -564,9 +564,41 @@ function namedObjectCall(text: string, byName: Map<string, WireTool>): ToolCall[
   }
 }
 
+/**
+ * The plan's JSON alone, with no name over it, when that is the WHOLE
+ * reply.
+ *
+ * The sixth shape, watched on the 4B in the owner's window: sent back to
+ * propose for "make a new TextEdit document that says hello", the
+ * operator's whole reply was the plan as one JSON object, summary and
+ * four right steps, and the turn ended on "I did not manage to write the
+ * steps". Only for the plan tool, by name: its call runs nothing and ends
+ * on a card a person reads, where a bare object read as `write_file`
+ * would be a file written because somebody asked to see some JSON. Whole
+ * reply only, a summary that is text and steps that are a list of
+ * objects with at least one in it; anything else stays text.
+ */
+const PLAN_TOOL = "propose_plan";
+function barePlanCall(text: string, byName: Map<string, WireTool>): ToolCall["function"] | null {
+  if (!byName.has(PLAN_TOOL)) return null;
+  const m = /^((?:```(?:json)?\s*)?\{[\s\S]*\}(?:\s*```)?)$/i.exec(text.trim());
+  if (!m) return null;
+  try {
+    const args = JSON.parse(repairJson(m[1]!)) as { summary?: unknown; steps?: unknown } | null;
+    if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+    if (typeof args.summary !== "string" || args.summary.trim() === "") return null;
+    const steps = args.steps;
+    if (!Array.isArray(steps) || steps.length === 0) return null;
+    if (!steps.every((s) => s && typeof s === "object" && !Array.isArray(s))) return null;
+    return { name: PLAN_TOOL, arguments: JSON.stringify(args) };
+  } catch {
+    return null;
+  }
+}
+
 /** A line that is only `tool_name {json}` or `tool_name "arg"`, or a
  *  whole reply that is `tool_name key="value"`, `tool_name Value` or
- *  `tool_name:` with its JSON under it. */
+ *  `tool_name:` with its JSON under it, or the plan's JSON alone. */
 function scavengeBareCalls(
   text: string,
   tools: WireTool[],
@@ -576,7 +608,7 @@ function scavengeBareCalls(
   const byName = new Map(tools.map((t) => [t.function.name, t]));
   const calls: ToolCall[] = [];
 
-  const whole = complete ? (keyValueCall(text, byName) ?? bareWordCall(text, byName) ?? namedObjectCall(text, byName)) : null;
+  const whole = complete ? (keyValueCall(text, byName) ?? bareWordCall(text, byName) ?? namedObjectCall(text, byName) ?? barePlanCall(text, byName)) : null;
   if (whole) {
     return { calls: [{ id: "call_scavenged_0", type: "function", function: whole }], remaining: "" };
   }

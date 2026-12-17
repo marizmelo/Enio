@@ -958,9 +958,11 @@ back, one asked for back on the person's screen); the window in the bundle in a 
 browser against a scratch agent (switch, boot, a plan's app kept from a
 card, Bring here, the words); the menu again from the keyboard in the
 phone page against a scratch agent with no runtime; and Try again in the
-phone page against a stand-in helper that failed its first start. Not
-seen: the indicator in the Electron window, the pointer at the edge, and a
-screenshot passing over a real window there. Not explained: the owner's
+phone page against a stand-in helper that failed its first start; and by
+the owner in the dev window, once: a plan's TextEdit kept off their
+displays and listed by the indicator. Not seen: Bring here pressed in the
+Electron window, the pointer at the edge, and a screenshot passing over a
+real window there. Not explained: the owner's
 own run of the real test failed at its first wait, the helper having kept
 the app and listed no window of it for twelve seconds with the display in
 its place; two traced runs and 48 launches of a probe app did not bring
@@ -3213,7 +3215,11 @@ for staleness.
   taken out when a floor replaces it (`retryLogged`). The same turn's
   retry was the right call written as text, `propose_plan:` with its JSON
   on the next line, a shape the recovery did not read (`namedObjectCall`
-  in `model.ts`).
+  in `model.ts`). A week on the retry was the plan's JSON alone, with no
+  name over it, and the turn ended on "I did not manage to write the
+  steps" with four right steps in the trace: read too now, for the plan
+  tool only (`barePlanCall`), because its call ends on a card and a bare
+  object read as any other tool's call would act.
 - A reply the harness wrote was judged like a model's. Two messages
   written in one turn share their closing lines, the repetition check
   called that a model stuck in a loop, and the reply was replaced with "I

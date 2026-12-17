@@ -391,6 +391,58 @@ describe("streaming and <think> handling", () => {
     }
   });
 
+  test("recovers a plan written as its JSON alone, when it is the whole reply, and for the plan tool only", async () => {
+    // Watched on the 4B in the owner's window: sent back to propose for
+    // "make a new TextEdit document that says hello", this was the reply.
+    const tool = (name: string, properties: Record<string, { type: string }>, required: string[]) => ({
+      type: "function" as const,
+      function: { name, description: "", parameters: { type: "object" as const, properties, required } },
+    });
+    const PLAN = [
+      tool("open_app", { name: { type: "string" } }, ["name"]),
+      tool("propose_plan", { summary: { type: "string" }, steps: { type: "array" } }, ["summary", "steps"]),
+    ];
+    const args = {
+      summary: "Create a new TextEdit document with the text 'hello'",
+      steps: [
+        { summary: "Open TextEdit", open: "TextEdit" },
+        { summary: "Create a new document", menu: "File > New" },
+        { summary: "Type 'hello' into the document", type_text: "hello" },
+        { summary: "Save the document", menu: "File > Save" },
+      ],
+    };
+    for (const text of [JSON.stringify(args, null, 2), JSON.stringify(args), `\`\`\`json\n${JSON.stringify(args, null, 2)}\n\`\`\``]) {
+      stubStream([text]);
+      const result = await complete([{ role: "user", content: "?" }], PLAN);
+      assert.equal(result.toolCalls.length, 1, text);
+      assert.equal(result.toolCalls[0]!.function.name, "propose_plan", text);
+      assert.deepEqual(JSON.parse(result.toolCalls[0]!.function.arguments), args, text);
+      assert.equal(result.content, "", text);
+    }
+    // Among prose, no steps, steps that are not objects, no summary: text.
+    for (const text of [
+      `Here is the plan:\n${JSON.stringify(args)}`,
+      `${JSON.stringify(args)}\nShall I run it?`,
+      JSON.stringify({ summary: "Open TextEdit", steps: [] }),
+      JSON.stringify({ summary: "Open TextEdit", steps: ["Open TextEdit"] }),
+      JSON.stringify({ summary: "Open TextEdit" }),
+      JSON.stringify({ steps: args.steps }),
+      JSON.stringify([args]),
+    ]) {
+      stubStream([text]);
+      const result = await complete([{ role: "user", content: "?" }], PLAN);
+      assert.equal(result.toolCalls.length, 0, `must not fire on: ${text}`);
+    }
+    // An agent with no plan tool is shown its JSON as it wrote it: an
+    // object that fits write_file is not a file written.
+    const CODER = [tool("write_file", { path: { type: "string" }, content: { type: "string" } }, ["path", "content"])];
+    for (const text of [JSON.stringify(args), JSON.stringify({ path: "a.json", content: "{}" })]) {
+      stubStream([text]);
+      const result = await complete([{ role: "user", content: "?" }], CODER);
+      assert.equal(result.toolCalls.length, 0, `must not fire on: ${text}`);
+    }
+  });
+
   test("a bare value is not guessed into a tool that needs more than one argument", async () => {
     const twoRequired = [
       {
