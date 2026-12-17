@@ -358,14 +358,16 @@ describe("what leaves for the keeper and for a card is the app as it is now", ()
 
     const found = await call("find_records", { collection: "books", query: "Dune" });
     assert.match(found.text, /Dune/);
-    assert.doesNotMatch(found.text + JSON.stringify(found.widget), /412|[Pp]ages/);
+    // A row's id is random and its third part starts with 4, so about one
+    // in a hundred holds "412" inside it: the number is looked for alone.
+    assert.doesNotMatch(found.text + JSON.stringify(found.widget), /\b412\b|[Pp]ages/);
     assert.match((await call("find_records", { collection: "books", query: "412" })).text, /no books\. Nothing matches/);
     const view = await call("show_view", { view: app().views.find((v) => v.collection === "books")!.id });
     assert.match(view.text, /Dune/);
-    assert.doesNotMatch(view.text + JSON.stringify(view.widget), /412|[Pp]ages/);
+    assert.doesNotMatch(view.text + JSON.stringify(view.widget), /\b412\b|[Pp]ages/);
     const row = r.getRow(app(), "books", dune.id)!;
     for (const said of [t.describeApp(app(), NOW), t.openRowNote(app(), row, NOW), t.namedNote(app(), [{ home: "reading", ref: "books", title: "Dune", row, whole: true }], NOW)]) {
-      assert.doesNotMatch(said, /412|[Pp]ages/, said);
+      assert.doesNotMatch(said, /\b412\b|[Pp]ages/, said);
     }
 
     const changed = await call("change_record", { collection: "books", record: "Dune", values: { notes: "Arrakis." } });
