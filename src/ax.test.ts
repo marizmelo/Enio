@@ -1,7 +1,7 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,7 +24,7 @@ chmodSync(join(scratch, "bin", "osascript"), 0o755);
 process.env.PATH = `${join(scratch, "bin")}:${process.env.PATH ?? ""}`;
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const { compileAction, KEY_CODES, resolveApp } = await import("./tools/ax.js");
+const { compileAction, KEY_CODES, resolveApp, runningApps } = await import("./tools/ax.js");
 const { recipeScripts, sourceLine, sourceNotice, buildDesktopTools } = await import("./tools/desktop.js");
 
 describe("reading a window", () => {
@@ -450,5 +450,42 @@ describe("a recipe says what it read, and how fresh it is", () => {
     for (const app of ["Mail", "mail", "Mail.app", "the Mail app", "Apple Mail", "", "null", "none"]) {
       assert.match((await run("recent_emails", app)).text, /stand-in osascript/, JSON.stringify(app));
     }
+  });
+});
+
+describe("the running apps", () => {
+  const bin = join(scratch, "bin", "osascript");
+  const count = join(scratch, "osascript-asked");
+  /** A stand-in System Events that answers with an error the first `fails`
+   *  times it is asked, and then with the list. */
+  const standIn = (fails: number, said = "Invalid index. (-1719)") => {
+    rmSync(count, { force: true });
+    writeFileSync(
+      bin,
+      `#!/bin/sh\nn=$(cat '${count}' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${count}'\n` +
+        `if [ $n -le ${fails} ]; then echo "40:92: execution error: System Events got an error: Can\u2019t get every process whose background only = false. ${said}" >&2; exit 1; fi\n` +
+        `echo 'Finder, Chess'\n`,
+    );
+    chmodSync(bin, 0o755);
+  };
+  const asked = () => Number(readFileSync(count, "utf8").trim());
+  after(() => writeFileSync(bin, "#!/bin/sh\necho 'stand-in osascript'\n"));
+
+  test("a process that ended while System Events listed them is asked about again", async () => {
+    standIn(2);
+    assert.deepEqual(await runningApps(), ["Finder", "Chess"]);
+    assert.equal(asked(), 3);
+  });
+
+  test("three times is a failure, in System Events' own words", async () => {
+    standIn(3);
+    await assert.rejects(runningApps(), /Invalid index/);
+    assert.equal(asked(), 3);
+  });
+
+  test("the same number for no Accessibility grant is not asked again", async () => {
+    standIn(1, "osascript is not allowed assistive access. (-1719)");
+    await assert.rejects(runningApps(), /not allowed assistive access/);
+    assert.equal(asked(), 1);
   });
 });

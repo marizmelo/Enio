@@ -214,18 +214,35 @@ export async function axBridge(args: string[]): Promise<AxBridgeResult> {
  * processes are excluded because none of them has a window to click.
  */
 export async function runningApps(): Promise<string[]> {
-  const { stdout } = await run(
-    "osascript",
-    [
-      "-e",
-      "tell application \"System Events\" to get name of every process whose background only is false",
-    ],
-    { timeout: 15_000 },
-  );
+  const stdout = await processNames();
   return stdout
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/** System Events' list, asked again when a process ended while it was
+ *  being read: that is "Invalid index" (-1719), and a plan was refused
+ *  whole with "Could not list running apps" for it while a test suite
+ *  started and ended processes beside it. Matched by the phrase, never
+ *  the number, which also means no Accessibility grant. */
+async function processNames(): Promise<string> {
+  for (let tries = 1; ; tries++) {
+    try {
+      const { stdout } = await run(
+        "osascript",
+        [
+          "-e",
+          "tell application \"System Events\" to get name of every process whose background only is false",
+        ],
+        { timeout: 15_000 },
+      );
+      return stdout;
+    } catch (err) {
+      const said = `${(err as { stderr?: string }).stderr ?? ""} ${(err as Error).message}`;
+      if (tries >= 3 || !/Invalid index/.test(said)) throw err;
+    }
+  }
 }
 
 /**
