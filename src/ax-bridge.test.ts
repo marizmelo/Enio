@@ -46,7 +46,7 @@ const noAccess: string | false =
     ? false
     : "the bridge's interpreter has no Accessibility permission here");
 
-type Answer = { ok: boolean; error?: string; note?: string; pressed?: string; verified?: boolean };
+type Answer = { ok: boolean; error?: string; note?: string; pressed?: string; verified?: boolean; locked?: boolean };
 const bridge = (...args: string[]): Answer => {
   try {
     return JSON.parse(execFileSync(python, [ax.axBridgePath(), ...args], { encoding: "utf8", timeout: 30_000 }));
@@ -55,6 +55,13 @@ const bridge = (...args: string[]): Answer => {
     return JSON.parse((err as { stdout?: string }).stdout || '{"ok": false}');
   }
 };
+
+// While the session is locked macOS takes no text through AX: the test's
+// own field answered "does not accept text this way" in two runs of two
+// locked and took it at once unlocked (16 December 2026). That is the lock
+// and not the bridge, so typing is skipped then, and says why.
+const typingRefused: string | false =
+  noAccess || (bridge("locked").locked === true ? "the screen is locked, and macOS takes no typing then" : false);
 
 describe("what a plan step compiles to with the bridge", () => {
   test("a click is a press by name, in a script the sheet shows", { skip: notReady }, () => {
@@ -331,7 +338,7 @@ type TypingSeen = {
 };
 
 describe("typing, in a window of the test's own", () => {
-  test("typing goes in at the cursor and leaves the rest, in a window of the test's own, behind", { skip: noAccess, timeout: 90_000 }, async () => {
+  test("typing goes in at the cursor and leaves the rest, in a window of the test's own, behind", { skip: typingRefused, timeout: 90_000 }, async () => {
     const own = await ownApp<TypingSeen>("Typing", TYPING_WINDOW);
     const name = own.name;
     try {
