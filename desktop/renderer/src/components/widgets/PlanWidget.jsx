@@ -65,7 +65,7 @@ const KIND_LABEL = { applescript: "AppleScript", shell: "shell", python: "Python
  *   enio:open-plan     this card → editor: these steps, to be changed
  *   enio:plan-edited   editor → this card: the steps as changed
  */
-export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], request = null, source = null, sessionId = null, ran: ranFirst = null }) {
+export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], request = null, source = null, sessionId = null, ran: ranFirst = null, doubts = [] }) {
   // The plan this card stands for. Run again makes a new one, and the card
   // follows it: the plan that ran is settled for good.
   const [id, setId] = useState(firstId);
@@ -79,6 +79,10 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
   const [unasked, setUnasked] = useState(Boolean(ranFirst));
   // What the greenlight press, or the press that takes it back, answered.
   const [greenlit, setGreenlit] = useState(null);
+  // What the agent said of keeping a saved script as an example too
+  // (lesson-store.ts, keepFromScript): kept, with the sentence it is shown
+  // for, or not kept, with the agent's own reason.
+  const [example, setExample] = useState(null);
   const [askedFirst, setAskedFirst] = useState(null);
   const [lighting, setLighting] = useState(false);
   const [error, setError] = useState("");
@@ -100,6 +104,13 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
     window.addEventListener("enio:plan-edited", onEdited);
     return () => window.removeEventListener("enio:plan-edited", onEdited);
   }, [id]);
+  // The press that saved a script also kept the plan as a lesson. The
+  // Learn card under the conversation may be offering to save that same
+  // plan, so it is told to look again.
+  const keptExample = (ex) => {
+    setExample(ex);
+    if (ex?.kept) window.dispatchEvent(new CustomEvent("enio:lesson-kept", { detail: { sessionId } }));
+  };
   const openEditor = () => {
     setOpen(false);
     window.dispatchEvent(
@@ -129,6 +140,11 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
   // harness wrote it, a script the person saved, or a plan the model wrote
   // for a request. Not what the harness compiled for one moment (a
   // reminder, an alarm, a shortcut), whose source is its own.
+  // What the agent could tell was wrong with the steps as proposed, before
+  // anything ran (plan-check.ts): its sentences, drawn as they came. Said
+  // of those steps only: changed here, they are other steps, and a copy
+  // run again is of steps that already ran.
+  const doubted = !settled && !edited && !again && Array.isArray(doubts) ? doubts.filter((d) => typeof d === "string" && d) : [];
   const canGreenlight =
     ranClean && !unasked && !greenlit && !askedFirst && (pageIn !== null ? !edited : savedName !== null || (!source && Boolean(request)));
 
@@ -160,6 +176,7 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
       const data = await post(`/plans/${id}/${action}`, { ...extra, ...(edited ? { steps } : {}) });
       setResults(data.results ?? []);
       setState(data.status ?? "approved");
+      if (data.example) keptExample(data.example);
       // What ran is said in the thread, by the server that ran it.
       if (data.reply && (data.sessionId ?? sessionId)) {
         window.dispatchEvent(
@@ -221,7 +238,9 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
     setLighting(true);
     setError("");
     try {
-      setGreenlit(await post(`/plans/${id}/greenlight`));
+      const lit = await post(`/plans/${id}/greenlight`);
+      setGreenlit(lit);
+      if (lit.example) keptExample(lit.example);
       setAskedFirst(null);
     } catch (err) {
       setError(String(err?.message ?? err));
@@ -325,7 +344,8 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
 
   return (
     <>
-      <div className="my-2 flex items-center gap-3 rounded-md border px-3 py-2">
+      <div className="my-2 rounded-md border">
+      <div className="flex items-center gap-3 px-3 py-2">
         <ListChecks className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm">{summary}</p>
@@ -370,7 +390,27 @@ export function PlanWidget({ id: firstId, summary, steps: firstSteps = [], reque
           </Button>
         )}
       </div>
+        {doubted.length > 0 && (
+          <div className="border-t px-3 py-2 text-xs" data-testid="plan-doubts">
+            <p className="font-medium text-amber-700 dark:text-amber-500">Enio is not sure this will work. Nothing has run.</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
+              {doubted.map((d, i) => (
+                <li key={i}>{d}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
       {greenlightLine("-mt-1 mb-2 px-1")}
+      {example && (
+        <p className="-mt-1 mb-2 px-1 text-xs text-muted-foreground" data-testid="plan-example">
+          {example.kept
+            ? example.form
+              ? `Also kept as an example: “${example.form}” with another number is written from these steps, and still asks before it runs.`
+              : "Also kept as an example of how this is done."
+            : `Saved as a script, and not kept as an example: ${example.why}`}
+        </p>
+      )}
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="w-full sm:max-w-xl">

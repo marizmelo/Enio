@@ -1,5 +1,6 @@
 ---
 name: analyze-data
+words: [csv, tsv]
 agents: [coder]
 description: >-
   Analyzing a CSV, TSV, JSON or other data file — counting, summarizing,

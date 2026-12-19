@@ -38,6 +38,10 @@ export interface Skill {
   agents: string[] | null;
   /** Optional: excluded from the catalogue; only reachable by explicit name. */
   manualOnly: boolean;
+  /** Optional: words that say a message is about this skill. Whole words,
+   *  as written; the harness attaches the skill for a turn that holds one
+   *  (skillByWords). None, and the skill is the model's to ask for. */
+  words?: string[];
   /** Which root it was loaded from. */
   origin: SkillOrigin;
   /** True when this is a user copy standing in front of a shipped skill of
@@ -182,6 +186,13 @@ export function parseSkill(source: string, dir: string, fallbackName: string): S
   }
 
   const allowed = meta["allowed-tools"] ?? meta.allowedTools;
+  // The format a pack's words have, for the reason they have it: these are
+  // matched as written, so a word with a capital or a comma in it would sit
+  // in the file and never fire, with nothing saying so.
+  const words = meta.words === undefined || meta.words === null ? [] : meta.words;
+  if (!Array.isArray(words) || words.length > MAX_WORDS || words.some((w) => typeof w !== "string" || !SKILL_WORD.test(w))) {
+    throw new Error(`"words" is up to ${MAX_WORDS} lowercase words or short phrases, such as [commit message, commit this]`);
+  }
   return {
     name,
     description,
@@ -191,10 +202,56 @@ export function parseSkill(source: string, dir: string, fallbackName: string): S
     agents: Array.isArray(meta.agents) ? meta.agents.map(String) : null,
     manualOnly:
       meta["disable-model-invocation"] === true || meta.disableModelInvocation === true,
+    words: words as string[],
     origin: skillOrigin(dir),
     // Set by loadSkills, which is the only place that can see a collision.
     overridesBuiltin: false,
   };
+}
+
+const MAX_WORDS = 8;
+const SKILL_WORD = /^[a-z][a-z ]{1,23}$/;
+
+/**
+ * The skill a message is about, by the skill's own words, for the agent
+ * the turn went to. Or null.
+ *
+ * A skill in the catalogue is a line the model is meant to act on by
+ * calling read_skill, which is a judgement and then a round trip. Over a
+ * fortnight of the owner's turns the model made that call no times, and a
+ * skill was loaded once, by its name typed. A pack's guide never had that
+ * problem, because the harness attaches it from the pack's words
+ * (packs.ts, packGuide); this is the same move for a skill that names its
+ * words.
+ *
+ * Four things keep it narrow, each because a wrong skill in front of the
+ * model is worse than none. Only a skill this agent holds: words never
+ * choose the agent, since a word is as often a mention as a request
+ * ("folder" in a message about code). One at most, the one whose matching
+ * phrase is longest, and none when two tie. Never one marked for explicit
+ * use only. And only a body that fits `maxChars`: a skill is put in whole
+ * or not at all, and on a small window the catalogue line is what is left.
+ */
+export function skillByWords(message: string, agent: string, maxChars: number, set: SkillSet = loadSkills()): Skill | null {
+  const said = message.toLowerCase();
+  const longest = (s: Skill): number =>
+    Math.max(0, ...(s.words ?? []).filter((w) => new RegExp(`(?:^|[^\\p{L}])${w.replace(/ /g, "\\s+")}(?:$|[^\\p{L}])`, "u").test(said)).map((w) => w.length));
+  const fits = skillsFor(agent, set)
+    .filter((s) => !s.manualOnly && (s.words?.length ?? 0) > 0 && s.body.length > 0 && s.body.length <= maxChars)
+    .map((s) => ({ skill: s, by: longest(s) }))
+    .filter((f) => f.by > 0)
+    .sort((a, b) => b.by - a.by);
+  if (fits.length === 0 || (fits.length > 1 && fits[0]!.by === fits[1]!.by)) return null;
+  return fits[0]!.skill;
+}
+
+/** A skill the harness attached, as the model reads it. Whole, as an
+ *  invoked one is, and said as what it is: nobody invoked it. */
+export function attachedSkillBlock(skill: Skill): string {
+  return (
+    `The "${skill.name}" skill applies to this request. Follow these instructions:\n\n${skill.body}` +
+    (skill.allowedTools?.length ? `\n\nUse only: ${skill.allowedTools.join(", ")}` : "")
+  );
 }
 
 /**

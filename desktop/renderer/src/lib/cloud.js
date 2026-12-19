@@ -34,6 +34,13 @@ export const saveCloudModel = (provider, model) =>
  */
 export const saveCloudChat = (provider) =>
   call("/cloud/chat", { method: "POST", body: JSON.stringify({ provider }) });
+/**
+ * Who is asked how a request is done when Enio's own model is stuck on it,
+ * with no press, or null for nobody. The request, the kind of computer and
+ * the plan tool's definition are what is sent, once for a request.
+ */
+export const saveAskWhenStuck = (provider) =>
+  call("/cloud/stuck", { method: "POST", body: JSON.stringify({ provider }) });
 /** Ask the provider what this key can use: { ok, models } or { ok: false, error }. */
 export const checkCloudKey = (provider) => call("/cloud/check", { method: "POST", body: JSON.stringify({ provider }) });
 

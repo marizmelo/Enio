@@ -665,3 +665,81 @@ describe("the app steps a person picks by what they do", () => {
     }
   });
 });
+
+/* ───────────────────────────────── a draft that could never have run ── */
+
+describe("a drafted step that names none of the person's apps", () => {
+  // The owner's "open textedit write "hello" and make that document pain
+  // text only" was drafted in the conversation as two "Use an app" steps
+  // round a Code step, and the card failed on Run: "This step does not
+  // say which app it is for". With four apps added no one of them covers
+  // the others, which is what a third app stands in for here.
+  const flow = import("./flow.js");
+  const third = () => {
+    const dir = join(m.appsDir(), "greetings");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "app.json"),
+      JSON.stringify({
+        id: "greetings",
+        name: "Greetings",
+        icon: "box",
+        version: 1,
+        description: "Keeps greetings.",
+        words: ["a greeting", "greetings"],
+        example: "add a greeting in Welsh",
+        collections: [{ id: "greetings", label: "Greetings", singular: "a greeting", plural: "greetings", fields: [{ id: "name", label: "Name", type: "text", required: true }] }],
+      }),
+    );
+    m.forgetLoadedApps();
+    assert.deepEqual(m.loadApps().problems, []);
+  };
+  const gone = () => {
+    r.closeAppData();
+    rmSync(join(m.appsDir(), "greetings"), { recursive: true, force: true });
+    m.forgetLoadedApps();
+  };
+  const SENTENCE = 'open textedit write "hello" and make that document plain text only';
+  const DRAFTED = JSON.stringify({
+    nodes: [
+      { id: "n1", ability: APP_STEP, prompt: "Open TextEdit and check if the document contains only plain text." },
+      { id: "n2", ability: "prompt", prompt: "Write hello with no formatting." },
+    ],
+    edges: [{ from: "n1", to: "n2" }],
+  });
+
+  test("is known before anything runs, by the lookup the executor makes", () => {
+    third();
+    try {
+      const step = (abilityId: string, prompt: string) => p.cannotRunAsDrafted({ id: "n1", abilityId, prompt });
+      assert.match(step(APP_STEP, "Open TextEdit and check if the document contains only plain text.") ?? "", /does not say which app it is for, and more than one could be meant/);
+      assert.match(step(APP_FIND, "the document in TextEdit") ?? "", /does not say which app/);
+      // One of the person's apps said, by name or by its words: it would run.
+      assert.equal(step(APP_STEP, "Who in Contacts is at Acme?"), null);
+      assert.equal(step(APP_STEP, "List the greetings."), null);
+      // Not a step in an app: nothing is known about it here.
+      assert.equal(step("prompt", "Open TextEdit and write hello."), null);
+    } finally {
+      gone();
+    }
+  });
+
+  test("such a draft is not offered, so the message is routed as it always was; asked for with plan: it is shown", async () => {
+    third();
+    try {
+      const { draftFlow } = await flow;
+      scripted([{ content: DRAFTED }]);
+      assert.equal(await draftFlow(SENTENCE, registry()), null);
+      // Asked for by name, the draft is the person's to read and mend.
+      scripted([{ content: DRAFTED }]);
+      assert.equal((await draftFlow(`plan: ${SENTENCE}`, registry()))?.nodes.length, 2);
+      // The same two steps where the app step says whose rows it means.
+      scripted([{ content: DRAFTED.replace("Open TextEdit and check if the document contains only plain text.", "Find Ana Lima in Contacts.") }]);
+      assert.equal((await draftFlow("find Ana in my contacts and write her a short welcome", registry()))?.nodes.length, 2);
+    } finally {
+      globalThis.fetch = realFetch;
+      gone();
+    }
+  });
+});
+

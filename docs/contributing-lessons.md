@@ -103,6 +103,38 @@ reading the bench's calls: a command with the right words is counted the
 same as one that works. If your lesson runs a command, run it once on a
 real machine before you propose it.
 
+## For the maintainer: a lesson of your own
+
+A lesson you already keep can go in without the draft. In a checkout:
+
+```sh
+enio lessons ship mine-512 volume-quiet
+```
+
+It fits the lesson to the file's format, refuses it with every reason if
+it holds an address, a link or a home folder's path, and checks it on
+your own model, with it shown and without, on requests that are not its
+own. Those are the two you type after the name, the ones the lesson
+already had, or, when its one value is a number, its own sentence with
+two other numbers. Every call is printed. Then it asks before it writes
+`examples/lessons/<area>/<name>.json` with what the check found: `helps`
+shows the lesson to everybody on that model, `known` makes it a task for
+Score my model, and a lesson that did not help is not written.
+
+The request ships as you typed it. Read it and the steps before you
+commit: nothing can tell a real person's name from a made-up one.
+Nothing leaves your computer until you commit and push.
+
+The window offers the same on a kept lesson, as **Save for everyone…**,
+once you turn it on for this computer:
+
+```sh
+enio lessons maintainer on
+```
+
+It is off on every install, it is not part of an export, and a paired
+phone is never offered it.
+
 ## What a lesson can and cannot do
 
 A lesson is an example of how. Enio holds it to that:

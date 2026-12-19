@@ -34,7 +34,21 @@ export const saveVariations = (id, variations) =>
 export const setLessonStatus = (id, status) => post(`/lessons/${id}/status`, { status }).then((d) => d.lesson);
 export const switchLesson = (id, off) => post(`/lessons/${id}/switch`, { off }).then((d) => d.lesson);
 export const checkLesson = (id) => post(`/lessons/${id}/check`).then((d) => d.job);
+/** A check on other requests of a lesson's kind. The agent keeps them with
+ *  the lesson only if the check finds it helps; otherwise it is as it was. */
+export const widenLesson = (id, variations) => post(`/lessons/${id}/widen`, { variations }).then((d) => d.job);
 export const scoreModel = (area) => post("/lessons/score", { area }).then((d) => d.job);
+
+// The maintainer's: one of their lessons made one that comes with Enio.
+// The agent offers it to Enio's own key, on a checkout, with a switch that
+// is turned on from a terminal; everywhere else `maintainer` is false and
+// the window draws none of it.
+/** { maintainer, name?, variations? }: whether it is offered, and what the form opens on. */
+export const fetchShip = (id = "") => call(`/lessons/ship${id ? `?id=${encodeURIComponent(id)}` : ""}`);
+/** Checks it on other requests. Nothing is written. */
+export const startShip = (id, name, variations) => post("/lessons/ship", { id, name, variations }).then((d) => d.job);
+/** The second press: the lesson just checked, written into the checkout. */
+export const writeShip = () => post("/lessons/ship/write").then((d) => d.job);
 
 /** What an area is called in the window. The ids are the agent's
  *  (LESSON_AREAS in src/lessons.ts); an id not here is shown as it is. */
@@ -68,7 +82,23 @@ export function shownWhere(lesson) {
 export function foundText(lesson) {
   // Learn how: tried on its own request in a conversation, which is not a
   // check on another request of its kind.
+  // Kept with a script the person saved: their own model wrote the steps
+  // with no example, and has not been asked with this one shown.
+  // Where the plan was a cloud model's, nothing was seen of the person's
+  // own model, and the count says so (0 of 0 without as well).
+  if (lesson.script && lesson.verdict === "helps" && lesson.variations.length === 0 && lesson.runs?.with?.[1] === 0 && lesson.runs?.without?.[1] === 0) {
+    return `Kept with a script you saved: a cloud model wrote these steps and they ran. Your own model has not yet been asked with them shown${lesson.forms.length > 0 ? ". Not checked with another number" : ""}`;
+  }
+  if (lesson.script && lesson.verdict === "helps" && lesson.variations.length === 0 && lesson.runs?.with?.[1] === 0) {
+    return `Kept with a script you saved: your own model wrote these steps and they ran${lesson.forms.length > 0 ? ". Not checked with another number" : ""}`;
+  }
   if (lesson.learned && lesson.verdict === "helps" && lesson.variations.length === 0) {
+    // Kept from steps that ran which your own model did not write: a cloud
+    // model's own, or ones put on the plan by hand. It has not been asked
+    // with the lesson shown, and the count says so (0 of 0).
+    if (lesson.runs && lesson.runs.with?.[1] === 0) {
+      return `Learned in a conversation: not done without it. The steps ran, and your own model has not yet been asked with them shown${lesson.forms.length > 0 ? ". Not checked with another number" : ""}`;
+    }
     return `Learned in a conversation: not done without it, done with it, on its own sentence${lesson.forms.length > 0 ? ". Not checked with another number" : ""}`;
   }
   if (lesson.verdict === "unmeasured") return lesson.reported ? `Not checked here (somebody reports ${lesson.reported.replace("_", " ")})` : "Not checked on this model";

@@ -363,8 +363,12 @@ export function allSpecialists(): Specialist[] {
 export interface RouteDecision {
   specialist: string;
   /** Which tier decided: the fast tier, the model, a sticky short input, or
-   *  the fallback after a model error. */
-  via: "fast" | "model" | "sticky" | "fallback";
+   *  the fallback after a model error. "lesson" is not a tier of route():
+   *  the turn loop writes it when a kept lesson's own sentence said whose
+   *  the request is and the router was not asked. */
+  via: "fast" | "model" | "sticky" | "fallback" | "lesson";
+  /** Which lesson, when a lesson decided. */
+  lesson?: string;
   /** The fast tier's confidence when it ran, whether or not it decided. */
   margin?: number;
   runnerUp?: string | null;
@@ -474,11 +478,6 @@ async function routeInner(
       content:
         `Route the user's request to exactly one specialist.\n\n${menu}\n\n` +
         bias +
-        (sticky
-          ? `The conversation so far was handled by ${sticky}. Keep follow-ups ` +
-            `("try again", "yes do it", "what about now") with ${sticky}; pick ` +
-            `someone else only when the request clearly starts something new.\n\n`
-          : "") +
         `Reply with ONLY this JSON, nothing else:\n` +
         `{"specialist": "name"}\n\n` +
         // One example per specialist. The model routes by pattern-matching
@@ -494,7 +493,21 @@ async function routeInner(
           .filter((e) => list.some((s) => s.name === e.specialist))
           .map((e) => `"${e.text}" -> {"specialist": "${e.specialist}"}`)
           .join("\n") +
-        (customExamples ? `\n${customExamples}` : ""),
+        (customExamples ? `\n${customExamples}` : "") +
+        // Last, because it is the one part that changes from message to
+        // message. The model server reuses a prompt it has read only up to
+        // the first character that differs, and this sentence stood ahead of
+        // the JSON line and every example: whenever the agent before was
+        // another one, two thirds of the prompt was read again (214 tokens
+        // of 717 reused, 1.7 s; here 666, 0.6 s). Asked both ways with an
+        // agent named, 88 requests once each on the 4B: 82 right there, 83
+        // here, three answers differing. With nobody before, the prompt is
+        // the one it was, byte for byte.
+        (sticky
+          ? `\n\nThe conversation so far was handled by ${sticky}. Keep follow-ups ` +
+            `("try again", "yes do it", "what about now") with ${sticky}; pick ` +
+            `someone else only when the request clearly starts something new.`
+          : ""),
     },
     { role: "user", content: userInput.slice(0, 500) },
   ];

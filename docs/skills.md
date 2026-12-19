@@ -99,6 +99,35 @@ tool to fetch what you just named would put the decision straight back.
 Set `disable-model-invocation: true` in the front matter to keep a skill out of
 the catalogue entirely — it then runs only when you name it.
 
+## Trigger words
+
+A skill can name the words that say a message is about it. When your message
+holds one, Enio attaches the skill itself, whole, for that reply: the model
+does not have to notice the skill and fetch it.
+
+```markdown
+---
+name: commit-message
+words: [commit message, commit this]
+agents: [coder]
+description: Writing a git commit message
+---
+```
+
+- **Up to eight**, each a lowercase word or short phrase. They are matched as
+  whole words, as written, so `commit` does not fire on "committee".
+- **Only for an agent that holds the skill.** The words never decide which
+  agent answers; a message that goes to another agent is not given the skill.
+- **One skill at most.** When two skills match, the longer phrase wins, and
+  with a tie neither is attached.
+- **Not in an automation or a scheduled run**, and not when you invoked a
+  skill by name, which takes its place.
+- A skill too long for the model's window is left as its catalogue line.
+
+Pick words that are only said when the skill is wanted. A common word fires
+on messages that merely mention it. Six of the bundled skills have words;
+the others are reached by the catalogue or by name.
+
 ## The Skills panel
 
 Skills have a visible home in the desktop app: the **Skills** button in the

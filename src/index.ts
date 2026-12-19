@@ -863,7 +863,7 @@ async function main(): Promise<void> {
           if (e.type === "node_started") console.log(`  → ${titleOf(e.nodeId)}`);
           if (e.type === "node_failed") console.log(`    failed: ${e.error}`);
           if (e.type === "node_skipped") console.log(`    skipped`);
-        });
+        }, null, "terminal");
         console.log(`\n${result.status}`);
         if (result.status !== "succeeded") process.exit(1);
         break;

@@ -66,7 +66,7 @@ The code is shown once. Enio keeps only a fingerprint of the key, so a second ph
 - A message Enio wrote, a form it filled in for one of your apps: the same cards, with the same buttons.
 - Notes, apps, automations, memory, settings.
 
-Left out for now, and not shown: the terminal, the face, dictation, voice conversation and the wake word, attaching a file, picking a folder for a project, and opening a file beside the conversation. Reading a reply aloud works.
+Left out for now, and not shown: the terminal, the face, the camera, dictation, voice conversation and the wake word, attaching a file, picking a folder for a project, and opening a file beside the conversation. Reading a reply aloud works.
 
 ## When the Mac is locked
 

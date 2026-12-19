@@ -316,6 +316,10 @@ function migrate(d: Database.Database): void {
   // the reply before the request in view, JSON. The hidden screen keeps
   // none of them when the plan runs, whenever it is approved.
   addColumn(d, "plans", "asked", "TEXT");
+  // What the harness could tell was wrong with a plan when it was proposed,
+  // before anything ran: sentences, JSON (plan-check.ts). Null on a plan it
+  // had nothing to say about, which is every plan from before it was kept.
+  addColumn(d, "plans", "doubts", "TEXT");
   // The running summary compaction produces mid-session, kept so the final
   // session summary can cover the whole arc instead of the first 12k chars.
   addColumn(d, "sessions", "fold_summary", "TEXT");
@@ -346,6 +350,8 @@ function migrate(d: Database.Database): void {
   addColumn(d, "facts", "valid_to", "INTEGER");
   addColumn(d, "facts", "superseded_by", "INTEGER");
   addColumn(d, "facts", "origin", "TEXT");
+  // Facts a person saved together from one reply (store.ts, factGroups).
+  addColumn(d, "facts", "group_id", "TEXT");
   // Which model produced a turn. Adapter training mines turns per base, and
   // before this column a 4B was trained on a 3B's and the on-device model's
   // turns because nothing could tell them apart. Older rows stay NULL and
@@ -396,6 +402,9 @@ function migrate(d: Database.Database): void {
       node_results TEXT NOT NULL DEFAULT '[]'
     );
   `);
+  // Who started a run (RUN_STARTERS in pipelines.ts): the list of past
+  // runs says which ones nobody was at. Null for a run from before this.
+  addColumn(d, "pipeline_runs", "started_by", "TEXT");
 
   // Lessons a person made from a cloud model's turn (lesson-store.ts). The
   // row is the request and the calls as the trace held them, so nothing here
@@ -467,9 +476,17 @@ function migrate(d: Database.Database): void {
   // The newest turn of the conversation when the answer arrived: with no
   // turn after it, the answer has been read and not yet tried.
   addColumn(d, "lesson_examples", "after_turn", "INTEGER NOT NULL DEFAULT 0");
+  // Whether the answer in hand was asked for with no press, because the
+  // person has asking when stuck turned on (cloud.ts). Kept with the
+  // answer so a conversation opened again still says how it was asked.
+  addColumn(d, "lesson_examples", "unpressed", "INTEGER NOT NULL DEFAULT 0");
   // Where a lesson of the person's came from when not from a cloud turn:
   // 'learned' is one saved from a conversation, on its own request.
   addColumn(d, "lessons", "source", "TEXT");
+  // Requests of a lesson's kind that a cloud model gave with its answer:
+  // offered for a check, and showing the lesson for nothing until one ran.
+  addColumn(d, "lesson_examples", "similar", "TEXT NOT NULL DEFAULT '[]'");
+  addColumn(d, "lessons", "proposed", "TEXT NOT NULL DEFAULT '[]'");
 
   // The document library. Unlike facts, these tables are wholly derived: the
   // files on disk are the source of truth, so a wipe-and-rescan is always

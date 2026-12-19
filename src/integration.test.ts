@@ -2885,6 +2885,48 @@ describe("the planner calling Enio's own calendar yours", () => {
   });
 });
 
+describe("the planner calling Enio's own calendar yours after the harness's read", () => {
+  test("the answer is kept and whose calendar it is is said under it", async () => {
+    // The owner's turn: "that is your calendar not mine" was answered with
+    // no read, the harness read Enio's own, and what stood was "Your
+    // calendar (the address of Enio's account) shows no events". The
+    // check for that sentence had read the first reply only.
+    const acc = await import("./accounts.js");
+    const { config } = await import("./config.js");
+    mkdirSync(config.dataDir, { recursive: true });
+    const own = acc.addScriptAccount({
+      email: "enio@example.com",
+      url: "https://script.google.com/macros/s/live/exec",
+      secret: "s",
+      version: 5,
+      grants: ["calendar.read"],
+      owner: "agent",
+      label: "enio",
+    });
+    try {
+      const registry = await buildRegistry();
+      const ask = async (text: string, second: string) => {
+        scriptModel([{ content: "You're right. So, regarding your calendar today: nothing scheduled." }, { content: second }]);
+        const notices: string[] = [];
+        const result = await runTurn(text, [], registry, store.startSession(), { onNotice: (n) => notices.push(n) }, { specialist: "planner" });
+        return { reply: result.reply, notices, tools: result.toolsUsed };
+      };
+      const out = await ask("that is your calendar not mine", "Your calendar (enio@example.com) shows no events scheduled.");
+      assert.ok(out.tools.includes("read_calendar"), "the harness read it");
+      assert.equal(
+        out.reply,
+        "Your calendar (enio@example.com) shows no events scheduled.\n\nThat is my own account (enio@example.com), not yours. No account of yours is connected.",
+      );
+      assert.ok(out.notices.some((n) => /called Enio's own account yours\. Said whose it is/.test(n)), out.notices.join(" | "));
+      // A reply that already says whose it is gets nothing added.
+      const said = await ask("anything on my calendar this week?", "My own calendar (enio@example.com) is clear. Nothing of yours is connected, so I cannot see your calendar.");
+      assert.doesNotMatch(said.reply, /That is my own account/);
+    } finally {
+      acc.removeAccount(own.id);
+    }
+  });
+});
+
 describe("the mail agent answering a read with a draft", () => {
   test("the draft is withdrawn and the corrective round answers the question", async () => {
     // The live failure: "check my email" read a security alert and produced

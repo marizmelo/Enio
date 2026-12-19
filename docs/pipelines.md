@@ -212,10 +212,34 @@ automation rather than creating a copy.
 is abandoned mid-stream, nothing after it starts, and the run is recorded as
 cancelled — a stopped run never counts as the automation having worked.
 
-**The execution log.** Every run records what each step replied and every
-file it produced. Opening a saved automation lays its latest run over the
-canvas — the status rings, each step's output (click a step to read it), and
-the files the run wrote, listed by path. Documents land in one dated folder per run under `assets/` in your workspace
+**What a run did.** Press Run and a panel opens under the canvas. It lists
+the steps in the order they run, each with which agent ran it, how long it
+took and everything it said, as it arrives. Under a step is what the step
+made: the files it wrote, by path; a row it wrote in one of your apps, with
+its **Undo**; and a message it wrote, as the card you send it from. The
+panel's first line says how the run went ("Ran: 2 of 2 steps finished",
+"Did not finish: 1 of 2 steps finished", "Stopped by you"), and a step
+that did not run says why. Click a step in the panel to select it on the
+canvas. The line's arrow shuts the panel and opens it again.
+
+A message a step writes is not sent by the run. It waits, and its card
+under the step is where you read it, change it, **Send** it or **Discard**
+it; `enio outbox` in a terminal lists the same messages. A run asked for in
+a conversation puts the card in that conversation as well.
+
+**Earlier runs.** Every run of a saved automation is kept with what each
+step replied, the files it produced and the messages it left waiting.
+Opening a saved automation lays its latest run over the canvas and shows
+that run's first line under it; the panel opens by itself only when the run
+left a message waiting for you. The menu on that line lists the last ten
+runs, each with when it ran, how it ended and who started it: *run by you*
+(Run in the app), *asked for in a conversation*, *on its schedule*, or
+*from the terminal*. Pick one to read it; a message card there shows the
+message as it stands now, sent or not. A run on a schedule is read the same
+way, the next time you open the automation. A canvas you ran and never
+saved keeps its run only while the editor is open.
+
+Documents land in one dated folder per run under `assets/` in your workspace
 (`~/enio-workspace` unless you moved it with `ENIO_WORKSPACE`), whether or
 not a project is open; see [Assets](assets.md).
 

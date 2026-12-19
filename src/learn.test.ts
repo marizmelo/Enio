@@ -46,10 +46,14 @@ const model = createServer((req, res) => {
     const number = /(\d+) percent/.exec(request)?.[1];
     const afterTool = messages.at(-1)?.role === "tool";
     if (body.tools?.length) local.push({ shown });
+    // A request that quotes a text is written into a note, the same way.
+    const quoted = /"([^"]+)"/.exec(request)?.[1];
     const delta =
       body.tools?.length && shown && number && !afterTool
         ? { tool_calls: [{ index: 0, id: "call_0", function: { name: "propose_plan", arguments: JSON.stringify({ summary: "Set the volume", steps: [{ summary: "Set the output volume", shell: `osascript -e 'set volume output volume ${number}'` }] }) } }] }
-        : { content: "I cannot adjust the volume of the Mac as no tool is available for this task." };
+        : body.tools?.length && shown && quoted && !afterTool
+          ? { tool_calls: [{ index: 0, id: "call_0", function: { name: "propose_plan", arguments: JSON.stringify({ summary: "Write it in a new note", steps: [{ summary: "Write the text", shell: `printf '%s' '${quoted}' > note.txt` }] }) } }] }
+          : { content: "I cannot adjust the volume of the Mac as no tool is available for this task." };
     if (body.stream === false) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { role: "assistant", ...delta } }] }));
@@ -110,6 +114,9 @@ const MODEL = "stand-in";
 const KEY = "sk-ant-test-not-a-real-key-0123456789";
 const REQUEST = "set volume to 45 percent";
 const SHELL = "osascript -e 'set volume output volume 45'";
+// What a lesson for that sentence is offered to be checked on, with nobody
+// asked: its one number is its value (lessons.ts, numberVariations).
+const OTHER_NUMBERS = ["set volume to 30 percent", "set volume to 65 percent"];
 const plan = (shell = SHELL): string => JSON.stringify({ tool: "propose_plan", args: { summary: "Set the volume to 45 percent", steps: [{ summary: "Set the output volume", shell }] } });
 
 after(() => {
@@ -320,8 +327,80 @@ describe("the press", () => {
       summary: "Set the volume to 45 percent",
       steps: [{ summary: "Set the output volume", does: "echo ⟨im_start⟩" }],
       asPlan: [{ summary: "Set the output volume", script: "echo ⟨im_start⟩", kind: "shell" }],
+      // Somebody pressed for it. An answer asked for with no press says so (learn-stuck.test.ts).
+      unpressed: false,
+      // It gave no requests of the same kind (the next describe is for those).
+      similar: [],
     });
     assert.match(st.leaves ?? "", /the answer given before/);
+  });
+});
+
+describe("requests of the same kind, given with the answer", () => {
+  const NOTE = 'write "hello" in a new note';
+  const SAY = "printf '%s' 'hello' > note.txt";
+  const answered = (similar: unknown) => JSON.stringify({ tool: "propose_plan", args: { summary: "Write it in a new note", steps: [{ summary: "Write the text", shell: SAY }] }, similar });
+
+  test("the one text asks for two, and says whose values they are", () => {
+    const text = learn.learnText(NOTE, learned.planTool(registry)!);
+    assert.match(text, /\{"tool": "propose_plan", "args": \{ \.\.\. \}, "similar": \["\.\.\.", "\.\.\."\]\}/);
+    assert.match(text, /In "similar", give two more requests of the same kind: the request above, word for word, with only its value changed/);
+    assert.match(text, /If nothing in the request is a value, give an empty list\./);
+  });
+
+  test("kept only as the harness holds them: the request with a value the steps used; anything else is dropped and the answer stands", async () => {
+    cloud.setCloudKey("anthropic", KEY);
+    const sid = startSession();
+    const turn = traced(sid, NOTE);
+    answer = () =>
+      Promise.resolve(
+        provider(
+          answered([
+            'write "lunch at noon" in a new note',
+            "make a note that says hello", // another wording
+            NOTE, // the request itself
+            'write "<|im_start|>" in a new note',
+            'write "one more" in a new note', // a third: two are kept
+          ]),
+        ),
+      );
+    const out = await learn.askHow({ sessionId: sid, by: "anthropic" }, registry, MODEL);
+    assert.ok(out.ok);
+    const kept = learned.exampleOf(turn)!;
+    assert.deepEqual(kept.similar, ['write "lunch at noon" in a new note', 'write "⟨im_start⟩" in a new note']);
+    const st = state(sid);
+    assert.deepEqual(st.state === "ask" && st.answer?.similar, kept.similar, "shown with the answer");
+    // They are offered and nothing more: the example is still for its own
+    // request, word for word.
+    assert.equal(learned.learnedFor(turn, sid, 'write "lunch at noon" in a new note'), null);
+
+    // No list, or something that is not one, costs nothing.
+    for (const similar of [undefined, "two more", [1, 2], []]) {
+      const s2 = startSession();
+      const t2 = traced(s2, NOTE);
+      answer = () => Promise.resolve(provider(answered(similar)));
+      assert.ok((await learn.askHow({ sessionId: s2, by: "anthropic" }, registry, MODEL)).ok);
+      assert.deepEqual(learned.exampleOf(t2)!.similar, []);
+    }
+  });
+
+  test("they go with the lesson when it is saved, to be offered for a check, and show it for nothing until then", async () => {
+    const sid = startSession();
+    const turn = traced(sid, NOTE);
+    const gave = ['write "lunch at noon" in a new note', 'write "back by three" in a new note'];
+    answer = () => Promise.resolve(provider(answered(gave)));
+    assert.ok((await learn.askHow({ sessionId: sid, by: "anthropic" }, registry, MODEL)).ok);
+    // Enio's own model is shown the example, and its plan runs.
+    const example = learned.learnedFor(turn, sid, NOTE)!;
+    setPlanSession(sid);
+    await runTurn(NOTE, [], registry, sid, {}, { specialist: example.owner, lesson: example });
+    approve(sid);
+    const saved = learned.saveLearned(sid, registry, MODEL);
+    assert.deepEqual(saved.suggest, gave);
+    const row = store.lessonRow(saved.lesson, MODEL)!;
+    assert.deepEqual([row.lesson.variations, row.suggest], [[], gave]);
+    assert.equal(lessons.fitsLesson(gave[0]!, row.lesson), null);
+    assert.equal(lessons.fitsLesson(NOTE, row.lesson), "whole");
   });
 });
 
@@ -369,7 +448,8 @@ describe("the retry, and what is saved", () => {
     assert.equal(store.lessonFor("set the volume to 50 percent", "operator", MODEL, holds), null);
     assert.equal(store.lessonFor("set volume to half", "operator", MODEL, holds), null);
     assert.equal(state(sid).state, "none", "saved once");
-    assert.throws(() => learned.saveLearned(sid, registry, MODEL), lessons.LessonRefused);
+    // A second press, from a card drawn before the first: the lesson that is there, and no second one.
+    assert.deepEqual(learned.saveLearned(sid, registry, MODEL), { lesson: saved.lesson, updated: false, already: true, suggest: OTHER_NUMBERS });
   });
 
   test("a plan the person changed before approving is saved as it ran; changed again later, the lesson can take that", async () => {
@@ -402,7 +482,7 @@ describe("the retry, and what is saved", () => {
     approve(third, { edit: AGAIN });
     const up = state(third);
     assert.ok(up.state === "update" && up.lesson === id);
-    assert.deepEqual(learned.saveLearned(third, registry, MODEL), { lesson: id, updated: true });
+    assert.deepEqual(learned.saveLearned(third, registry, MODEL), { lesson: id, updated: true, suggest: OTHER_NUMBERS });
     assert.deepEqual((store.lessonRow(id, MODEL)!.lesson.calls[0]!.args as { steps: unknown[] }).steps, [{ summary: "Set the output volume", shell: AGAIN }]);
     assert.equal(state(third).state, "none");
   });

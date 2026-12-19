@@ -385,6 +385,27 @@ describe("the lesson for a request", () => {
     assert.equal(lessons.fitsLesson(lesson.task, lesson), "whole");
     assert.equal(store.lessonFor(lesson.task, "researcher", MODEL, all), null);
   });
+
+  test("asked before an agent is picked, it is any agent's, and the lesson says whose", () => {
+    helps("volume-set");
+    helps("page-given");
+    const ahead = (request: string, holds: (tool: string, owner: string) => boolean = all) => store.lessonFor(request, null, MODEL, holds);
+    const found = ahead("Set the volume to 45 percent")!;
+    assert.deepEqual([found.lesson.id, found.lesson.owner, found.fit], ["volume-set", "operator", "form"]);
+    // The same match as for a turn that has its agent: nothing nearer.
+    assert.equal(ahead("Turn the volume down"), null);
+    assert.equal(ahead("Set the brightness to 45 percent"), null);
+    assert.equal(store.lessonFor("Set the volume to 45 percent", null, "another-model", all), null, "measured on another model");
+    // Whether the tools are held is asked of the lesson's own agent.
+    const asked: string[] = [];
+    ahead("Set the volume to 45 percent", (tool, owner) => (asked.push(`${owner}:${tool}`), true));
+    assert.ok(asked.includes("operator:propose_plan"), asked.join(" "));
+    assert.equal(ahead("Set the volume to 45 percent", (_tool, owner) => owner !== "operator"), null, "an agent that does not hold its tools");
+    // And the researcher's is never it here either: the harness searches
+    // before that model is asked, so no turn is routed by its lesson.
+    const page = lessons.shippedLessons().lessons.find((l) => l.id === "page-given")!;
+    assert.equal(ahead(page.task), null);
+  });
 });
 
 describe("a lesson written into a checkout", () => {
@@ -584,7 +605,14 @@ describe("what these files may reach", () => {
     // The turn loop reads the store, for one thing: which lesson to show.
     // And Learn how (learn-store.ts), which keeps a lesson from a conversation on a
     // person's press: who may reach that is held in learn.test.ts.
-    assert.deepEqual(who("lesson-store"), ["agent.ts", "learn-store.ts", "lesson-jobs.ts", "lessons-cli.ts", "routes/lessons-routes.ts"]);
+    // And the plans route, for one thing: a script a person saved from a
+    // plan that ran is kept as an example by the same press (keepFromScript).
+    // And the maintainer's way to make one of theirs a lesson that ships
+    // (lesson-ship.ts), which reads one row; who may reach that is held in
+    // lesson-ship.test.ts.
+    assert.deepEqual(who("lesson-store"), ["agent.ts", "learn-store.ts", "lesson-jobs.ts", "lesson-ship.ts", "lessons-cli.ts", "routes/lessons-routes.ts", "routes/plans-routes.ts"]);
+    const plans = [...read("routes/plans-routes.ts").matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\.\/lesson-store\.js"/g)].flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean));
+    assert.deepEqual(plans, ["keepFromScript"]);
     const taken = [...read("agent.ts").matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\/lesson-store\.js"/g)].flatMap((m) => m[1]!.split(",").map((n) => n.trim()).filter(Boolean));
     assert.deepEqual(taken, ["lessonFor"], "and nothing that makes, checks, keeps or exports one");
   });

@@ -46,8 +46,8 @@ const MODES = [
     id: "wake",
     label: "Wake word",
     Icon: Ear,
-    does: 'Say "Hello Enio". The microphone stays open.',
-    title: 'Wake word: the microphone stays open and Enio answers when you say "Hello Enio"',
+    does: 'Say "Hey Enio". The microphone stays open.',
+    title: 'Wake word: the microphone stays open and Enio answers when you say "Hey Enio"',
   },
   {
     id: "talk",
@@ -104,7 +104,7 @@ export function AvatarTalk({ voice, compact = false }) {
           armed
             ? voice.dead
               ? "The microphone is open but no sound is reaching Enio"
-              : 'Listening for "Hello Enio", "Hey Enio" or "Enio". Say it, or press to talk now.'
+              : 'Listening for "Hey Enio" or "Enio". Say it, or press to talk now.'
             : "Talk with Enio: speak, and it answers aloud"
         }
         className={cn(
@@ -122,7 +122,7 @@ export function AvatarTalk({ voice, compact = false }) {
         ) : (
           <Mic className={compact ? "size-3" : "size-4"} />
         )}
-        {armed ? (voice.dead ? "no sound" : compact ? "Hello Enio" : 'Say "Hello Enio"') : "Talk"}
+        {armed ? (voice.dead ? "no sound" : compact ? "Hey Enio" : 'Say "Hey Enio"') : "Talk"}
       </button>
     );
     if (split) {

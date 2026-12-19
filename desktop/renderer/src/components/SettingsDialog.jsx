@@ -208,7 +208,7 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
                   <Switch id="wake-word" checked={wake.on} onCheckedChange={(on) => wake.onChange(on)} />
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Say &ldquo;Hello Enio&rdquo;, &ldquo;Hey Enio&rdquo; or just &ldquo;Enio&rdquo; and Enio listens and
+                  Say &ldquo;Hey Enio&rdquo; or just &ldquo;Enio&rdquo; and Enio listens and
                   answers aloud, then goes back to waiting. While this is on the microphone is open, and the
                   system&rsquo;s microphone light stays lit. What it hears is checked on this computer for the
                   phrase and nothing else, and is not kept.

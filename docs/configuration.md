@@ -42,7 +42,7 @@ and old variables still work.
 | `ENIO_CONTEXT_BUDGET` | per model — see [Models](models.md) |
 | `ENIO_HISTORY_WINDOW` | `40` messages before folding |
 | `ENIO_PROMPT_CACHE_GB` | 1/12th of RAM, clamped 1–4 |
-| `ENIO_PROMPT_CACHE_SLOTS` | RAM in GB / 6, clamped 4–10 — how many answered requests the model server keeps to resume from; one message is three or four requests, so below four the conversation itself is read again every time |
+| `ENIO_PROMPT_CACHE_SLOTS` | RAM in GB / 6, clamped 8–10 — how many answered requests the model server keeps to resume from; one message is three to five requests or more, so below four the conversation itself is read again every time, and below eight the routing request often is |
 | `ENIO_NOTES_IN_SYSTEM` | off — set to `1` to put recalled memory and examples back in the system message. Off, they ride on the message, so follow-up turns start sooner; turn it on only if replies use memory worse |
 | `ENIO_EMBED_MODEL` | `Xenova/bge-small-en-v1.5` — the local embedding model behind recall, the document library and fast routing |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `XAI_API_KEY` | unset — a cloud provider's key for hand-offs. One already exported is not used until you press **Use that key** (see [Models](models.md)) |

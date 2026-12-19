@@ -88,11 +88,31 @@ export interface Plan {
    * approved. The hidden screen keeps none of these (hidden-screen.ts).
    */
   asked?: string | null;
+  /**
+   * What the harness could tell was wrong with the plan when it was
+   * proposed, JSON: a step that does not compile, a command or an app
+   * this computer does not have, a button's name that was never read from
+   * the app (plan-check.ts). Facts, each a sentence; a model's opinion of
+   * its own plan is never here. The card says them before Run.
+   */
+  doubts?: string | null;
 }
 
 /** The columns of a plan, as every read here selects them. */
 const PLAN_COLUMNS = `id, session_id AS sessionId, summary, kind, payload, status, result,
-              created_at AS createdAt, request, source, asked`;
+              created_at AS createdAt, request, source, asked, doubts`;
+
+/** What the harness doubted about a plan (Plan.doubts), read leniently:
+ *  anything unreadable is nothing doubted. */
+export function planDoubts(plan: Pick<Plan, "doubts">): string[] {
+  if (!plan.doubts) return [];
+  try {
+    const raw = JSON.parse(plan.doubts) as unknown;
+    return Array.isArray(raw) ? raw.filter((d): d is string => typeof d === "string" && d.trim() !== "") : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The apps a plan's person asked to see (Plan.asked), read leniently:
  *  anything unreadable is none, which is every plan from before it was
@@ -159,6 +179,7 @@ export function proposePlan(input: {
   request?: string | null;
   source?: string | null;
   asked?: string[] | null;
+  doubts?: string[] | null;
 }): Plan {
   const plan: Plan = {
     id: randomUUID(),
@@ -172,14 +193,15 @@ export function proposePlan(input: {
     request: input.request?.trim().slice(0, 600) || null,
     source: input.source ?? null,
     asked: input.asked && input.asked.length > 0 ? JSON.stringify(input.asked.slice(0, 20)) : null,
+    doubts: input.doubts && input.doubts.length > 0 ? JSON.stringify(input.doubts.slice(0, 8)) : null,
   };
 
   getDb()
     .prepare(
-      `INSERT INTO plans (id, session_id, summary, kind, payload, status, created_at, request, source, asked)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+      `INSERT INTO plans (id, session_id, summary, kind, payload, status, created_at, request, source, asked, doubts)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
     )
-    .run(plan.id, plan.sessionId, plan.summary, plan.kind, plan.payload, plan.createdAt, plan.request, plan.source, plan.asked);
+    .run(plan.id, plan.sessionId, plan.summary, plan.kind, plan.payload, plan.createdAt, plan.request, plan.source, plan.asked, plan.doubts);
 
   return plan;
 }
@@ -201,6 +223,7 @@ export function listPendingPlans(): Array<{
   createdAt: number;
   request: string | null;
   source: string | null;
+  doubts: string[];
 }> {
   const rows = getDb()
     .prepare(`SELECT ${PLAN_COLUMNS} FROM plans WHERE status = 'pending' ORDER BY created_at ASC`)
@@ -213,6 +236,7 @@ export function listPendingPlans(): Array<{
     createdAt: p.createdAt,
     request: p.request ?? null,
     source: p.source ?? null,
+    doubts: planDoubts(p),
   }));
 }
 
@@ -241,8 +265,10 @@ export function replacePlanSteps(id: string, steps: PlanStep[]): void {
     was.length === steps.length &&
     was.every((s, i) => s.script === steps[i]!.script && s.summary === String(steps[i]!.summary ?? "").trim() && s.kind === (steps[i]!.kind ?? "applescript"));
   getDb()
-    .prepare(`UPDATE plans SET payload = ?, edited = CASE WHEN ? THEN 1 ELSE edited END WHERE id = ? AND status = 'pending'`)
-    .run(JSON.stringify(steps), same ? 0 : 1, id);
+    // What was doubted was doubted of the steps as proposed: changed, they
+    // are other steps, and nothing has looked at those.
+    .prepare(`UPDATE plans SET payload = ?, edited = CASE WHEN ? THEN 1 ELSE edited END, doubts = CASE WHEN ? THEN NULL ELSE doubts END WHERE id = ? AND status = 'pending'`)
+    .run(JSON.stringify(steps), same ? 0 : 1, same ? 0 : 1, id);
 }
 
 export function settlePlan(id: string, status: Plan["status"], result?: string): void {
@@ -274,7 +300,7 @@ export async function runAppleScript(
  * else the bridge uses. A bare python3 otherwise, so a machine without the
  * MLX runtime is not cut off from scripting entirely.
  */
-function pythonPath(): string {
+export function pythonPath(): string {
   const venv = join(config.runtimeDir, ".venv", "bin", "python");
   return existsSync(venv) ? venv : "python3";
 }

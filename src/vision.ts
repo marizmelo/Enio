@@ -147,6 +147,13 @@ export async function activeVisionBackend(): Promise<"mlx" | "ollama" | null> {
 const VISION_PROMPT =
   "Describe this image in detail. If it contains text, transcribe it exactly.";
 
+/** How long a description may run, unless the caller says. An attached
+ *  image is read once and is worth the wait; a picture that rides on
+ *  every message (camera.ts) asks for far less, because a vision model
+ *  this size writes about twenty tokens a second and the reply waits on
+ *  all of them. */
+const DESCRIPTION_TOKENS = 512;
+
 /**
  * Ask mlx-vlm about an image.
  *
@@ -159,7 +166,7 @@ const VISION_PROMPT =
  * starting and stopping the server (`enio vision --serve`) rather than by a
  * field on the request.
  */
-async function describeWithMlx(path: string, question?: string): Promise<string> {
+async function describeWithMlx(path: string, question?: string, maxTokens = DESCRIPTION_TOKENS): Promise<string> {
   const image = (await readFile(path)).toString("base64");
   const ext = path.split(".").pop()?.toLowerCase() ?? "png";
   const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
@@ -183,7 +190,7 @@ async function describeWithMlx(path: string, question?: string): Promise<string>
             ],
           },
         ],
-        max_tokens: 512,
+        max_tokens: maxTokens,
         temperature: 0.2,
         stream: false,
       }),
@@ -209,7 +216,7 @@ async function describeWithMlx(path: string, question?: string): Promise<string>
  * doing it here would add an image-processing dependency to duplicate work
  * that already happens downstream.
  */
-export async function describeWithVlm(path: string, question?: string): Promise<string> {
+export async function describeWithVlm(path: string, question?: string, maxTokens?: number): Promise<string> {
   const image = (await readFile(path)).toString("base64");
 
   const res = await fetch(`${ollamaRoot()}/api/chat`, {
@@ -229,7 +236,7 @@ export async function describeWithVlm(path: string, question?: string): Promise<
       stream: false,
       // The whole memory strategy, in one field: unload the moment it answers.
       keep_alive: config.visionKeepAlive,
-      options: { temperature: 0.2 },
+      options: { temperature: 0.2, ...(maxTokens ? { num_predict: maxTokens } : {}) },
     }),
     signal: AbortSignal.timeout(config.visionTimeoutMs),
   });
@@ -331,6 +338,9 @@ export async function readImage(
   /** Overrides the configured mode for one call — forcing OCR on a dense
    *  document is often better than whatever the VLM would have said. */
   modeOverride?: VisionMode,
+  /** The most a vision model may write, for a caller that cannot wait on
+   *  a long description. Left out, the description is as long as it was. */
+  maxTokens?: number,
 ): Promise<ImageReading> {
   const mode = modeOverride ?? (config.visionMode as VisionMode);
   const meta = await imageMetadata(path);
@@ -363,8 +373,8 @@ export async function readImage(
     try {
       const description =
         backend === "mlx"
-          ? await describeWithMlx(path, question)
-          : await describeWithVlm(path, question);
+          ? await describeWithMlx(path, question, maxTokens)
+          : await describeWithVlm(path, question, maxTokens);
       if (description) return { text: `${header}\n\n${description}`, method: "vlm" };
     } catch (err) {
       if (mode === "vlm") throw err;

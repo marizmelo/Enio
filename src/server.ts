@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { readBody, sendJson } from "./http-util.js";
 import { FEATURE_ROUTES } from "./routes/index.js";
 import { runTurn } from "./agent.js";
+import { holdFrame, visionInstalled, visionWeightsHere } from "./camera.js";
 import { claimModelServer } from "./runtime.js";
 import { buildRegistry, type Registry } from "./tools/index.js";
 import { setMemorySession } from "./tools/memory.js";
@@ -74,7 +75,7 @@ import {
   deletePipeline,
   getPipeline,
   listPipelines,
-  listRuns,
+  runsShown,
   pipelineIsRunning,
   runPipeline,
   savePipeline,
@@ -557,6 +558,13 @@ export async function handle(
         // agent that has it from one that predates it.
         wake: whisperInstalled(),
       },
+      // Whether a picture from the window's camera can be read here, so a
+      // window can offer the camera at all: an older agent has no such key
+      // and would drop the picture unread. `model` says whether a vision
+      // model is on this computer to describe one; without it only the
+      // text in a picture is read. Facts on disk: what is running now is
+      // GET /camera's to say.
+      camera: { model: visionInstalled() && visionWeightsHere() },
       // Whether there is a face to show, and whose body form it has. Absent
       // on older servers, which is how a newer window knows not to offer it.
       // kind says which face is shown: the 3D head, or one made from
@@ -590,6 +598,9 @@ export async function handle(
         category: a.category,
         description: a.description,
         icon: a.icon,
+        // Which agent runs a step of this kind: the run panel names it
+        // beside each step, as the outcome in a conversation does.
+        agent: a.specialist,
         promptTemplate: a.promptTemplate,
         suggestions: a.suggestions ?? [],
         inputs: a.inputs,
@@ -1397,6 +1408,7 @@ export async function handle(
           res.write(`data: ${JSON.stringify(event)}\n\n`);
         },
         conversation,
+        conversation ? "conversation" : "window",
       );
     } catch (err) {
       res.write(
@@ -1498,7 +1510,9 @@ export async function handle(
       return;
     }
     if (req.method === "GET" && sub === "runs") {
-      sendJson(res, 200, { runs: listRuns(id!) });
+      // With each step's waiting messages as cards, read from the outbox
+      // now: the run panel is where a run's messages are sent from.
+      sendJson(res, 200, { runs: runsShown(id!) });
       return;
     }
     if (req.method === "POST" && sub === "skill") {
@@ -1540,7 +1554,7 @@ export async function handle(
       try {
         await runPipeline(pipeline, registry, (event) => {
           res.write(`data: ${JSON.stringify(event)}\n\n`);
-        });
+        }, null, "window");
       } catch (err) {
         res.write(
           `data: ${JSON.stringify({ type: "run_finished", status: "failed", error: (err as Error).message })}\n\n`,
@@ -1843,6 +1857,9 @@ export async function handle(
     // message somebody sent to a conversation is the one thing a cloud
     // model answers, and this is where those arrive.
     cloud: cloudChat()?.id ?? null,
+    // The scratch file of the picture this message carried, when the
+    // window's camera was on (set below, from the request alone).
+    camera: null as string | null,
   };
 
   // One turn asked of a provider the press named: the arrow under a reply
@@ -1892,6 +1909,14 @@ export async function handle(
   // What the window says is running in the person's own terminal, for this
   // turn only (tools/shell.ts); cleared below however the turn ends.
   setTerminalFacts(payload?.terminal);
+  // A picture from the window's camera, sent with this message because a
+  // person has the camera on there (camera.ts). It is this turn's only,
+  // it is told to the turn here and nowhere else, and it is a file for as
+  // long as one read takes: the picture is of a person, and what is kept
+  // of it is what was read off it, never the picture.
+  const frame = await holdFrame(payload?.camera);
+  if (frame) overrides.camera = frame.path;
+  const dropFrame = () => frame?.drop();
 
   const id = `chatcmpl-${randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);
@@ -2052,6 +2077,7 @@ export async function handle(
         // it stored a reply, so the part that was read is stored here.
         if (shown.trim()) logMessage(conversationId, "assistant", shown.trim());
         setTerminalFacts(null);
+        dropFrame();
         res.end();
         return;
       }
@@ -2067,12 +2093,16 @@ export async function handle(
       })}\n\n`,
     );
     setTerminalFacts(null);
+    dropFrame();
     res.write("data: [DONE]\n\n");
     res.end();
     return;
   }
 
-  const result = await runTurn(prompt, history, registry, conversationId, {}, overrides).finally(() => setTerminalFacts(null));
+  const result = await runTurn(prompt, history, registry, conversationId, {}, overrides).finally(() => {
+    setTerminalFacts(null);
+    dropFrame();
+  });
 
   sendJson(res, 200, {
     id,

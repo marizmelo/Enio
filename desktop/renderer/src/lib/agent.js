@@ -180,7 +180,7 @@ export function cloudOnNextSend(by, request) {
   cloudNext = { by, request: plain(request) };
 }
 
-export async function* streamTurn(messages, signal, conversationId = null, canvasPath = null, inApp = null) {
+export async function* streamTurn(messages, signal, conversationId = null, canvasPath = null, inApp = null, seen = null) {
   const asked = [...messages].reverse().find((m) => m.role === "user");
   const learn = learnNext && learnNext.request === plain(asked?.content) ? learnNext.turn : null;
   if (learn) learnNext = null;
@@ -206,6 +206,9 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       ...(servingNow().length > 0 ? { terminal: servingNow() } : {}),
       ...(learn ? { learn } : {}),
       ...(by ? { by } : {}),
+      // The camera's picture for this message, while a person has the
+      // camera on (lib/camera.js). Read by the agent and kept by nobody.
+      ...(seen ? { camera: seen } : {}),
     }),
     signal,
   });

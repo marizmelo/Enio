@@ -1175,6 +1175,15 @@ export function onlyAgentReadsMail(): boolean {
   return readers.length > 0 && readers.every((a) => a.owner === "agent");
 }
 
+/** Enio's own account when it is the only kind connected: no account of
+ *  the person's at all. What lets the harness say "nothing of yours is
+ *  connected" under a reply that called Enio's calendar theirs. */
+export function agentAccountAlone(): PickedAccount | null {
+  const all = read().accounts;
+  const own = all.find((a) => a.owner === "agent");
+  return own && all.every((a) => a.owner === "agent") ? picked(own) : null;
+}
+
 /**
  * The owner the person asked for this turn, if they did. Harness state like
  * the active account: the turn loop sets it from their message, the picker

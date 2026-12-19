@@ -21,5 +21,12 @@
   <true/>
   <key>com.apple.security.device.audio-input</key>
   <true/>
+  <!--
+    The camera, for the same reason and with the same silence when it is
+    missing: a hardened app without it is refused the device, and the
+    person is never asked. Only the window opens a camera, on a press.
+  -->
+  <key>com.apple.security.device.camera</key>
+  <true/>
 </dict>
 </plist>

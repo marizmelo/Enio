@@ -6,8 +6,8 @@ import { buildMemoryBlock, logMessage, retractLastAssistantMessage, saveFoldSumm
 import { lastSpecialist, lastTurnsCalled, recordTurn, writesBySession, type StepRecord } from "./memory/traces.js";
 import { exemplarBlock, preferenceBlock } from "./memory/learning.js";
 import { aboutEnioFor, aboutHimAsked, joinAboutEnio } from "./memory/about-enio.js";
-import { allSpecialists, DEFAULT_SPECIALIST, getSpecialist, route, toolsFor, lastRouteDecision } from "./specialists.js";
-import { skillCatalogue } from "./skills.js";
+import { allSpecialists, DEFAULT_SPECIALIST, getSpecialist, route, toolsFor, lastRouteDecision, type RouteDecision } from "./specialists.js";
+import { attachedSkillBlock, skillByWords, skillCatalogue } from "./skills.js";
 import { invokedSkillBlock } from "./mentions.js";
 import type { Skill } from "./skills.js";
 import { replacesWholeFile, safePath, sameFileThere, SAME_AS_BEFORE } from "./tools/fs.js";
@@ -22,7 +22,7 @@ import { getDraft, listDrafts, placeDraft, renderDraft } from "./outbox.js";
 import { GO_SOURCE, matchSavedRecipe, planSteps, plansSetAside, proposePlan, runWithoutAsking } from "./plans.js";
 import { autoRunEnabled, goesWithoutAsking } from "./automation.js";
 import { packGuide, packRequest, planFor } from "./packs.js";
-import { desktopEnabled, goToStep, NOT_OPENED, offerSavedRecipe, planReply, saysPlanWaits, siteAddress } from "./tools/desktop.js";
+import { desktopEnabled, goToStep, NOT_OPENED, offerSavedRecipe, planReply, saysPlanWaits, siteAddress, wasBuiltinReading } from "./tools/desktop.js";
 import { anyBrowser, browserCalled, isBrowser } from "./browsers.js";
 import { openAsked } from "./open-asked.js";
 import { planApps } from "./hidden-screen.js";
@@ -59,6 +59,7 @@ import {
   explicitSwitch,
   ownerAsked,
   agentHoldsAsked,
+  agentAccountAlone,
   agentOnlyMailAccount,
   personHoldsAsked,
   onlyAgentReadsMail,
@@ -85,6 +86,7 @@ import { extractSources, isWebTool } from "./sources.js";
 import { setMemorySession, setMemorySources } from "./tools/memory.js";
 import { coverageBlock } from "./memory/coverage.js";
 import { notesOnTurn } from "./turn-context.js";
+import { asksAboutSeen, notLooked, nothingSeen, readFrame, seenBlock, seesPictures, type FrameReading } from "./camera.js";
 import { extractPdfText, looksLikePdf } from "./pdf.js";
 import { activeProject, attachmentMissing } from "./project.js";
 import { editorRequest, effectiveEditor, openInEditor, type EditorRequest } from "./computer-apps.js";
@@ -384,6 +386,10 @@ ${SHARED_RULES}`;
  *  of the budget's tokens times four. Beside the coder's tenth for its
  *  earlier writes: the fold counts the thread as text and sees neither. */
 const LESSON_SHARE = 0.08;
+/** The most of the budget a skill the harness attached may take. A skill is
+ *  put in whole or not at all; a quarter is every shipped skill on the 4B's
+ *  window and only the shortest on a 2,000-token one. */
+const SKILL_SHARE = 0.25;
 
 /** What a turn answered by a cloud model is recorded as, where every
  *  other turn names an agent. No agent has this name, so a later turn on
@@ -636,6 +642,16 @@ export interface TurnOverrides {
    * put in.
    */
   lesson?: Lesson | null;
+  /**
+   * The scratch file of a picture from the window's camera, sent with
+   * this message because a person has the camera on there (camera.ts).
+   * Set in one place, the chat route, from the request alone: a step of
+   * an automation, a scheduled run and the terminal never carry one, and
+   * a turn that is a step or has nobody at it does not read it. Only the
+   * agent that talks is told what it shows; camera.test.ts walks the
+   * sources for who names this field.
+   */
+  camera?: string | null;
 }
 
 /**
@@ -2086,6 +2102,7 @@ async function runAppAsked(o: {
           else if (event.type === "node_skipped") ran.push({ status: "skipped", reply: "" });
         },
         o.sessionId,
+        "conversation",
       );
       status = run.status;
     } catch (err) {
@@ -2108,6 +2125,36 @@ async function runAppAsked(o: {
     args: { app: o.app.id, pipeline: o.app.pipeline, status },
     app: { id: o.app.id, name: o.app.name },
   });
+}
+
+/** Whether an agent holds a tool, as the registry stands, for looking a
+ *  lesson up with no agent chosen yet. */
+function heldBy(registry: Registry): (tool: string, owner: string) => boolean {
+  const held = new Map<string, Set<string> | null>();
+  return (tool, owner) => {
+    if (!held.has(owner)) {
+      // By name and not getSpecialist, which answers an agent that is
+      // not there with the generalist.
+      const agent = allSpecialists().find((a) => a.name === owner);
+      held.set(owner, agent ? new Set(toolsFor(agent, registry).map((t) => t.name)) : null);
+    }
+    return held.get(owner)?.has(tool) ?? false;
+  };
+}
+
+/**
+ * Whether a lesson that would be shown fits this message, asked before a
+ * draft of an automation is considered. The lookup is the one the route
+ * by lesson makes (byLesson, in the turn), under the same conditions, and
+ * like it can never cost the turn: anything wrong is no lesson.
+ */
+function keptLessonFits(userInput: string, overrides: TurnOverrides, registry: Registry): boolean {
+  if (overrides.lesson !== undefined || overrides.assembled || overrides.unattended) return false;
+  try {
+    return lessonFor(userInput, null, currentModelId(), heldBy(registry)) !== null;
+  } catch {
+    return false;
+  }
 }
 
 export async function runTurn(
@@ -2181,11 +2228,38 @@ export function asksAgain(text: string): boolean {
   return said.length > 0 && said.length <= 40 && AGAIN.test(said);
 }
 
+/**
+ * "repeat that", typed, with nothing else in it.
+ *
+ * Not a retry: asksAgain leaves "do it again" and "say that again" out on
+ * purpose, because they ask for something that worked a second time. But
+ * left to the model the words had nothing to point at. The owner asked
+ * what was on the calendar, then "repeat that", and what memory holds
+ * rides on the message just above the words (turn-context.ts): "that" was
+ * read as those notes, and the reply listed five facts about a football
+ * final. They expected the reading done again. So it is asked again under
+ * the rule a retry is (requestToRetry): only when everything since the
+ * request changed nothing, which for a turn that sent, wrote or proposed
+ * leaves the words to the model as before. "send it again" is not here:
+ * its verb is the acting one.
+ */
+const REPEAT = new RegExp(
+  "^(?:(?:please|pls|ok(?:ay)?|no|hmm+|well|so)[,.]?\\s+)?(?:(?:can|could|would|will)\\s+you\\s+)?(?:please\\s+)?" +
+    "(?:repeat(?:\\s+(?:that|it|this))?|(?:do|say|check|read|run)\\s+(?:that|it|this)\\s+(?:again|once\\s+more|one\\s+more\\s+time))" +
+    "(?:,?\\s+(?:please|pls))?$",
+  "i",
+);
+export function asksRepeat(text: string): boolean {
+  const said = text.trim().replace(/[.!?…]+$/, "").trim();
+  return said.length > 0 && said.length <= 40 && REPEAT.test(said);
+}
+const againOrRepeat = (text: string): boolean => asksAgain(text) || asksRepeat(text);
+
 /** What a turn records about itself that is not something it did. Any
  *  other harness step is a note written, a plan proposed, a message left
  *  waiting, a file saved. A name missing here reads as work, which is the
  *  safe way to be wrong: the retry is then left to the model, as before. */
-const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected", "in_app", "answered_by", "lesson_shown"]);
+const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected", "in_app", "answered_by", "lesson_shown", "skill_attached", "camera_seen"]);
 
 /**
  * The request a typed "try again" is about, and where it sits in the
@@ -2210,7 +2284,7 @@ function requestToRetry(
   history: Message[],
   sessionId: string,
 ): { request: string; at: number; invited: boolean } | null {
-  if (!asksAgain(typed)) return null;
+  if (!againOrRepeat(typed)) return null;
   // The newest thing the person said that is not itself a retry: a second
   // "try again" is about the same request as the first.
   let at = -1;
@@ -2219,18 +2293,22 @@ function requestToRetry(
     const m = history[i]!;
     if (m.role !== "user" || typeof m.content !== "string") continue;
     turns++;
-    if (!asksAgain(m.content)) {
+    if (!againOrRepeat(m.content)) {
       at = i;
       break;
     }
   }
   if (at < 0) return null;
   const request = String(history[at]!.content);
-  const recorded = lastTurnsCalled(sessionId, turns);
+  const recorded = lastTurnsCalled(sessionId, turns, true);
   if (!recorded || recorded[0]!.question.trim() !== request.trim()) return null;
-  const didWork = (step: { kind: string; name: string | null }) => {
+  const didWork = (step: { kind: string; name: string | null; args?: string | null }) => {
     if (step.kind === "harness") return !BOOKKEEPING_STEPS.has(step.name ?? "");
     if (step.kind !== "tool") return false;
+    // The tool that runs a saved script also runs the built-in readings,
+    // and is marked as acting for the first. A built-in reading changed
+    // nothing, so it can be read again; a saved script cannot be known to.
+    if (step.name === "mac_recipe" && wasBuiltinReading(step.args)) return false;
     const traits = traitsOf(step.name ?? "");
     return !traits || traits.acts || traits.makes !== null;
   };
@@ -2853,13 +2931,18 @@ async function runTurnInner(
   // Not on a cloud turn: the draft is the answer to "no one agent holds
   // these tools", and there one model holds them all. It is also written
   // by Enio's own model (the composer), which a cloud turn does not ask.
+  // Nor for a sentence a kept lesson is for: the person taught Enio how
+  // that request is done, by one agent, and "and" in it is not a second
+  // job. Without this a lesson saved for such a sentence was never shown,
+  // because the draft ends the turn before the lesson is looked up.
   if (
     !cloud &&
     config.flowPlans &&
     config.routingEnabled &&
     !overrides.specialist &&
     !(overrides.skills?.length) &&
-    !(overrides.files?.length)
+    !(overrides.files?.length) &&
+    !keptLessonFits(userInput, overrides, registry)
   ) {
     const startedAt = Date.now();
     const flow = await draftFlow(userInput, registry);
@@ -3114,6 +3197,39 @@ async function runTurnInner(
       String([...history].reverse().find((m) => m.role === "assistant" && typeof m.content === "string")?.content ?? ""),
     ) ||
       lastSpecialist(sessionId) === "mail");
+  // A kept lesson's own sentence says whose the request is, so it is looked
+  // up before the router and not after it. Looked up after, a match saved
+  // none of the router's time (the model's tier took 3.9 seconds on average
+  // over the owner's 61 such turns of a fortnight), and a wrong route hid
+  // the lesson: "Make a folder called Client files on my Desktop" went to
+  // the coder, which refused, with the operator's lesson for that sentence
+  // kept and never shown. The match is the one a shown lesson has always
+  // had, exact words or its sentence with another value (lessonFor), and it
+  // stands in for the router only: a route the harness settles from a fact
+  // (an agent named, a skill's pin, a waiting message, a question about
+  // Enio, the app this conversation made) is settled before this is asked.
+  // Not where no lesson is shown: a step of an automation, a run nobody is
+  // at, a check's own turn, a cloud turn. In an object because it is
+  // written from the closure below and read after it.
+  const ahead: { looked: boolean; pick: ReturnType<typeof lessonFor>; route: RouteDecision | null } = { looked: false, pick: null, route: null };
+  const byLesson = (): string | null => {
+    if (overrides.lesson !== undefined || overrides.assembled || overrides.unattended) return null;
+    const started = Date.now();
+    // Looking one up must not be able to cost the turn: with anything
+    // wrong there is no lesson, and the router is asked as before.
+    try {
+      ahead.pick = lessonFor(userInput, null, currentModelId(), heldBy(registry));
+      ahead.looked = true;
+    } catch {
+      ahead.pick = null;
+    }
+    if (!ahead.pick) return null;
+    ahead.route = { specialist: ahead.pick.lesson.owner, via: "lesson", lesson: ahead.pick.lesson.id, ms: Date.now() - started };
+    return ahead.pick.lesson.owner;
+  };
+  // The picture the window's camera sent with this message, when a person
+  // is at the conversation: not a step's, and not a run nobody is at.
+  const looksAt = !overrides.assembled && !overrides.unattended && overrides.camera ? overrides.camera : null;
   // Whether the route below was only the conversation's last agent carried
   // forward: a one-word message says nothing about where it goes.
   let carried = false;
@@ -3137,19 +3253,27 @@ async function runTurnInner(
       // that talks. Routed, "what music do you like?" went to the operator.
       : config.routingEnabled && aboutHimAsked(userInput)
         ? Promise.resolve(DEFAULT_SPECIALIST)
+      // "What am I holding?" with the camera on (camera.ts): talk, and what
+      // the camera shows reaches only the agent that talks. The router is
+      // shown the message and not that a camera is on, and "what do you
+      // see?" is otherwise the operator's, with a screenshot.
+      : config.routingEnabled && looksAt && asksAboutSeen(userInput)
+        ? Promise.resolve(DEFAULT_SPECIALIST)
       // "Launch the app", where the app is the one this conversation made
       // (run-made.ts): the coder's, whatever the word "launch" suggests.
       : config.routingEnabled && runsWhatItMade(userInput, sessionId) && registry.byName.has("run_command")
         ? Promise.resolve("coder")
       : config.routingEnabled
-        // The conversation's last specialist rides along so a short follow-up
+        // A lesson's own sentence, and then the router. The conversation's
+        // last specialist rides along so a short follow-up
         // ("try again") continues where it was, instead of resetting to the
         // generalist -- which is how a failed Notes request retried into the
         // one specialist with no Notes tools.
-        ? route(userInput, lastSpecialist(sessionId)).then((name) => {
+        ? (byLesson() ??
+          route(userInput, lastSpecialist(sessionId)).then((name) => {
             carried = lastRouteDecision()?.via === "sticky";
             return name;
-          })
+          }))
         : Promise.resolve(""),
     // With a project open, retrieval hears the project too: an ambiguous
     // "what can we optimize here?" otherwise ranks by nothing and surfaces
@@ -3257,7 +3381,7 @@ async function runTurnInner(
       // How the route was decided rides along, as it does on a turn the
       // model answers: which tier sent a greeting here, at what margin,
       // was otherwise not on record and had to be worked out again.
-      const how = overrides.specialist ? null : lastRouteDecision();
+      const how = overrides.specialist ? null : (ahead.route ?? lastRouteDecision());
       return harnessTurn({ userInput, history, sessionId, handlers, reply: picked.reply, widget: picked.widget, specialist: KEEPER, name: "which_app", args: { request: userInput, ...(how ? { route: how } : {}) } });
     }
     if (picked.kind === "app") turnApp = picked.app;
@@ -3338,9 +3462,43 @@ async function runTurnInner(
   noteAssetAgent(cloud ? CLOUD_AGENT : specialistName || null);
   // How the route was decided rides in the trace: "fast tier at margin
   // 0.07" is a fact about a wrong route that nothing else records.
-  const routeInfo = cloud || overrides.specialist || revising ? null : lastRouteDecision();
+  // A lesson that decided is its own entry: the router was not asked, and
+  // what it last said is another turn's.
+  const routeInfo = cloud || overrides.specialist || revising ? null : (ahead.route ?? lastRouteDecision());
 
   for (const note of new Set(attachmentNotes)) handlers.onNotice?.(note);
+
+  // What the camera shows, read for the agent that talks: the generalist,
+  // a cloud turn, or the one agent when routing is off. Not an agent that
+  // acts: what a picture happens to show must never choose what an action
+  // acts on, which is the About Enio rule below, and a cloud turn and the
+  // single agent both talk and act, so there a message that asks for
+  // something to be done is read no picture unless it is surely about
+  // what is seen. Read after the route and not beside it, so a message
+  // for another agent costs no look. With no vision model up only the
+  // text in a picture can be read, which is worth a turn's wait only for
+  // a question that is surely about the picture.
+  let seen: FrameReading | null = null;
+  if (looksAt && !(cloud || !specialistName || specialistName === DEFAULT_SPECIALIST)) {
+    handlers.onNotice?.(notLooked("acts"));
+  } else if (looksAt) {
+    const sure = asksAboutSeen(userInput);
+    const vision = await seesPictures();
+    if (!sure && (!vision || asksToAct(userInput))) {
+      handlers.onNotice?.(notLooked(vision ? "acts" : "text"));
+    } else {
+      handlers.onNotice?.(vision ? "Looked at your camera for this reply." : "Read the text in your camera's picture for this reply.");
+      seen = await readFrame(looksAt, userInput);
+      // Surely about the picture, and nothing could be read off it: a fact
+      // the harness holds. Told nothing, a model answers what it guesses.
+      if (sure && !seen.text) {
+        return harnessTurn({ userInput, history, sessionId, handlers, reply: nothingSeen(vision), name: "camera_unseen", args: { vision } });
+      }
+      // The notice above was said before the read, for the wait. A read
+      // that came back with nothing says so, or it stands as a look.
+      if (!seen.text) handlers.onNotice?.("Nothing could be read from the camera's picture.");
+    }
+  }
 
   let activeTools = registry.all;
   let roleSystem = BASE_SYSTEM;
@@ -3441,16 +3599,31 @@ async function runTurnInner(
   // The project overlay sits between the stable role material and the
   // volatile memory: it changes only when the user edits the project.
   const invoked = invokedSkillBlock(overrides.skills ?? []);
+  // A skill whose own words are in the message, for the agent the turn
+  // went to (skills.ts, skillByWords): attached whole, as an invoked one
+  // is, so the model does not have to choose it and then fetch it. Not
+  // over a skill the person invoked, and not where nobody sent a message:
+  // a step of an automation pins its own, and a run nobody is at was not
+  // measured with one. Not a cloud turn, which is told what Enio is made
+  // of another way. Looking one up cannot cost the turn.
+  let attached: Skill | null = null;
+  if (!invoked && !cloud && specialistName && !overrides.assembled && !overrides.unattended) {
+    try {
+      attached = skillByWords(userInput, specialistName, Math.floor(contextBudget() * 4 * SKILL_SHARE));
+    } catch {
+      attached = null;
+    }
+  }
   // What stays the same from one message to the next, in the order it has
   // always had.
   const standing = [
     cloudBy ? cloudIdentity(cloudBy) : IDENTITY,
     dateBlock(),
     roleSystem,
-    invoked,
+    invoked || (attached ? attachedSkillBlock(attached) : ""),
     // Names-only on the smallest windows: the full catalogue was the largest
     // single block of a coder turn, a fifth of a 2k budget.
-    invoked ? "" : skillCatalogue(undefined, specialistName ?? undefined, contextBudget() <= 2000),
+    invoked || attached ? "" : skillCatalogue(undefined, specialistName ?? undefined, contextBudget() <= 2000),
     projectBlock(),
     conversationBlock(),
     preferenceBlock(),
@@ -3476,7 +3649,9 @@ async function runTurnInner(
   // What is chosen for this message. Coverage before the facts: "what is
   // there" frames "what was found", and the not-listed rule has to precede
   // the list it refers to.
-  const chosen = [coverage, memoryBlock, exemplars];
+  // And what the camera shows, last: it is this message's as the facts
+  // are, and it is what the question is most often about.
+  const chosen = [coverage, memoryBlock, exemplars, seen ? seenBlock(seen) : ""];
   // The conversation holds the whole text, which is what the fold counts,
   // the trace records and a cloud model is sent. Enio's own model is shown
   // the chosen blocks on the message instead (turn-context.ts), so that a
@@ -3572,7 +3747,13 @@ async function runTurnInner(
       // Looking one up must not be able to cost the turn: with anything
       // wrong, there is no lesson.
       try {
-        lesson = lessonFor(userInput, specialistName, currentModelId(), (tool) => allowedToolNames.has(tool))?.lesson ?? null;
+        // The one found ahead of the router is this agent's when it routed
+        // the turn, and nothing found there is nothing here: the same
+        // lessons, read once. Asked again only where the two can differ,
+        // which is an agent the lesson did not pick (the keeper's turn
+        // handed to the generalist) and tools an @server added.
+        const found = ahead.looked && !overrides.servers?.length && (!ahead.pick || ahead.pick.lesson.owner === specialistName);
+        lesson = (found ? ahead.pick : lessonFor(userInput, specialistName, currentModelId(), (tool) => allowedToolNames.has(tool)))?.lesson ?? null;
       } catch {
         lesson = null;
       }
@@ -3743,7 +3924,28 @@ async function runTurnInner(
       ].filter((x): x is { script: string; kind: "applescript" | "shell" | "python" } => x !== null);
     });
     const appsAsked = [...new Set([...named.map((app) => app.trim()), ...planApps(scripts)])].filter((app) => openAsked(userInput, app, replyBefore));
-    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked, opensAsked, appsAsked }) } };
+    // The buttons and menu commands the plan names that the model was not
+    // shown this turn: a name is copied from what window_controls or
+    // menu_items printed, and one that is in neither is a guess at a
+    // window. The plan tool says so on the card (plan-check.ts); nothing
+    // is refused for it. Read off what the model was handed, which is what
+    // the turn recorded, and written over whatever the call carried.
+    const shown = steps
+      .filter((st) => {
+        if (st.kind !== "tool" || st.name !== "mac_recipe" || st.error) return false;
+        try {
+          return /^(?:window_controls|menu_items)$/.test(String((JSON.parse(st.args ?? "{}") as { recipe?: unknown }).recipe ?? "").trim());
+        } catch {
+          return false;
+        }
+      })
+      .map((st) => (st.output ?? "").toLowerCase())
+      .join("\n");
+    const unread = (Array.isArray(args.steps) ? args.steps : [])
+      .flatMap((step: unknown) => (step && typeof step === "object" && !Array.isArray(step) ? [(step as Record<string, unknown>).click, (step as Record<string, unknown>).menu] : []))
+      .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+      .filter((name) => !shown.includes(name.trim().toLowerCase()));
+    return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, asked, opensAsked, appsAsked, unread }) } };
   };
   /** Apps the model went to open unasked this turn, found closed, and was
    *  asked to plan for: which, and where in the steps. */
@@ -5727,6 +5929,44 @@ async function runTurnInner(
     logMessage(sessionId, "assistant", reply);
   }
 
+  // The same for the planner. The check for it (misownedAccount) reads the
+  // first reply, and here the first reply had read nothing: asked "that is
+  // your calendar not mine", the model answered unread, the harness sent it
+  // to read, the tool said "my own account", and the answer that stood was
+  // "Your calendar (the address of Enio's account) shows no events". Kept,
+  // with whose it is said under it, as for the mailbox: a second
+  // withdrawal in one turn is a third answer nobody asked for.
+  const ownRead = steps.find((st) => st.kind === "tool" && !st.error && /\bmy own account\b/.test(st.output ?? ""));
+  if (
+    !harnessFinal && specialistName === "planner" && !overrides.assembled && ownRead && askedOwnerThisTurn() !== "agent" &&
+    /\byour (?:own )?(?:calendar|events?|schedule|agenda|to-?dos?|tasks?|contacts?)\b/i.test(reply) &&
+    !/\bmy (?:own )?(?:calendar|account|events?|schedule|agenda|to-?dos?|tasks?|contacts?)\b|\bnot yours\b|\bof yours\b/i.test(reply)
+  ) {
+    const wrong = reply;
+    const alone = agentAccountAlone();
+    const line = alone
+      ? `That is ${alone.spoken}, not yours. No account of yours is connected.`
+      : "That is my own account, not yours.";
+    retractLastAssistantMessage(sessionId, wrong);
+    const last = history[history.length - 1];
+    if (last?.role === "assistant" && last.content === wrong) history.pop();
+    reply = `${wrong.trimEnd()}\n\n${line}`;
+    const reason = "That reply called Enio's own account yours. Said whose it is.";
+    if (held) {
+      held = [];
+      handlers.onNotice?.(reason);
+      emitContent(reply);
+    } else if (handlers.onRestart) {
+      handlers.onRestart(reason);
+      emitContent(reply);
+    } else {
+      handlers.onNotice?.(reason);
+      emitContent(`\n\n${line}`);
+    }
+    history.push({ role: "assistant", content: reply });
+    logMessage(sessionId, "assistant", reply);
+  }
+
   // Asked for one plan that opens the app and does the rest, the model
   // came back with words and no plan. The open is proposed by itself,
   // which is where this started: a card the person can run, and "go on".
@@ -6081,6 +6321,16 @@ async function runTurnInner(
   // use -- without this, the deliberate invocations are exactly the ones
   // usage stats would miss. Harness steps draw no badge and restore skips
   // them, so the row is inert everywhere but the mining query.
+  // And one the harness attached by its words, under its own name: nobody
+  // invoked it, and how often the words fire is what there is to measure.
+  // What was read off the camera's picture, kept with the turn as an
+  // attached image's reading is. The picture itself is not kept anywhere.
+  if (seen?.text) {
+    steps.push({ seq: steps.length, kind: "harness", name: "camera_seen", args: JSON.stringify({ method: seen.method }), output: seen.text, error: null, durationMs: 0 });
+  }
+  if (attached) {
+    steps.push({ seq: steps.length, kind: "harness", name: "skill_attached", args: JSON.stringify({ name: attached.name }), output: "", error: null, durationMs: 0 });
+  }
   if (overrides.skills && overrides.skills.length > 0) {
     steps.push({
       seq: steps.length,

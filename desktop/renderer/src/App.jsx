@@ -7,6 +7,7 @@ import { Message } from "@/components/Message";
 import { Composer } from "@/components/Composer";
 import { EmptyState } from "@/components/EmptyState";
 import { cloudOnNextSend, streamTurn } from "@/lib/agent";
+import { cameraFrame } from "@/lib/camera";
 import { watchAgent } from "@/lib/agent-status";
 import { CLOUD_CHANGED, fetchCloud } from "@/lib/cloud";
 import { askFromConversation, fetchHandoffs } from "@/lib/handoffs";
@@ -162,7 +163,7 @@ export function App() {
   // The microphone is open and sending nothing (utterance-recorder.js).
   const [voiceDead, setVoiceDead] = useState(false);
   const voiceLoopRef = useRef(null);
-  // The wake word: say "Hello Enio" and the conversation opens. On means
+  // The wake word: say "Hey Enio" and the conversation opens. On means
   // the microphone is open, so it follows an act of the person's: the face
   // shown, or the switch in Settings. The loop then rests "armed" where it
   // would otherwise not exist. wakeLoopRef says which kind of loop is live.
@@ -374,6 +375,11 @@ export function App() {
   // sent the request there.
   const [trainOpen, setTrainOpen] = useState(false);
   const [trainTask, setTrainTask] = useState("");
+  // A lesson to open Train my model on, to be made one that comes with
+  // Enio: the maintainer's press on the card that saved it.
+  const [trainShip, setTrainShip] = useState("");
+  // A lesson to open Train my model on, to check it on similar requests.
+  const [trainWiden, setTrainWiden] = useState("");
   // A draft plan a reply offered, on its way to the Automations canvas. The
   // nonce makes the same card openable twice: without it the second click
   // hands over an identical object and nothing reloads.
@@ -626,6 +632,8 @@ export function App() {
   useEffect(() => {
     const onTrain = (e) => {
       setTrainTask(String(e.detail?.task ?? "").replace(/\s+/g, " ").trim().slice(0, 300));
+      setTrainShip(/^mine-\d+$/.test(String(e.detail?.ship ?? "")) ? e.detail.ship : "");
+      setTrainWiden(/^mine-\d+$/.test(String(e.detail?.widen ?? "")) ? e.detail.widen : "");
       setTrainOpen(true);
     };
     window.addEventListener("enio:train", onTrain);
@@ -853,6 +861,7 @@ export function App() {
             steps: p.steps,
             request: p.request ?? null,
             source: p.source ?? null,
+            doubts: p.doubts ?? [],
           })),
         });
       }
@@ -1082,8 +1091,11 @@ export function App() {
   // from an effect of the same commit, and `streaming` reads false in both.
   const turnRunning = useRef(false);
 
+  // `seen` is the camera's picture for this message (lib/camera.js), given
+  // by the two places a person's own message comes from: the message box
+  // and the voice conversation. A card's button sends none.
   const send = useCallback(
-    async (text) => {
+    async (text, { seen = null } = {}) => {
       let trimmed = text.trim();
       if (!trimmed || streaming || turnRunning.current || !backendReady) return;
       turnRunning.current = true;
@@ -1113,7 +1125,7 @@ export function App() {
         ...(capabilities.attachments ?? []),
         ...sessionFiles,
       ]);
-      const history = [...messages, { role: "user", content: trimmed, files }];
+      const history = [...messages, { role: "user", content: trimmed, files, ...(seen ? { seen } : {}) }];
       setMessages([...history, { role: "assistant", content: "", tools: [] }]);
       setStreaming(true);
       direct({ type: "turn-start" });
@@ -1176,6 +1188,7 @@ export function App() {
           convId,
           canvas?.path ?? null,
           appOpen ? { id: appOpen.id, row: appRowRef.current } : null,
+          seen,
         )) {
           if (event.type === "tool") {
             tools.push(event.name);
@@ -1446,11 +1459,15 @@ export function App() {
     (text) => {
       const typed = String(text ?? "").trim();
       if (!typed) return;
-      if (!streaming && !turnRunning.current) return void send(typed);
+      // What the camera shows is settled when the message is sent by the
+      // person, as what it is about is: "what is this?" typed during a
+      // reply is about what was held up then, not a minute later.
+      const seen = cameraFrame();
+      if (!streaming && !turnRunning.current) return void send(typed, { seen });
       if (isFull(queue)) return;
       // What it is about is settled when it is typed, not when it goes.
       const meant = canvas && !/(^|\s)@canvas(\s|$)/i.test(typed) ? `${typed} @canvas` : typed;
-      toQueue({ type: "add", text: meant });
+      toQueue({ type: "add", text: meant, seen });
       setInput((now) => (now.trim() === typed ? "" : now));
     },
     [canvas, queue, send, streaming],
@@ -1460,7 +1477,7 @@ export function App() {
     const next = nextUp(queue, { streaming: streaming || turnRunning.current, ready: backendReady });
     if (!next) return;
     toQueue({ type: "took", id: next.id });
-    send(next.text);
+    send(next.text, { seen: next.seen ?? null });
   }, [backendReady, queue, send, streaming]);
   // They were written for the conversation they were typed in.
   const queueFor = useRef(null);
@@ -1516,7 +1533,7 @@ export function App() {
       sendTurn: async (text) => {
         loopTurnRef.current = true;
         try {
-          await sendRef.current(text);
+          await sendRef.current(text, { seen: cameraFrame() });
         } finally {
           loopTurnRef.current = false;
         }
@@ -1919,9 +1936,15 @@ export function App() {
         open={trainOpen}
         onOpenChange={(next) => {
           setTrainOpen(next);
-          if (!next) setTrainTask("");
+          if (!next) {
+            setTrainTask("");
+            setTrainShip("");
+            setTrainWiden("");
+          }
         }}
         task={trainTask}
+        ship={trainShip}
+        widen={trainWiden}
         onPractice={openPractice}
         onOpenConversation={openPractice}
         onAutomations={() => {
@@ -2217,7 +2240,7 @@ export function App() {
                   <AskedLocal key={a.run.id} asked={a} onOpenArtifact={openArtifact} />
                 ),
               )}
-            {conversationId && backendReady && <LearnCard sessionId={conversationId} tick={messages.length} streaming={streaming} />}
+            {conversationId && backendReady && <LearnCard sessionId={conversationId} tick={messages.length} streaming={streaming} doers={askable} />}
           </div>
         )}
       </main>

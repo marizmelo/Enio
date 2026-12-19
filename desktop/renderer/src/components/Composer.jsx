@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowUp, AudioLines, Ear, Loader2, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, AudioLines, Ear, Loader2, Mic, MicOff, Square, Video, VideoOff, Volume2, VolumeX } from "lucide-react";
 import { TipButton } from "@/components/TipButton";
 import { Textarea } from "@/components/ui/textarea";
 import { AttachMenu } from "@/components/AttachMenu";
@@ -26,6 +26,8 @@ import {
   slashQuery,
 } from "@/lib/capabilities";
 import { hasBridge } from "@/lib/host";
+import { CameraView, useCamera } from "@/components/CameraView";
+import { canOpenCamera, closeCamera, openCamera } from "@/lib/camera";
 
 /**
  * Input row. Enter sends, shift-Enter inserts a newline -- and the send button
@@ -69,6 +71,9 @@ export const Composer = forwardRef(function Composer({
   // the speaker, the dictation mic and the message box are all the person's
   // to use as they were. Only a conversation takes them over.
   const armed = voiceState === "armed";
+  // The camera (lib/camera.js): a person's switch, here because this is
+  // where a message is sent from and a picture rides on each one.
+  const camera = useCamera();
   const inVoice = !!voiceState && !armed;
 
   // Grow with the content up to a ceiling, then scroll inside the box.
@@ -360,6 +365,9 @@ export const Composer = forwardRef(function Composer({
 
   return (
     <footer className="relative flex shrink-0 items-end gap-2 border-t p-3">
+      {/* The self-view: on screen for as long as the camera is open. */}
+      <CameraView />
+
       {attached.length > 0 && slashMatches.length === 0 && mentionGroups.length === 0 && (
         <AttachmentChips
           names={attached}
@@ -427,6 +435,31 @@ export const Composer = forwardRef(function Composer({
         }}
       />
 
+      {/* The camera. Offered only where the agent can read a picture and
+          this window can open a camera: a paired phone's window is told
+          neither (fromAfar). Off at every launch; the press is the consent,
+          and the self-view above is what says it is on. */}
+      {capabilities.camera && canOpenCamera() && (
+        <TipButton
+          tip={
+            camera.on
+              ? "Turn the camera off"
+              : camera.error
+                ? camera.error
+                : capabilities.camera.model
+                  ? "Turn the camera on: Enio sees a picture from it with each message you send"
+                  : "Turn the camera on: with no vision model installed, Enio reads only text held up to it"
+          }
+          onClick={() => (camera.on || camera.opening ? closeCamera() : openCamera())}
+          disabled={disabled}
+          aria-pressed={camera.on}
+          data-testid="camera-toggle"
+          className={camera.on ? "text-primary" : camera.error ? "text-destructive" : "text-muted-foreground"}
+        >
+          {camera.opening ? <Loader2 className="size-4 animate-spin" /> : camera.on ? <Video className="size-4" /> : <VideoOff className="size-4" />}
+        </TipButton>
+      )}
+
       {/* While something is being read this is the stop button, wherever the
           reading started: the one under a message disappears with the hover
           that showed it, and a long answer outlives that hover. Stopping does
@@ -475,14 +508,14 @@ export const Composer = forwardRef(function Composer({
           title={
             voiceDead
               ? "The microphone is open but no sound is reaching Enio"
-              : 'Listening for "Hello Enio" · click to talk now · turn off in Settings'
+              : 'Listening for "Hey Enio" · click to talk now · turn off in Settings'
           }
           className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs ${
             voiceDead ? "border-destructive/50 text-destructive" : "text-muted-foreground hover:bg-muted"
           }`}
         >
           {voiceDead ? <MicOff className="size-3" /> : <Ear className="size-3" />}
-          {voiceDead ? "no sound" : "Hello Enio"}
+          {voiceDead ? "no sound" : "Hey Enio"}
         </button>
       )}
 

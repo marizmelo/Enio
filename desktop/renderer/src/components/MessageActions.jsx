@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Brain, Check, Copy, Cpu, Globe, GraduationCap, Plus, Square, ThumbsUp, Volume2 } from "lucide-react";
+import { ArrowUpRight, Brain, Check, Copy, Cpu, Globe, GraduationCap, ListTree, Plus, Square, ThumbsUp, Volume2 } from "lucide-react";
 import { TipButton } from "@/components/TipButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +18,7 @@ import { copyText } from "@/lib/outside";
  * Under the message rather than beside it: these act on a finished reply, and
  * putting them inline would put them in the way of reading it.
  */
-export function MessageActions({ content, canSpeak = true, onAskBigger, askable = [], onAskCloud, onCloudSetup, installed = [], onAskLocal, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false }) {
+export function MessageActions({ content, canSpeak = true, onAskBigger, askable = [], onAskCloud, onCloudSetup, installed = [], onAskLocal, gap = false, upgrade, onTryUpgrade, onRemember, remembering = false, onGoodAnswer, onTeach, teaching = false, onSteps, stepsOpen = false }) {
   const [copied, setCopied] = useState(false);
   const [playing, setPlaying] = useState(false);
   // The menu is drawn whenever a cloud model could be asked or set up: it
@@ -103,6 +103,17 @@ export function MessageActions({ content, canSpeak = true, onAskBigger, askable 
           onClick={onTeach}
         >
           <GraduationCap className="size-3.5" />
+        </TipButton>
+      )}
+      {/* What the turn did, step by step. Beside Teach because it is the
+          question before it: what happened, then what should have. */}
+      {onSteps && (
+        <TipButton
+          tip={stepsOpen ? "Hide the steps" : "How this reply was made: each step, what it was asked and what came back"}
+          className={`size-7 ${stepsOpen ? "text-sky-600" : ""}`}
+          onClick={onSteps}
+        >
+          <ListTree className="size-3.5" />
         </TipButton>
       )}
       {/* The escape hatch for a disappointing answer. On every reply, not

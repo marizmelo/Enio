@@ -60,7 +60,8 @@
       "entitlements": "entitlements.mac.plist",
       "entitlementsInherit": "entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Enio listens when you dictate a message or talk with it. What you say is transcribed on this Mac and never leaves it."
+        "NSMicrophoneUsageDescription": "Enio listens when you dictate a message or talk with it. What you say is transcribed on this Mac and never leaves it.",
+        "NSCameraUsageDescription": "Enio looks through the camera only while you have it turned on, and takes one picture with each message you send. The picture is read on this Mac and is not kept."
       }
     },
     "asarUnpack": [

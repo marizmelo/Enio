@@ -5,8 +5,12 @@
  * writes is run: Enio's own model is shown it and proposes its own plan,
  * which a person reads and approves like any other.
  *
- * It is a person's press under a reply that did nothing, and it is the
- * app author's rule again:
+ * It is a person's press under a reply that did nothing, or beside a plan
+ * the harness has doubts about, and it is the app author's rule again.
+ * With "ask by itself when stuck" turned on (askWhenStuck in cloud.ts, a
+ * person's setting, off until they turn it on) the first ask for a request
+ * needs no press; it is the same one send, to the provider the setting
+ * names, with no line of the person's, and it is made once:
  *
  * - What leaves is the text of one function, `learnText`: fixed
  *   instructions, what kind of computer this is, the plan tool's
@@ -19,7 +23,8 @@
  *   the press: the request is the turn's own, read from the trace here.
  * - The provider is named in the press (`by`), from those that hold a key.
  *   The route passes it on and picks nothing, this file never reads who
- *   answers chat, and a press that names nobody is refused.
+ *   answers chat, and a press that names nobody is refused. An ask with no
+ *   press names nobody: who is asked is read from the setting here.
  * - Once. No second asking, no second provider, no fallback, and one at a
  *   time for the whole agent, because each is billed.
  * - The answer is read strictly and is not mended: one JSON object naming
@@ -31,9 +36,10 @@
  * imports it and nothing else does (`learn.test.ts` walks the sources).
  */
 import { release } from "node:os";
-import { apiProviders, askProvider } from "./cloud.js";
+import { apiProviders, askProvider, askWhenStuck } from "./cloud.js";
 import { exampleLesson, exampleOf, learnState, planTool, saveExample, LEARN_TOOL, type LearnState } from "./learn-store.js";
-import { cannotShow, LESSON_LIMITS } from "./lessons.js";
+import { cannotShow, heldSimilar, LESSON_LIMITS } from "./lessons.js";
+import { getDb } from "./memory/db.js";
 import { neutralizeControlTokens } from "./sanitize.js";
 import type { Registry } from "./tools/index.js";
 import type { ToolDef } from "./types.js";
@@ -43,13 +49,16 @@ const INSTRUCTIONS =
   `asked for it and did not manage it. Enio acts on the computer by proposing a plan, which the person reads and ` +
   `approves before anything runs. Your answer is an example for that small model: nothing you write is run as it is.\n\n` +
   `Answer with ONE call to the tool below, as ONLY this JSON, nothing before or after it:\n` +
-  `{"tool": "${LEARN_TOOL}", "args": { ... }}\n\n` +
+  `{"tool": "${LEARN_TOOL}", "args": { ... }, "similar": ["...", "..."]}\n\n` +
   `Rules:\n` +
   `- Use the fewest steps that do it; one is best.\n` +
   `- Prefer a step that is a shell command or a short script over clicking through a window: a command works or ` +
   `fails, a click depends on what is on the screen.\n` +
   `- Use only what this kind of computer has as it comes. Install nothing and download nothing.\n` +
   `- Take every value from the request. Invent none.\n` +
+  `- In "similar", give two more requests of the same kind: the request above, word for word, with only its value ` +
+  `changed (other text, another number, another name), each done by your steps with that value in them. These two ` +
+  `values are yours to make up. If nothing in the request is a value, give an empty list.\n` +
   `- If it cannot be done this way, reply with {"tool": null, "why": "<one sentence>"}.`;
 
 /** What kind of computer this is, as far as a how-to needs: the system and
@@ -110,7 +119,7 @@ export function whatLeaves(again: Pick<AskAgain, "tried" | "earlier">): string {
 
 /** A provider's reply as the one call it was asked for. Strict: the whole
  *  reply, or the inside of one code fence, is one JSON object. */
-function readAnswer(output: string): { args: Record<string, unknown> } | { why: string } {
+function readAnswer(output: string): { args: Record<string, unknown>; similar: unknown } | { why: string } {
   let text = output.trim();
   const fence = /^```(?:json)?[ \t]*\n([\s\S]*?)\n```$/.exec(text);
   if (fence) text = fence[1]!.trim();
@@ -128,7 +137,9 @@ function readAnswer(output: string): { args: Record<string, unknown> } | { why: 
   }
   if (r.tool !== LEARN_TOOL) return { why: "the answer is not a plan" };
   if (!r.args || typeof r.args !== "object" || Array.isArray(r.args)) return { why: "the answer is not a plan" };
-  return { args: r.args as Record<string, unknown> };
+  // What else it gave is not part of the answer: missing or malformed, the
+  // answer stands without it.
+  return { args: r.args as Record<string, unknown>, similar: r.similar };
 }
 
 function defanged<T>(value: T): T {
@@ -144,15 +155,52 @@ let asking = false;
 
 export const askingNow = (): boolean => asking;
 
+type Named = { id: string; name: string; model: string };
+
+/* ------------------------------------------------- asked with no press */
+
+/** When this process started. A reply from before it is never asked about
+ *  by itself: `asked` below does not outlive a restart, and a conversation
+ *  opened again days later must not send anything. */
+const BOOTED = Date.now();
+/** The requests asked about by itself, by the conversation's first turn:
+ *  once each, answered or not. A second ask is the person's press. */
+const asked = new Set<number>();
+
+/**
+ * Who would be asked with no press, right now, or null. Only with the
+ * setting on (askWhenStuck in cloud.ts), for a request nobody has been
+ * asked about, once, and only for a reply given since this process
+ * started. The window asks when it is told this (LearnCard.jsx), and the
+ * ask is held to it again here: the setting is the person's, and nothing
+ * the window sends can stand in for it.
+ */
+function unasked(st: LearnState, sessionId: string): Named | null {
+  if (st.state !== "ask" || st.again || st.ready || st.answer || asking || asked.has(st.turn)) return null;
+  const who = askWhenStuck();
+  if (!who) return null;
+  const newest = (getDb().prepare(`SELECT MAX(started_at) AS at FROM turns WHERE session_id = ?`).get(sessionId) as { at: number | null }).at;
+  return newest !== null && newest >= BOOTED ? who : null;
+}
+
 /** The state a window draws, with who can be asked and what would leave. */
-export function learnOffer(sessionId: string, registry: Registry, model: string): LearnState & { providers?: Array<{ id: string; name: string; model: string }>; leaves?: string } {
+export function learnOffer(
+  sessionId: string,
+  registry: Registry,
+  model: string,
+): LearnState & { providers?: Named[]; leaves?: string; auto?: Named } {
   const st = learnState(sessionId, registry, model);
   if (st.state !== "ask") return st;
   const providers = apiProviders();
   // With nobody to ask there is nothing to offer, unless an answer is
   // already in hand: that is still worth reading, and trying.
   if (providers.length === 0 && !st.answer) return { state: "none" };
-  return { ...st, providers, leaves: whatLeaves({ tried: st.tried, earlier: earlierOf(st.turn) }) };
+  // Handing the one turn to a cloud model instead is not this file's: the
+  // window offers it from what GET /cloud says can answer a turn, and the
+  // chat route starts it on a message a person sent. Who may name a
+  // provider for a turn is held by the cloud turn's own test.
+  const auto = unasked(st, sessionId);
+  return { ...st, providers, leaves: whatLeaves({ tried: st.tried, earlier: earlierOf(st.turn) }), ...(auto ? { auto } : {}) };
 }
 
 /** The answer in hand for that turn, as the call it was. */
@@ -166,17 +214,23 @@ function earlierOf(turnId: number): Record<string, unknown> | null {
  * answer as its example. The request and what was tried are read from the
  * trace; the press carries only which conversation and which provider.
  */
-export async function askHow(input: { sessionId: string; by: string; note?: string }, registry: Registry, model: string, signal?: AbortSignal): Promise<Asked> {
+export async function askHow(input: { sessionId: string; by: string; note?: string; auto?: boolean }, registry: Registry, model: string, signal?: AbortSignal): Promise<Asked> {
   const st = learnState(input.sessionId, registry, model);
   if (st.state !== "ask") return { ok: false, status: 409, reason: "There is nothing here to learn: the last reply did what was asked, or the conversation has moved on. Nothing was sent." };
-  const provider = apiProviders().find((p) => p.id === input.by);
+  // With no press, who is asked is the setting's and never the caller's,
+  // and it is asked once: marked before anything is sent, so an ask that
+  // fails or is stopped is not made again by itself.
+  const unpressed = input.auto ? unasked(st, input.sessionId) : null;
+  if (input.auto && !unpressed) return { ok: false, status: 409, reason: "Nobody is asked by itself here: that is turned off, or this request was already asked about. Nothing was sent." };
+  if (unpressed) asked.add(st.turn);
+  const provider = unpressed ?? apiProviders().find((p) => p.id === input.by);
   if (!provider) return { ok: false, status: 400, reason: "Name a cloud model that has a key saved. Nothing was sent." };
   const tool = planTool(registry);
   if (!tool) return { ok: false, status: 409, reason: "Enio cannot propose a plan right now, so there is nothing to learn a plan for. Nothing was sent." };
   if (asking) return { ok: false, status: 409, reason: "A cloud model is already being asked. Wait for it, or stop it." };
   asking = true;
   try {
-    const again: AskAgain = { tried: st.tried, earlier: earlierOf(st.turn), note: oneLine(input.note) };
+    const again: AskAgain = { tried: st.tried, earlier: earlierOf(st.turn), note: input.auto ? "" : oneLine(input.note) };
     const sent = await askProvider(provider.id, learnText(st.request, tool, again), signal);
     if (!sent.ok) {
       return { ok: false, status: 502, reason: `${provider.name} did not answer: ${sent.error.replace(/\s+/g, " ").trim().slice(0, 300)} Enio's own model was not asked again.` };
@@ -191,11 +245,13 @@ export async function askHow(input: { sessionId: string; by: string; note?: stri
     if (!Array.isArray(steps) || steps.length === 0 || steps.some((s) => !s || typeof s !== "object" || Array.isArray(s))) {
       return { ok: false, status: 422, reason: `${provider.name} answered, and there is no plan in it to learn from (it holds no steps).` };
     }
-    const example = { turnId: st.turn, sessionId: input.sessionId, request: st.request, call: { name: LEARN_TOOL, args }, provider: provider.name, model: provider.model, status: "asked" as const, asked: 1, afterTurn: st.turn };
+    const example = { turnId: st.turn, sessionId: input.sessionId, request: st.request, call: { name: LEARN_TOOL, args }, provider: provider.name, model: provider.model, status: "asked" as const, asked: 1, afterTurn: st.turn, unpressed: unpressed !== null, similar: [] as string[] };
     // Held to the tool's own schema, as any lesson is before it is shown.
     const cannot = cannotShow(exampleLesson(example), registry);
     if (cannot) return { ok: false, status: 422, reason: `${provider.name} answered, and the plan does not fit Enio's plan tool: ${cannot}` };
-    saveExample(example);
+    // The requests it gave of the same kind, held to the answer itself:
+    // each the request with a value changed that the steps used.
+    saveExample({ ...example, similar: heldSimilar(exampleLesson(example), read.similar) });
     return { ok: true, status: 200, turn: st.turn, request: st.request };
   } finally {
     asking = false;

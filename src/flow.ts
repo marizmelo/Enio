@@ -113,13 +113,23 @@ export async function draftFlow(text: string, registry: Registry): Promise<FlowD
   try {
     // Loaded here, not at the top: pipelines.ts imports the turn loop to run
     // its steps, and the turn loop imports this.
-    const { composePipeline, validatePipeline } = await import("./pipelines.js");
+    const { cannotRunAsDrafted, composePipeline, validatePipeline } = await import("./pipelines.js");
     const { mentionContext } = await import("./mentions.js");
     const composed = await composePipeline(candidate.request, registry, mentionContext(registry).servers);
     if (!composed.ok || !composed.nodes || composed.nodes.length === 0) return null;
     // Asked for by name, even one step is a plan. Inferred, it has to need
     // two agents — otherwise the plan is ceremony around an ordinary turn.
     if (candidate.why === "joined" && agentsOf(composed.nodes).length < 2) return null;
+    // A step in one of the person's apps that names none of them cannot
+    // run, and that is known now. The owner's "open textedit write "hello"
+    // and make that document plain text only" was drafted as two such
+    // steps round a Code step: TextEdit is an app on the computer, the
+    // composer has no step for one, and "Use an app" was the nearest
+    // title. The card failed on Run at its first step. Inferred, such a
+    // draft is the composer's misreading and the message is routed as it
+    // always was; asked for with "plan:", the draft is shown and the step
+    // says what it needs.
+    if (candidate.why === "joined" && composed.nodes.some((n) => cannotRunAsDrafted(n) !== null)) return null;
     // In the executor's order, not the order the composer wrote them: the
     // reply numbers the steps, and so does the outcome of running them,
     // which numbers them as they ran.

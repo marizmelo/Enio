@@ -44,11 +44,14 @@ import {
   OWN_ID,
   VERDICTS,
   fitsLesson,
+  formsOf,
+  heldSimilar,
   leafStrings,
   notForShipping,
   ownerOf,
   shippedLessons,
   shippedLessonsDir,
+  writtenVariations,
   type Lesson,
   type LessonArea,
   type LessonCall,
@@ -129,13 +132,15 @@ const areaOf = (owner: string): LessonArea | null => (Object.entries(LESSON_AREA
  * The lesson a traced turn holds, or a refusal in a sentence a person can
  * act on. Nothing is stored: `keepCandidate` does that.
  */
-export function lessonFromTurn(turnId: number, registry: Registry, from: "cloud" | "learned" = "cloud"): Lesson {
+export function lessonFromTurn(turnId: number, registry: Registry, from: "cloud" | "learned" | "did" = "cloud"): Lesson {
   const db = getDb();
   const turn = db.prepare(`SELECT id, session_id AS sessionId, question, reply, specialist AS agent FROM turns WHERE id = ?`).get(turnId) as TurnRow | undefined;
   if (!turn) throw new LessonRefused(`There is no turn ${turnId}.`);
   // `learned` is Enio's own model's turn, asked again with a cloud model's
-  // example shown (learn-store.ts, which is the one caller that says so).
-  if (from === "cloud" && turn.agent !== CLOUD_TURN) throw new LessonRefused("That reply was Enio's own model's. A lesson is read off a reply a cloud model gave.");
+  // example shown, and `did` is a cloud model's turn that was asked for the
+  // request after Enio's own model came to nothing on it (learn-store.ts,
+  // which is the one caller that says either).
+  if (from !== "learned" && turn.agent !== CLOUD_TURN) throw new LessonRefused("That reply was Enio's own model's. A lesson is read off a reply a cloud model gave.");
   if (from === "learned" && turn.agent === CLOUD_TURN) throw new LessonRefused("That reply was a cloud model's, not Enio's own model trying again.");
   if (from === "cloud") {
     const first = db.prepare(`SELECT MIN(id) AS id FROM turns WHERE session_id = ?`).get(turn.sessionId) as { id: number };
@@ -145,7 +150,9 @@ export function lessonFromTurn(turnId: number, registry: Registry, from: "cloud"
   } else {
     // The request was asked before in this conversation and came to
     // nothing, which is why it was learned; the retry was shown none of
-    // that. Anything else before it is a conversation.
+    // that, and a cloud model asked to do it was sent the same request
+    // again under its failed replies, which hold nothing the person said.
+    // Anything else before it is a conversation.
     const before = db
       .prepare(`SELECT question FROM turns WHERE session_id = ? AND id < ? AND COALESCE(system_prompt, '') NOT LIKE '(harness:%'`)
       .all(turn.sessionId, turn.id) as Array<{ question: string }>;
@@ -163,7 +170,7 @@ export function lessonFromTurn(turnId: number, registry: Registry, from: "cloud"
   // What a learned lesson holds is the way that ran, so the calls that did
   // not go through are left out of it; a cloud model's turn with one is
   // still not a way of doing this.
-  const made = steps.filter((s) => s.kind === "tool" && s.name && s.name !== "read_skill" && (from === "cloud" || wentThrough(s)));
+  const made = steps.filter((s) => s.kind === "tool" && s.name && s.name !== "read_skill" && (from !== "learned" || wentThrough(s)));
   if (made.length === 0) throw new LessonRefused("No tool was called in that reply, so there is nothing to show.");
   if (made.length > LESSON_LIMITS.calls) throw new LessonRefused(`That reply made ${made.length} calls; a lesson holds at most ${LESSON_LIMITS.calls}.`);
   const failed = made.find((s) => !wentThrough(s));
@@ -300,6 +307,7 @@ interface StoredRow {
   variations: string;
   status: string;
   source?: string | null;
+  proposed?: string | null;
 }
 
 function fromRow(row: StoredRow): { lesson: Lesson; status: LessonStatus; turnId: number | null } {
@@ -370,7 +378,7 @@ export function keepCandidate(lesson: Lesson, turnId: number): Lesson {
  * request of its kind; it has no variations, so it is shown for its own
  * sentence and no other until the person gives it some and checks it.
  */
-export function keepLearned(lesson: Lesson, turnId: number, model: string): Lesson {
+export function keepLearned(lesson: Lesson, turnId: number, model: string, followed = true): Lesson {
   if (!OWN_ID.test(lesson.id)) throw new LessonRefused("Only a lesson read off a reply can be put among yours.");
   const db = getDb();
   const held = db.prepare(`SELECT * FROM lessons WHERE id = ? OR turn_id = ?`).get(lesson.id, turnId) as StoredRow | undefined;
@@ -387,13 +395,145 @@ export function keepLearned(lesson: Lesson, turnId: number, model: string): Less
     now,
     now,
   );
-  recordVerdict(lesson.id, model, "helps", { without: [0, 1], with: [1, 1] });
+  // What was seen, and no more. Enio's own model did not do it alone; with
+  // the example shown it either wrote the plan that ran (1 of 1), or was
+  // never asked, because the steps that ran were a cloud model's own or
+  // were put on the plan by the person (0 of 0). Kept and shown either
+  // way: the person approved those steps and saw them run, which is what
+  // vouches for a lesson's command. The count says which it was.
+  recordVerdict(lesson.id, model, "helps", { without: [0, 1], with: followed ? [1, 1] : [0, 0] });
   return lesson;
 }
 
 /** One of the person's lessons given the calls of a later turn that ran:
  *  they changed the plan it led to before approving, and what ran is the
  *  better way. A person's press; the request and what it is shown for stay. */
+/** What keeping a saved script as an example came to, for the card. */
+export type ScriptExample =
+  | { kept: true; lesson: string; form: string | null }
+  | { kept: false; why: string };
+
+/** The agent a plan is proposed by. Said here and not looked up: this is
+ *  reached from a route that holds no registry, and a lesson whose tools
+ *  its agent does not hold is shown to nobody (lessonFor). */
+const PLAN_AGENT = "operator";
+/** What the plan tool answers a proposal with, as a lesson's call shows it
+ *  (learn-store.ts holds the same sentence for an answer it was given). */
+const PLAN_RESULT = "Proposed, not run. The user has been shown this plan and must approve it. Do not try to run it yourself and do not call another tool.";
+
+/**
+ * A script a person saved from a plan that ran, kept as an example too.
+ *
+ * A saved script is found by its exact words and replayed. That is the
+ * right rule for what runs (plans.ts, matchSavedRecipe) and it left a
+ * script teaching nothing: with "set volume to 30 percent" saved, "set
+ * volume to 60 percent" began from nothing. The owner's word for it was
+ * that scripts are taken as "do exactly this every time" and not as
+ * examples that worked. So the same press keeps the plan as a lesson: the
+ * same words still run the script, and the sentence with another number
+ * is the model's to write with this in front of it, on a plan that waits
+ * for approval like any other.
+ *
+ * Held to what a lesson is held to. Only a plan the model wrote for the
+ * request (the caller passes none the harness compiled); only a request
+ * with nothing else said before it in its conversation, because a lesson
+ * is shown with no thread; one line; one call of a lesson's size. What is
+ * shown is the call the model made, or the steps that ran when the person
+ * changed them. Nothing is kept where a lesson of the person's already
+ * answers the sentence: two for one sentence is a coin toss.
+ *
+ * The count says what was seen: Enio's own model did it with no example
+ * (1 of 1 without), and has not been asked with this one shown (0 of 0).
+ * Where the plan was a cloud model's (the Learn card's "do it this once",
+ * or a conversation a cloud model answers), nothing was seen of Enio's own
+ * model either way, and the count says that: 0 of 0 and 0 of 0. It read
+ * 1 of 1 there until the owner greenlit a plan Gemini had written and the
+ * lesson said their own model wrote it.
+ * It is kept and shown all the same, for the reason a learned lesson is:
+ * the person saw these steps run and then pressed Save.
+ *
+ * A refusal here is not a failure of the save: the script is saved either
+ * way, and the card says why no example was kept.
+ */
+export function keepFromScript(plan: { id: string; sessionId?: string | null; request?: string | null; summary: string; payload: string }, model: string): ScriptExample {
+  try {
+    const db = getDb();
+    const task = defanged((plan.request ?? "").trim());
+    if (!task) return { kept: false, why: "The plan does not record what was asked." };
+    if (/[\r\n]/.test(task) || task.length > LESSON_LIMITS.task) return { kept: false, why: `An example's request is one line of at most ${LESSON_LIMITS.task} characters.` };
+    if (!plan.sessionId) return { kept: false, why: "The plan was not proposed in a conversation." };
+
+    const turns = db
+      .prepare(`SELECT id, question, reply, specialist AS agent FROM turns WHERE session_id = ? AND COALESCE(system_prompt, '') NOT LIKE '(harness:%' ORDER BY id`)
+      .all(plan.sessionId) as Array<{ id: number; question: string; reply: string; agent: string | null }>;
+    const turn = turns.filter((t) => same(t.question, task)).at(-1);
+    if (!turn) return { kept: false, why: "The request this plan answered is not on record." };
+    if (turns.some((t) => t.id < turn.id && !same(t.question, task))) {
+      return { kept: false, why: "The request came after others in its conversation, and an example is shown with no conversation before it. Ask for it as the first message of a chat and save that." };
+    }
+    const mine = lessonRows(model).filter((r) => r.pool === "own" && r.status !== "struck");
+    const already = mine.find((r) => r.lesson.id === `mine-${turn.id}`) ?? mine.find((r) => r.lesson.owner === PLAN_AGENT && fitsLesson(task, r.lesson));
+    if (already) {
+      const form = formsOf(already.lesson)[0];
+      return { kept: true, lesson: already.lesson.id, form: form ? [...form.before, "…", ...form.after].join(" ") : null };
+    }
+
+    // The call as the model made it, so a click stays a click; the steps
+    // that ran when the person changed them, each as the script it was.
+    let args: Record<string, unknown> | null = null;
+    const changed = db.prepare(`SELECT edited FROM plans WHERE id = ?`).get(plan.id) as { edited: number | null } | undefined;
+    if (!changed?.edited) {
+      const made = db
+        .prepare(`SELECT args, output, error FROM turn_steps WHERE turn_id = ? AND kind = 'tool' AND name = 'propose_plan' ORDER BY seq DESC`)
+        .all(turn.id) as Array<{ args: string | null; output: string | null; error: string | null }>;
+      const went = made.find((s) => !s.error && !/^(?:Refused:|Cannot propose )/.test(s.output ?? ""));
+      try {
+        const read = went ? (JSON.parse(went.args ?? "{}") as unknown) : null;
+        if (read && typeof read === "object" && !Array.isArray(read) && Array.isArray((read as { steps?: unknown }).steps)) args = read as Record<string, unknown>;
+      } catch {
+        args = null;
+      }
+    }
+    args = defanged(args ?? planAsCall(plan.summary, plan.payload));
+    if (!args) return { kept: false, why: "The steps that ran could not be read back." };
+    if (JSON.stringify(args).length > LESSON_LIMITS.args) return { kept: false, why: `The plan is more than an example can show (${LESSON_LIMITS.args} characters).` };
+
+    const summary = plan.summary.replace(/\s+/g, " ").trim();
+    const closing = `I proposed a plan: ${summary}. Approve it to run.`;
+    const lesson: Lesson = {
+      format: LESSON_FORMAT,
+      id: `mine-${turn.id}`,
+      area: "computer",
+      owner: PLAN_AGENT,
+      task,
+      calls: [{ name: "propose_plan", args, result: PLAN_RESULT, ends: true }],
+      closing: summary && closing.length <= LESSON_LIMITS.closing ? defanged(closing) : "I proposed a plan for that. Approve it to run.",
+      fixtures: [],
+      variations: [],
+      measured: Object.create(null) as Lesson["measured"],
+      reported: Object.create(null) as Lesson["reported"],
+    };
+    const now = Date.now();
+    db.prepare(`INSERT INTO lessons (id, turn_id, area, owner, task, calls, closing, variations, status, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'kept', 'script', ?, ?)`).run(
+      lesson.id,
+      turn.id,
+      lesson.area,
+      lesson.owner,
+      lesson.task,
+      JSON.stringify(lesson.calls),
+      lesson.closing,
+      now,
+      now,
+    );
+    recordVerdict(lesson.id, model, "helps", { without: turn.agent === CLOUD_TURN ? [0, 0] : [1, 1], with: [0, 0] });
+    const form = formsOf(lesson)[0];
+    return { kept: true, lesson: lesson.id, form: form ? [...form.before, "…", ...form.after].join(" ") : null };
+  } catch (err) {
+    // Keeping an example must never cost the save it rides on.
+    return { kept: false, why: err instanceof LessonRefused ? err.message : "The example could not be kept." };
+  }
+}
+
 export function replaceCalls(id: string, calls: LessonCall[]): void {
   const done = getDb().prepare(`UPDATE lessons SET calls = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(calls), Date.now(), id);
   if (done.changes === 0) throw new LessonRefused(`None of your lessons is called ${id}.`);
@@ -404,7 +544,7 @@ const same = (a: string, b: string): boolean => a.replace(/\s+/g, " ").trim().to
 const oneRequest = (text: unknown): string => defanged(String(text ?? "").replace(/\s+/g, " ").trim());
 
 /** Requests to check a task on, made whole or refused. */
-function checkedOn(task: string, variations: unknown[]): string[] {
+export function checkedOn(task: string, variations: unknown[]): string[] {
   const cleaned = variations.map(oneRequest).filter(Boolean);
   if (cleaned.length > LESSON_LIMITS.variations) throw new LessonRefused(`A lesson is checked on at most ${LESSON_LIMITS.variations} requests.`);
   const all = [task, ...cleaned];
@@ -428,6 +568,76 @@ export function setVariations(id: string, variations: string[]): Lesson {
   db.prepare(`UPDATE lessons SET variations = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify(cleaned), Date.now(), id);
   db.prepare(`DELETE FROM lesson_verdicts WHERE lesson_id = ?`).run(id);
   return fromRow({ ...row, variations: JSON.stringify(cleaned) }).lesson;
+}
+
+/**
+ * Requests of a lesson's kind that came with a cloud model's answer
+ * (learn-store.ts). They are offered for a check and are not variations:
+ * nothing reads them when a lesson is looked up for a request. Held to the
+ * lesson as it was kept, so a request whose value the kept steps do not
+ * use is not offered.
+ */
+export function setProposed(id: string, proposed: string[]): void {
+  const db = getDb();
+  const row = db.prepare(`SELECT * FROM lessons WHERE id = ?`).get(id) as StoredRow | undefined;
+  if (!row) return;
+  db.prepare(`UPDATE lessons SET proposed = ? WHERE id = ?`).run(JSON.stringify(heldSimilar(fromRow(row).lesson, proposed)), id);
+}
+
+/** What a lesson with nothing to be checked on is offered: what came with
+ *  the answer it was learned from, and otherwise what the harness can
+ *  write itself (a number, a quoted text). */
+function suggestedFor(row: StoredRow, lesson: Lesson): string[] {
+  if (lesson.variations.length > 0) return [];
+  let gave: unknown = [];
+  try {
+    gave = JSON.parse(row.proposed || "[]");
+  } catch {
+    /* a list that cannot be read is no list */
+  }
+  const held = heldSimilar(lesson, gave);
+  return held.length > 0 ? held : writtenVariations(lesson);
+}
+
+/** One of the person's lessons as it would be with other requests to be
+ *  checked on, for a check that keeps them only if it helps. Writes
+ *  nothing. */
+export function widenDraft(id: string, variations: unknown[]): Lesson {
+  const row = getDb().prepare(`SELECT * FROM lessons WHERE id = ?`).get(id) as StoredRow | undefined;
+  if (!row) throw new LessonRefused(`None of your lessons is called ${id}. One that came with Enio is checked on the requests in its file.`);
+  const { lesson, status } = fromRow(row);
+  if (status === "struck") throw new LessonRefused("You struck this lesson. Keep it again before giving it more requests.");
+  const cleaned = checkedOn(lesson.task, variations);
+  if (cleaned.length === 0) throw new LessonRefused("Give it a request of the same kind with another value to be checked on: the same sentence with other text or another number.");
+  return { ...lesson, variations: cleaned };
+}
+
+/**
+ * What a check on other requests means for a lesson that is already shown.
+ * Giving a lesson new requests forgets what was found before (setVariations),
+ * so a lesson that works for its own sentence would stop being shown until
+ * a check, and for good if the check found no help. Here the requests are
+ * kept only when the check found that the lesson helps on them; found
+ * anything else, the lesson is as it was. One function, called by the
+ * window's job and by the terminal, so the two cannot keep by two rules.
+ */
+export function keepWidened(id: string, variations: string[], model: string, verdict: Verdict, runs: Runs): { widened: boolean; says: string } {
+  if (verdict !== "helps") {
+    return {
+      widened: false,
+      says:
+        verdict === "known"
+          ? "Your own model did these without the lesson, so there is nothing for it to add there. The lesson is as it was, and nothing was changed."
+          : "It did not help on these requests. The lesson is as it was, and nothing was changed.",
+    };
+  }
+  const lesson = setVariations(id, variations);
+  recordVerdict(id, model, verdict, runs);
+  const forms = formsOf(lesson).map((f) => `"${[...f.before, "…", ...f.after].join(" ")}"`);
+  return {
+    widened: true,
+    says: `It helps on these requests, so they are kept with the lesson. It is now shown for them${forms.length > 0 ? `, and for ${forms.join(" or ")} with another value` : ", word for word"}.`,
+  };
 }
 
 /** Keep or strike one of the person's lessons. Only a person's press calls
@@ -478,9 +688,13 @@ export interface LessonRow {
   why: string;
   /** Saved from a conversation, on its own request (keepLearned). */
   learned: boolean;
+  /** Kept with a script the person saved from a plan that ran (keepFromScript). */
+  script: boolean;
+  /** Requests of its kind it could be checked on, where it has none. */
+  suggest: string[];
 }
 
-function rowFor(lesson: Lesson, pool: LessonRow["pool"], status: LessonRow["status"], model: string, learned = false): LessonRow {
+function rowFor(lesson: Lesson, pool: LessonRow["pool"], status: LessonRow["status"], model: string, learned = false, script = false, suggest: string[] = []): LessonRow {
   const here = getDb().prepare(`SELECT verdict, runs FROM lesson_verdicts WHERE lesson_id = ? AND model = ?`).get(lesson.id, model) as { verdict: string; runs: string } | undefined;
   const filed = Object.hasOwn(lesson.measured, model) ? lesson.measured[model]! : null;
   const verdict: LessonRow["verdict"] = here && (VERDICTS as readonly string[]).includes(here.verdict) ? (here.verdict as Verdict) : (filed ?? "unmeasured");
@@ -516,6 +730,8 @@ function rowFor(lesson: Lesson, pool: LessonRow["pool"], status: LessonRow["stat
     shown: why === "",
     why,
     learned,
+    script,
+    suggest,
   };
 }
 
@@ -525,7 +741,7 @@ export function lessonRows(model: string): LessonRow[] {
   const db = getDb();
   const own = (db.prepare(`SELECT * FROM lessons ORDER BY created_at DESC, id DESC`).all() as StoredRow[]).map((row) => {
     const { lesson, status } = fromRow(row);
-    return rowFor(lesson, "own", status, model, row.source === "learned");
+    return rowFor(lesson, "own", status, model, row.source === "learned", row.source === "script", status === "struck" ? [] : suggestedFor(row, lesson));
   });
   const off = new Set((db.prepare(`SELECT lesson_id FROM lesson_switches WHERE off = 1`).all() as Array<{ lesson_id: string }>).map((r) => r.lesson_id));
   const shipped = shippedLessons().lessons.map((lesson) => rowFor(lesson, "shipped", off.has(lesson.id) ? "off" : "on", model));
@@ -638,11 +854,24 @@ export interface Picked {
  * and the person's come first in the pool, so theirs wins over one that
  * shipped. No model is asked and nothing is embedded: a machine with no
  * lesson to show pays one query.
+ *
+ * `owner` is the agent the turn went to, or null when nobody has been
+ * picked yet: then it is any agent's lesson, and the lesson says whose the
+ * request is, which is how a turn is routed by it with no router asked
+ * (agent.ts). The match is the same either way, exact words or the
+ * sentence with another value, so being routed by one is held to what
+ * being shown one is. `holds` is told the agent as well, because before a
+ * route there is no one set of tools to ask.
  */
-export function lessonFor(request: string, owner: string, model: string, holds: (tool: string) => boolean): Picked | null {
-  if (HARNESS_CALLS_FIRST.has(owner)) return null;
+export function lessonFor(request: string, owner: string | null, model: string, holds: (tool: string, owner: string) => boolean): Picked | null {
+  if (owner !== null && HARNESS_CALLS_FIRST.has(owner)) return null;
   const pool = lessonRows(model)
-    .filter((r) => r.shown && r.lesson.owner === owner && r.lesson.calls.every((c) => holds(c.name)))
+    .filter(
+      (r) =>
+        r.shown &&
+        (owner === null ? !HARNESS_CALLS_FIRST.has(r.lesson.owner) : r.lesson.owner === owner) &&
+        r.lesson.calls.every((c) => holds(c.name, r.lesson.owner)),
+    )
     .map((r) => r.lesson);
   let form: Picked | null = null;
   for (const lesson of pool) {

@@ -45,7 +45,11 @@ function SheetContent({ className, children, side = "right", ...props }) {
           // The insets are zero in the desktop window. On a phone a sheet is the
           // whole screen, and its title and its buttons must stay out from
           // under the status bar and the home bar.
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
+          // no-drag: the window is dragged by its top strip, and a drag
+          // region takes the clicks of whatever is drawn over it. A sheet
+          // runs to the top edge, so its close button sat on that strip and
+          // could not be pressed.
+          "[-webkit-app-region:no-drag] bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
           side === "right" &&
             "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-lg",
           side === "left" &&

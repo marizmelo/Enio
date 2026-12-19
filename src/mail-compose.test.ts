@@ -847,6 +847,76 @@ describe("a message is written by a call, and sent by a person", () => {
     assert.match((await parent("send it", [])).reply, /^It is ready and waiting for you, to ana@example\.net\./);
   });
 
+  test("a run says which messages each step left waiting, and keeps them with the run", async () => {
+    // A run pressed in the editor has no conversation, so the message its
+    // step writes has no card in any thread. The run is where it is sent
+    // from: the step's event carries the card, the run's row keeps the
+    // id, and a past run is read with the message as it stands today.
+    const pipelines = await import("./pipelines.js");
+    const { getDb } = await import("./memory/db.js");
+    const graph = (id: string) => ({
+      id,
+      name: "(draft)",
+      description: "",
+      nodes: [{ id: "n1", abilityId: "send-email", prompt: "Send the summary to ana@example.net" }],
+      edges: [],
+      createdAt: 0,
+      lastRunAt: null,
+    });
+    const run = async (id: string, replies: Reply[], by?: string) => {
+      const events: Array<Record<string, unknown>> = [];
+      scripted(replies);
+      try {
+        const outcome = await pipelines.runPipeline(graph(id) as never, registry as never, (e) => events.push(e as never), null, by as never);
+        return { outcome, events };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    };
+
+    const first = await run("run-mail", [{ tool: SEND }], "window");
+    assert.equal(first.outcome.status, "succeeded");
+    const finished = first.events.find((e) => e.type === "node_finished") as { messages?: Array<{ id: string; to: string[]; status: string }>; ms?: number };
+    assert.equal(finished.messages?.length, 1, "the step's event carries the card for the message it wrote");
+    assert.deepEqual(finished.messages![0]!.to, ["ana@example.net"]);
+    assert.equal(finished.messages![0]!.status, "pending");
+    assert.equal(typeof finished.ms, "number");
+    const id = finished.messages![0]!.id;
+
+    const row = getDb().prepare(`SELECT started_by AS by, node_results AS results FROM pipeline_runs WHERE id = ?`).get(first.outcome.runId) as { by: string; results: string };
+    assert.equal(row.by, "window");
+    assert.deepEqual(JSON.parse(row.results)[0].messages, [id], "the run keeps the id, not a copy of the message");
+
+    let shown = pipelines.runsShown("run-mail");
+    assert.equal(shown[0]!.startedBy, "window");
+    assert.equal(shown[0]!.nodeResults[0]!.messages?.[0]?.id, id);
+    assert.equal(shown[0]!.nodeResults[0]!.messages?.[0]?.status, "pending");
+
+    // Read again after the message was settled: the card is the stored
+    // message as it stands, never what the run remembered.
+    assert.equal(outbox.discardDraft(id).ok, true);
+    shown = pipelines.runsShown("run-mail");
+    assert.equal(shown[0]!.nodeResults[0]!.messages?.[0]?.status, "discarded");
+
+    // A step that writes nothing carries no messages, and fails: the
+    // event says so with none.
+    const none = await run("run-none", [{ content: "I would send it." }, { content: "I would send it." }], "schedule");
+    assert.equal(none.outcome.status, "failed");
+    const failed = none.events.find((e) => e.type === "node_failed") as { messages?: unknown[] };
+    assert.equal(failed.messages, undefined);
+    assert.equal(pipelines.runsShown("run-none")[0]!.startedBy, "schedule");
+
+    // Who started a run is one of a closed list, or nothing.
+    const odd = await run("run-odd", [{ tool: SEND }], "a model");
+    const kept = getDb().prepare(`SELECT started_by AS by FROM pipeline_runs WHERE id = ?`).get(odd.outcome.runId) as { by: string | null };
+    assert.equal(kept.by, null);
+    assert.equal(pipelines.runsShown("run-odd")[0]!.startedBy, null);
+    // And a message of a run that is gone from the outbox is left out, not drawn.
+    const gone = (odd.events.find((e) => e.type === "node_finished") as { messages: Array<{ id: string }> }).messages[0]!.id;
+    getDb().prepare(`DELETE FROM outbox WHERE id = ?`).run(gone);
+    assert.equal(pipelines.runsShown("run-odd")[0]!.nodeResults[0]!.messages, undefined);
+  });
+
   test("a message does not go out signed with an unfilled name", async () => {
     const { withoutNameSlot } = await import("./tools/email.js");
     // As the model wrote it, each time a step was run.

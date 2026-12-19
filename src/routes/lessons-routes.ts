@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
-import { JobBusy, jobState, startCheck, startScore, stopJob } from "../lesson-jobs.js";
+import { JobBusy, jobState, startCheck, startScore, startShip, stopJob, writeShip, startWiden } from "../lesson-jobs.js";
+import { maintainerOn, numberVariations, suggestedName } from "../lesson-ship.js";
 import {
   LESSON_STATUSES,
   cloudTurns,
@@ -37,6 +38,11 @@ import type { RouteContext } from "./index.js";
  */
 const ID = /^[a-z][a-z0-9-]{2,48}$/;
 
+/** Whether this caller is offered the maintainer's presses: Enio's own key
+ *  and not a paired device's (a phone must not write into a checkout), with
+ *  the switch on. No key checked at all is taken for a device. */
+const maintainer = (ctx?: RouteContext): boolean => ctx?.caller === "main" && maintainerOn();
+
 /** A row as the window draws it. `forms` is the sentence it is shown for
  *  with another value, so the window can say where a kept lesson appears. */
 const forWindow = (row: LessonRow) => ({
@@ -59,6 +65,10 @@ const forWindow = (row: LessonRow) => ({
   // Saved from a conversation on its own request (Learn how): the window
   // says so beside what was found, because that count is not a check.
   learned: row.learned,
+  script: row.script,
+  // Requests of its kind it could be checked on, where it has none: what
+  // came with a cloud model's answer, or what the harness can write.
+  suggest: row.suggest,
   // An agent the harness calls first is shown no lesson, so there is
   // nothing a check of one could find.
   checkable: !HARNESS_CALLS_FIRST.has(row.lesson.owner),
@@ -95,7 +105,42 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
   };
   try {
     if (req.method === "GET" && path === "/lessons") {
-      sendJson(res, 200, { model, areas: AREAS, lessons: lessonRows(model).map(forWindow), job: jobState() });
+      sendJson(res, 200, { model, areas: AREAS, lessons: lessonRows(model).map(forWindow), job: jobState(), maintainer: maintainer(ctx) });
+      return true;
+    }
+    // The maintainer's: one of their lessons made one that comes with Enio
+    // (lesson-ship.ts). Answered to Enio's own key, with the switch on, in
+    // a checkout; to anybody else these say only that it is not offered.
+    if (path === "/lessons/ship" || path === "/lessons/ship/write") {
+      if (req.method === "GET" && path === "/lessons/ship") {
+        const on = maintainer(ctx);
+        const row = on ? lessonRow(url.searchParams.get("id") ?? "", model) : null;
+        // What the form opens on. A name and, where the lesson's one value
+        // is a number, the two requests it would be checked on.
+        sendJson(res, 200, {
+          maintainer: on,
+          ...(row && row.pool === "own" ? { name: suggestedName(row.lesson.task), variations: row.lesson.variations.length >= 2 ? row.lesson.variations : (numberVariations(row.lesson) ?? []) } : {}),
+        });
+        return true;
+      }
+      if (req.method !== "POST") {
+        sendJson(res, 404, { error: { message: "Not found" } });
+        return true;
+      }
+      if (!maintainer(ctx)) {
+        sendJson(res, 403, { error: { message: "Making a lesson one that comes with Enio is the maintainer's, on their own computer. It is turned on from a terminal there: enio lessons maintainer on" } });
+        return true;
+      }
+      if (path === "/lessons/ship/write") {
+        sendJson(res, 200, { job: writeShip() });
+        return true;
+      }
+      const r = needsRegistry();
+      const body = r ? await sent(req, res) : null;
+      if (!r || !body) return true;
+      if (ctx?.turnRunning?.()) throw new JobBusy("Enio is writing a reply. Check it when the reply has finished.");
+      const variations = Array.isArray(body.variations) ? body.variations.map((v) => String(v ?? "")) : [];
+      sendJson(res, 202, { job: await startShip(String(body.id ?? ""), String(body.name ?? ""), variations, Number(body.reps) || 3, r) });
       return true;
     }
     if (req.method === "GET" && path === "/lessons/job") {
@@ -155,7 +200,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       return true;
     }
 
-    const one = /^\/lessons\/([a-z0-9-]+)\/(variations|status|switch|check)$/.exec(path);
+    const one = /^\/lessons\/([a-z0-9-]+)\/(variations|status|switch|check|widen)$/.exec(path);
     if (one && ID.test(one[1]!)) {
       const [, id, what] = one as unknown as [string, string, string];
       if (what === "variations" && req.method === "PUT") {
@@ -179,6 +224,16 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
         if (!body) return true;
         setOff(id, body.off === true);
         sendJson(res, 200, { lesson: forWindow(lessonRow(id, model)!) });
+        return true;
+      }
+      // A check on other requests of the lesson's kind, which it keeps
+      // only if the check found help (the store's rule, in lesson-jobs.ts).
+      if (what === "widen" && req.method === "POST") {
+        const r = needsRegistry();
+        const body = r ? await sent(req, res) : null;
+        if (!r || !body) return true;
+        if (ctx?.turnRunning?.()) throw new JobBusy("Enio is writing a reply. Check it when the reply has finished.");
+        sendJson(res, 202, { job: await startWiden(id, Array.isArray(body.variations) ? body.variations.map((v) => String(v ?? "")) : [], Number(body.reps) || 1, r) });
         return true;
       }
       if (what === "check" && req.method === "POST") {

@@ -1,11 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
 import {
+  askWhenStuck,
   checkCloudKey,
   cloudChat,
   cloudTarget,
   cloudTargets,
   sendToCloud,
+  setAskWhenStuck,
   setCloudChat,
   setCloudEnv,
   setCloudKey,
@@ -32,6 +34,11 @@ import {
  * is standing: every message after it goes to the provider until it is
  * turned off. Whoever holds the bearer token can turn it on, which
  * docs/remote-access.md says and must keep saying.
+ *
+ * `/cloud/stuck` is the other standing setting: who is asked how a request
+ * is done when Enio's own model is stuck on it, with no press. What it
+ * starts is Learn how's one question (learn.ts), once for a request, and
+ * the same holds for who can turn it on.
  */
 export async function handle(
   req: IncomingMessage,
@@ -39,7 +46,22 @@ export async function handle(
   url: URL,
 ): Promise<boolean> {
   if (req.method === "GET" && url.pathname === "/cloud") {
-    sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
+    sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat(), stuck: askWhenStuck() });
+    return true;
+  }
+
+  // Who is asked how, by itself, when Enio's own model is stuck on a
+  // request, or null for nobody (askWhenStuck in cloud.ts). A standing
+  // setting like `/cloud/chat`, and a far smaller send: the request, the
+  // kind of computer and the plan tool's definition, once.
+  if (req.method === "POST" && url.pathname === "/cloud/stuck") {
+    const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string | null };
+    try {
+      setAskWhenStuck(typeof body.provider === "string" && body.provider ? body.provider : null);
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat(), stuck: askWhenStuck() });
+    } catch (err) {
+      sendJson(res, 400, { error: { message: (err as Error).message } });
+    }
     return true;
   }
 
@@ -63,7 +85,7 @@ export async function handle(
       setCloudKey(String(body.provider ?? ""), String(body.key ?? ""));
       // The refreshed listing, so the caller sees the new state without
       // asking again -- and still without the key.
-      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat(), stuck: askWhenStuck() });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }
@@ -76,7 +98,7 @@ export async function handle(
     const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string; use?: boolean };
     try {
       setCloudEnv(String(body.provider ?? ""), body.use === true);
-      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat(), stuck: askWhenStuck() });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }
@@ -87,7 +109,7 @@ export async function handle(
     const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string; model?: string };
     try {
       setCloudModel(String(body.provider ?? ""), String(body.model ?? ""));
-      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat(), stuck: askWhenStuck() });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }
@@ -101,7 +123,7 @@ export async function handle(
     const body = JSON.parse((await readBody(req)) || "{}") as { provider?: string | null };
     try {
       setCloudChat(typeof body.provider === "string" && body.provider ? body.provider : null);
-      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat() });
+      sendJson(res, 200, { targets: await cloudTargets(), target: cloudTarget(), chat: cloudChat(), stuck: askWhenStuck() });
     } catch (err) {
       sendJson(res, 400, { error: { message: (err as Error).message } });
     }

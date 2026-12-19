@@ -19,6 +19,7 @@ import { openBehind } from "../plan-front.js";
 // The person's own message this turn. Kept with the account state because
 // that is where a turn's words were first needed; it is not about accounts.
 import { turnMessageNow, turnMessageSaid } from "../accounts.js";
+import { planDoubtsFor, type UnreadName, type WrittenStep } from "../plan-check.js";
 import {
   assistiveAccessGranted,
   axBridge,
@@ -763,6 +764,22 @@ function builtinRecipeList(): Array<[string, Recipe]> {
 }
 
 const builtinRecipe = (name: string): Recipe | undefined => builtinRecipeList().find(([n]) => n === name)?.[1];
+
+/**
+ * Whether a mac_recipe call, by its arguments as recorded, was one of the
+ * built-in readings. Those are fixed scripts that read and change nothing;
+ * a saved script under the same tool can do anything. Asked by "repeat
+ * that" (agent.ts), which reads again only what was a reading. Anything
+ * that cannot be read is not one.
+ */
+export function wasBuiltinReading(args: string | null | undefined): boolean {
+  try {
+    const name = (JSON.parse(args ?? "") as { recipe?: unknown } | null)?.recipe;
+    return typeof name === "string" && builtinRecipe(name.trim()) !== undefined;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Every recipe's script, filled in with a stand-in app and count.
@@ -1616,6 +1633,14 @@ const proposeTool: BuiltinTool = {
     // with its request, and greenlit it would set the reminder for the day
     // it was first asked, every time (plans.ts, greenlightPlan).
     let packAction: string | null = null;
+    // What the plan is checked on before it is shown (plan-check.ts): the
+    // scripts the model wrote, and the buttons and menu commands it named
+    // without having been shown them this turn. `unread` is the harness's
+    // (agent.ts, markPlanOpens); a call that did not come through the turn
+    // loop carries none, and nothing of the kind is doubted.
+    const modelWrote: WrittenStep[] = [];
+    const unreadNames = new Set(Array.isArray(args.unread) ? args.unread.filter((u): u is string => typeof u === "string").map((u) => u.trim().toLowerCase()) : []);
+    const unread: UnreadName[] = [];
 
     for (const given of raw) {
       const stepSummary = String(given?.summary ?? "").trim();
@@ -1760,6 +1785,9 @@ const proposeTool: BuiltinTool = {
 
         const compiled = compileAction(kind, appName, kind === "open" ? appName : String(s[key]));
         if (!compiled.ok) return `Cannot propose "${stepSummary}": ${compiled.reason}`;
+        if ((key === "click" || key === "menu") && unreadNames.has(String(s[key]).trim().toLowerCase())) {
+          unread.push({ n: steps.length + 1, what: key, name: String(s[key]).trim(), app: appName });
+        }
         steps.push({
           summary: renamed || stepSummary || `${key} ${String(s[key])}`,
           script: compiled.script,
@@ -1795,6 +1823,7 @@ const proposeTool: BuiltinTool = {
           script: kind === "applescript" ? unescapeQuotes(raw) : raw,
           kind,
         });
+        modelWrote.push({ n: steps.length, script: steps.at(-1)!.script, kind });
         continue;
       }
 
@@ -1847,6 +1876,10 @@ const proposeTool: BuiltinTool = {
     // apps come forward as every plan's did.
     steps.splice(0, steps.length, ...openBehind(steps, args.opensAsked !== false));
 
+    // What can be told about the plan before it runs, said on its card.
+    // It refuses nothing: the person may know better than a check does.
+    const doubts = await planDoubtsFor(modelWrote, unread);
+
     const plan = proposePlan({
       sessionId: currentSessionId || null,
       summary,
@@ -1859,6 +1892,7 @@ const proposeTool: BuiltinTool = {
       // said "Kindle", the step opens Amazon Kindle, and the hidden screen
       // reads the name the step opens.
       asked: Array.isArray(args.appsAsked) ? askedAs(args.appsAsked, openedAs) : null,
+      doubts,
       ...(datedAlarm ? { source: "alarm" } : packAction ? { source: packAction } : {}),
     });
 
@@ -1872,7 +1906,7 @@ const proposeTool: BuiltinTool = {
         `Proposed, not run. The user has been shown this plan and must approve it:\n\n` +
         steps.map((s, i) => `${i + 1}. ${s.summary}`).join("\n") +
         `\n\nDo not try to run it yourself and do not call another tool.`,
-      widget: { type: "plan", id: plan.id, summary, steps, request: plan.request, ...(plan.source ? { source: plan.source } : {}) },
+      widget: { type: "plan", id: plan.id, summary, steps, request: plan.request, ...(plan.source ? { source: plan.source } : {}), ...(doubts.length > 0 ? { doubts } : {}) },
       final: planReply(summary, steps),
     };
   },

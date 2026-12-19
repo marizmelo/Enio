@@ -102,6 +102,15 @@ describe("skillUsage", () => {
     assert.equal(usage["invoked-directly"]?.lastUsedAt, 5_000);
   });
 
+  test("a skill the harness attached by its words is a use of it", () => {
+    installSkill("attached-by-words");
+    const t = turn(5_500);
+    step(t, "harness", "skill_attached", `{"name":"attached-by-words"}`, "");
+    const { usage } = skillUsage(loadSkills());
+    assert.equal(usage["attached-by-words"]?.uses, 1);
+    assert.equal(usage["attached-by-words"]?.lastUsedAt, 5_500);
+  });
+
   test("the same turn reading and being handed a skill is one use", () => {
     installSkill("double-counted");
     const t = turn(6_000);

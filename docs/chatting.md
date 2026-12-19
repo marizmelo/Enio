@@ -60,6 +60,16 @@ Tools that ran appear as badges above the reply. A tool called more than once
 in a turn is one badge with a count — `browse ×3` — rather than three identical
 badges saying nothing the first did not.
 
+To see how a reply was made, press the steps button under it (the small tree
+icon). It lists each step of that turn in order: what the model wrote, each
+tool it called with what it was asked and what came back, what Enio itself
+decided (which agent, for one), and how long each took. A long result is
+folded until you open it, and a very long one is cut. A step that read an
+app on this computer also shows the script it ran, as that script is now.
+Nothing there can be
+run again; it is a record. What the turn was given to read (its
+instructions, what memory held) is in the inspector, `enio inspect`.
+
 Under the answer, **Sources** lists every page the turn read, deduped:
 searching and then fetching the top hit is the normal path, and citing it twice
 would misstate how much was consulted. They open in your real browser.
@@ -113,6 +123,11 @@ event, wrote a note, left a message waiting or proposed a plan, "try
 again" is passed on as you typed it, so nothing is done twice: say what
 should be different. The same goes for "try again with…", which is a new
 request, and for a request you sent with an `@mention` or a file.
+
+"Repeat that" (or "do that again", "check it again") works the same way
+after a request that only looked something up: the calendar is read
+again, the page is fetched again, and you get the new answer. After a
+request that did something, it is passed on as you typed it.
 
 ## Sending while Enio replies
 
@@ -221,8 +236,8 @@ Voice**; Esc and the click stop it either way.
 
 ### Wake word
 
-With the wake word on you no longer press anything: say **"Hello Enio"**,
-**"Hey Enio"** or just **"Enio"**, and the conversation opens. Say the
+With the wake word on you no longer press anything: say **"Hey Enio"**
+or just **"Enio"**, and the conversation opens. Say the
 request in the same breath ("Hey Enio, what time is it?") and it is
 answered straight away; say the phrase alone and you hear a chime of two
 rising notes. **Speak after the chime**: the microphone opens when it has
@@ -247,7 +262,7 @@ listens with the face hidden, and the control is then in the message box.
 
 On means the microphone is open, from the moment Enio starts, for as long
 as the face is shown (or, turned on in Settings, for as long as the window
-is). The control reads **Say "Hello Enio"** on the face, or **Hello Enio**
+is). The control reads **Say "Hey Enio"** on the face, or **Hey Enio**
 in the message box when the face is hidden, for as long as it is; pressing
 it is the same as saying the phrase, and × ends a conversation and goes
 back to waiting. The macOS microphone indicator stays lit the whole time.
@@ -285,6 +300,58 @@ whole session: that is the honest signal the mode is on.
 With the [avatar](avatar.md) on, the reply is also shown being spoken:
 the face mouths the words as they play, looks at you while the mode
 listens, and wears the mood the harness gave the reply.
+
+## Camera
+
+Turn the camera on and Enio sees what you are showing it, the way the
+other side of a video call would: hold something up and ask "what is
+this?", "what does this label say?", "how many fingers am I holding up?".
+Type the question or, in a [voice conversation](#voice-conversation), say
+it.
+
+The switch is the camera button in the message box. While it is on, a
+small view of yourself sits above the message box, with an × that turns
+it off; macOS lights the camera's own indicator for as long as it is on.
+It is off every time Enio starts, and nothing turns it on but that
+button.
+
+It is not a video stream. With each message you send, Enio takes **one
+picture**, the moment you send it, and the picture is shown small on your
+message so you can see what Enio was given. A model on this computer
+writes down what the picture shows, that description goes to Enio's own
+model beside your words, and the picture is deleted. The description is
+kept with the conversation's trace; the picture is not kept anywhere, and
+neither leaves the computer unless you have a
+[cloud model answering](models.md#a-cloud-model-answers-the-conversation), which is then sent the
+description (never the picture) like the rest of the conversation.
+
+What Enio can make of the picture depends on what is installed:
+
+| | What Enio sees |
+|---|---|
+| The vision model (`enio vision --install`, once) | A description: you, what you are holding or doing, colours, labels, and any text copied out. Turning the camera on starts the model and turning it off stops it; the view says "Starting the vision model…" for the few seconds that takes. |
+| No vision model | Only text that can be read in the picture (a label, a page held up), and only when your question is plainly about what the camera shows. The view says so. |
+
+A look takes time: on a 24 GB M4 the description took 11 to 20 seconds
+before the reply began, for every message sent with the camera on. Turn
+the camera off when you are done showing things.
+
+What it does not do:
+
+- **It does not watch.** Nothing is seen between messages, so "tell me
+  when the kettle boils" is not something it can do, and a movement is
+  seen only as the one moment you pressed send.
+- **Only the agent that talks is shown the picture.** A request to do
+  something (send a message, run a command, add an event) is carried out
+  as if the camera were off, so that nothing in the picture chooses what
+  an action acts on. A line under the reply says the camera was not
+  looked at. Ask about what you are holding first, then ask for the
+  action in words.
+- **It is the computer's camera.** In the [phone app](phone.md) and in a
+  browser the button is not offered.
+- **It can be wrong.** A small vision model misreads small print and
+  miscounts; treat what it says about a label or a number as a first
+  reading.
 
 ## What the context meter means
 

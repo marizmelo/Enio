@@ -117,6 +117,41 @@ describe("router", () => {
     assert.equal(await route("try again", "operator"), "operator");
   });
 
+  test("who handled the conversation is said last, so the rest of the prompt is reused", async () => {
+    // The model server reuses a prompt only up to the first character that
+    // differs. Named ahead of the examples, a change of agent had two thirds
+    // of the router's prompt read again on the next message, and no test
+    // would have seen the sentence move back.
+    // The fast tier would answer some requests with no model asked; the
+    // property is read-only to the type and plain to the runtime.
+    const { config } = await import("./config.js");
+    const knob = config as { fastRoute: boolean };
+    const was = knob.fastRoute;
+    knob.fastRoute = false;
+    const asked = async (previous: string | null) => {
+      let system = "";
+      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        system = JSON.parse(String(init?.body)).messages[0].content;
+        const frame = `data: ${JSON.stringify({ choices: [{ delta: { content: '{"specialist": "coder"}' } }] })}\n\n`;
+        return new Response(frame + "data: [DONE]\n\n", { status: 200 });
+      }) as typeof fetch;
+      await route("rename every photo in the folder to its date", previous);
+      return system;
+    };
+    try {
+      const alone = await asked(null);
+      const afterOperator = await asked("operator");
+      const afterMail = await asked("mail");
+      assert.ok(alone.includes("Examples:"), "the router was asked");
+      assert.ok(afterOperator.startsWith(alone), "with an agent before, the prompt is the one with nobody before and then the sentence");
+      assert.ok(afterMail.startsWith(alone));
+      assert.match(afterOperator.slice(alone.length), /handled by operator/);
+      assert.match(afterMail.slice(alone.length), /handled by mail/);
+    } finally {
+      knob.fastRoute = was;
+    }
+  });
+
   test("a stale specialist name from the database is not trusted", async () => {
     // The column outlives renames of the specialists themselves.
     stubReply('{"specialist": "researcher"}');

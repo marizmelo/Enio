@@ -580,6 +580,27 @@ write a fresh plan instead. A script saved from an "Open X" plan that Enio
 proposed on its way to something else is not found this way: opening the
 app was a first step, not the answer to what you asked.
 
+**A saved script is also an example.** Saving a script, from the sheet or by
+**Run without asking next time**, also keeps the plan as a
+[lesson](train-my-model.md) for Enio's own model. The same words still find
+the script. The same sentence with another number ("set volume to *60*
+percent" after you saved it for 30) is not the script's: Enio's model writes
+a new plan with yours in front of it as the example, and that plan waits for
+your approval like any other. The line under the card says which sentence
+the example covers.
+
+- It stretches to **a different number only**, and only when the request
+  has exactly one number and that number is in the steps. "Turn the volume
+  down to 60" is another sentence and is not covered.
+- **Nothing adapted runs without asking.** Only the exact request you saw
+  run can do that.
+- It is kept only for a request that was the **first message of its chat**,
+  because an example is shown with no conversation before it. Otherwise the
+  script is saved and the card says why no example was kept.
+- One of your lessons that already covers the sentence is left as it is.
+- The example is listed under **Train my model**, where you can turn it off.
+  Deleting the script does not remove it.
+
 Tick **"safe to run on its own"** while saving, and with auto-run enabled Enio
 uses that script without asking. Saving records that a script *worked*; ticking
 safe records that you are willing to have it repeat unattended. Those are

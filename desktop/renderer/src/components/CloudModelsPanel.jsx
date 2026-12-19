@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CLOUD_CHANGED, checkCloudKey, fetchCloud, saveCloudKey, saveCloudModel, allowCloudEnvKey } from "@/lib/cloud";
+import { CLOUD_CHANGED, checkCloudKey, fetchCloud, saveAskWhenStuck, saveCloudKey, saveCloudModel, allowCloudEnvKey } from "@/lib/cloud";
 
 /**
  * Where a cloud model's key is saved, and which model it is asked for.
@@ -16,6 +16,11 @@ import { CLOUD_CHANGED, checkCloudKey, fetchCloud, saveCloudKey, saveCloudModel,
  * anything to a model: a hand-off is still a file you read and a button
  * you press, and a cloud model answering the conversation is turned on in
  * the model menu at the foot of the window, never by saving a key.
+ *
+ * One setting here does start a send: who is asked how a request is done
+ * when Enio's own model is stuck on it, without waiting for a press. It is
+ * off until picked, it says what leaves, and taking the key away turns it
+ * off. What it starts is Learn how's one question, once for a request.
  */
 export function CloudModelsPanel({ onError }) {
   const [targets, setTargets] = useState(null);
@@ -23,15 +28,22 @@ export function CloudModelsPanel({ onError }) {
   // Per provider: saving one must not grey out, or un-grey, another.
   const [busy, setBusy] = useState({});
   const [checks, setChecks] = useState({}); // provider -> { ok, models?, error? }
+  // Who is asked by itself when Enio is stuck: a provider's id, or "" for nobody.
+  const [stuck, setStuck] = useState("");
+  const [settingStuck, setSettingStuck] = useState(false);
 
   const took = useCallback((data) => {
+    setStuck(data.stuck?.id ?? "");
     setTargets(data.targets ?? []);
     window.dispatchEvent(new CustomEvent(CLOUD_CHANGED));
     return data.targets ?? [];
   }, []);
   useEffect(() => {
     fetchCloud()
-      .then((d) => setTargets(d.targets ?? []))
+      .then((d) => {
+        setStuck(d.stuck?.id ?? "");
+        setTargets(d.targets ?? []);
+      })
       .catch((err) => {
         setTargets([]);
         onError?.(String(err?.message ?? err));
@@ -94,6 +106,20 @@ export function CloudModelsPanel({ onError }) {
     during(provider, async () => {
       took(await saveCloudModel(provider, model));
     });
+  };
+
+  // Read before the request, as the value is the event's and the select is
+  // back at its old one by the time the answer arrives.
+  const chooseStuck = async (provider) => {
+    onError?.("");
+    setSettingStuck(true);
+    try {
+      took(await saveAskWhenStuck(provider || null));
+    } catch (err) {
+      onError?.(String(err?.message ?? err));
+    } finally {
+      setSettingStuck(false);
+    }
   };
 
   if (targets === null) return <p className="p-3 text-xs text-muted-foreground">Loading…</p>;
@@ -260,6 +286,38 @@ export function CloudModelsPanel({ onError }) {
             </div>
           );
         })}
+      </div>
+      <div className="space-y-1.5 rounded-md border px-3 py-2.5" data-testid="cloud-stuck">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="cloud-stuck" className="text-sm font-medium">
+            When Enio is stuck
+          </label>
+          <select
+            id="cloud-stuck"
+            value={stuck}
+            disabled={settingStuck}
+            onChange={(e) => chooseStuck(e.target.value)}
+            className="ml-auto h-7 max-w-full rounded-md border bg-transparent px-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <option value="">Wait for me to ask</option>
+            {apis
+              .filter((t) => t.available || t.id === stuck)
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  Ask {t.name} how, without waiting
+                </option>
+              ))}
+          </select>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Stuck means Enio's own model was asked to do something on this computer and proposed nothing, its plan failed
+          when it ran, or the plan it wrote has a step Enio can tell is wrong before running it. A card under the reply
+          then offers to ask a cloud model how it is done. Left on <span className="font-medium text-foreground">Wait for me</span>,
+          nothing is sent until you press. Set to a provider, that first question is sent by itself, once for a request:
+          your request as you typed it, what kind of computer this is, and the definition of Enio's plan tool. Not the
+          conversation, no file, nothing a tool read. The answer is shown and never run, and any plan still waits for you.
+          {apis.every((t) => !t.available) ? " Save a key above to be able to pick a provider." : ""}
+        </p>
       </div>
       {clis.length > 0 && (
         <p className="text-xs text-muted-foreground">

@@ -205,6 +205,11 @@ interface CloudSettings {
    *  (cloud-chat.ts). Null, which is how a new installation starts, means
    *  Enio's own model answers and nothing of a conversation leaves. */
   chat: string | null;
+  /** The provider asked how a request is done when Enio's own model is
+   *  stuck on it, without waiting for a press (askWhenStuck, below). Null,
+   *  which is how a new installation starts, means nobody is asked until
+   *  the person presses. */
+  stuck: string | null;
 }
 
 const FILE = () => join(config.dataDir, "cloud.json");
@@ -221,9 +226,10 @@ function read(): CloudSettings {
       // Held to the list on the way in: a hand-edited file must not name a
       // provider that cannot answer a turn.
       chat: typeof parsed.chat === "string" && API_TARGETS.some((t) => t.id === parsed.chat && t.turns !== null) ? parsed.chat : null,
+      stuck: typeof parsed.stuck === "string" && API_TARGETS.some((t) => t.id === parsed.stuck) ? parsed.stuck : null,
     };
   } catch {
-    return { target: null, keys: {}, models: {}, pictureModels: {}, env: {}, chat: null };
+    return { target: null, keys: {}, models: {}, pictureModels: {}, env: {}, chat: null, stuck: null };
   }
 }
 
@@ -355,7 +361,10 @@ export function setCloudKey(provider: string, key: string): void {
   // somebody found the switch.
   const stillHeld = clean || (settings.env[provider] && process.env[API_TARGETS.find((t) => t.id === provider)!.env]);
   const chat = settings.chat === provider && !stillHeld ? null : settings.chat;
-  write({ ...settings, target, chat, keys });
+  // The same for asking by itself when stuck: with its key gone it is off,
+  // and the key coming back does not turn it on again.
+  const stuck = settings.stuck === provider && !stillHeld ? null : settings.stuck;
+  write({ ...settings, target, chat, stuck, keys });
 }
 
 /** Say whether a key exported in the environment may be used for a provider. */
@@ -933,6 +942,48 @@ export function setCloudChat(provider: string | null): void {
   const held = heldKey(settings, api);
   if (!held.key) throw new Error(held.why ? `${api.label}: ${held.why}.` : `Save a key for ${api.label} first.`);
   write({ ...settings, chat: api.id });
+}
+
+/* ─────────────────────────────── asked by itself when Enio is stuck ── */
+
+/**
+ * The provider that is asked how a request is done when Enio's own model
+ * is stuck on it, with no press, or null when nobody is.
+ *
+ * A setting a person turns on, off on a new installation, and the second
+ * send that is a standing setting and not a press (chat by a cloud model
+ * is the first). It was declined once: "a send that a failure starts is
+ * the fallback every other entry here refuses" (DECISIONS.md, Learn how).
+ * The owner asked for it, and what makes it a setting and not a fallback
+ * is what it is held to. It starts one thing: the question Learn how asks
+ * on a press (learn.ts), whose whole text is the request, the kind of
+ * computer and the plan tool's definition. No conversation, no file, no
+ * tool result. Once for a request, never a second time by itself. What
+ * comes back is an example that is shown and never run. And it never
+ * makes a cloud model answer or act: Enio's own model failing still
+ * reaches for nobody in the conversation itself.
+ *
+ * Read by learn.ts and by nothing a tool, a turn, an automation or a
+ * schedule can reach. Whoever holds the bearer token can turn it on;
+ * docs/remote-access.md says so.
+ */
+export function askWhenStuck(): { id: string; name: string; model: string } | null {
+  const stuck = read().stuck;
+  return stuck ? (apiProviders().find((p) => p.id === stuck) ?? null) : null;
+}
+
+/** Turn asking by itself on for a provider that holds a key, or (null) off. */
+export function setAskWhenStuck(provider: string | null): void {
+  const settings = read();
+  if (provider === null) {
+    write({ ...settings, stuck: null });
+    return;
+  }
+  const api = API_TARGETS.find((t) => t.id === provider);
+  if (!api) throw new Error(`Unknown provider "${provider}".`);
+  const held = heldKey(settings, api);
+  if (!held.key) throw new Error(held.why ? `${api.label}: ${held.why}.` : `Save a key for ${api.label} first.`);
+  write({ ...settings, stuck: api.id });
 }
 
 /** A frontier model can take minutes over one round of a turn. */

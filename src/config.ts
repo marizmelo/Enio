@@ -621,27 +621,37 @@ export const config = {
    * Derived from installed RAM for the same reason promptCacheGb is: the same
    * build has to behave on 16GB and on 64GB.
    *
-   * Four is the floor, and it was two. A slot is not a conversation: the
-   * server keeps one entry per request it answered, and drops an entry only
-   * when a later one begins with all of it (LRUPromptCache in mlx-lm's
-   * models/cache.py, read 13 December 2026). One message is at least three
-   * requests with nothing in common: the router's, the agent's, and memory
-   * extraction after the reply; a follow-up's search query or the mood of
-   * the message is a fourth. The agent's entry is the long one and the one
-   * worth keeping, and it is the oldest by the time the next message's
-   * agent request looks for it. With two slots it was gone every time, and
-   * with three whenever a fourth request was made, so the whole thread was
-   * read again, at about 340 tokens a second. The others are short (a
-   * router request is a few hundred tokens), so a slot for them costs
-   * megabytes and not the 1.7GB above.
+   * Eight is the floor. It was two, then four. A slot is not a
+   * conversation: the server keeps one entry per request it answered, drops
+   * an entry only when a later one begins with all of it, and when it is
+   * full drops the oldest, whatever its size and however recently it was
+   * reused (LRUPromptCache in mlx-lm's models/cache.py, read 13 and 18
+   * December 2026). One message is at least three requests with nothing in
+   * common: the router's, the agent's, and memory extraction after the
+   * reply; a follow-up's search query, the mood of the message and a tool
+   * round whose prompt does not extend the last are more. With two slots
+   * the agent's entry was gone before the next message looked for it, and
+   * with four the router's was: half the owner's messages make five
+   * requests or more, and of 42 router requests matched to the server's log
+   * 25 were read whole again, 920 tokens and about three seconds each,
+   * where a reused one took half a second. Run with stand-in entries, the
+   * server's own cache found the router's prompt again at four requests a
+   * message and never at five. By those counts eight slots keep it across
+   * at most 85% of messages, where four kept it across 51%.
    *
-   * Not measured: memory with four slots on a 16GB machine. The byte cap
-   * (promptCacheGb) is applied when an entry is stored in the server as it
-   * is now; the 24GB above was seen with that flag set, on an earlier one.
+   * What holds memory now is the byte cap (promptCacheGb), not this count:
+   * the server as it is applies the cap as each request arrives, and in
+   * 17,000 requests of the owner's log, some with ten slots, the most held
+   * at any arrival was 2.7GB against a cap of 2GB. The 24GB above was an
+   * earlier server. A short request's entry is about 0.13GB.
+   *
+   * Not measured: the server's memory over a long coding session with
+   * eight slots, on any machine, and how often the router's prompt is
+   * found again in real use.
    */
   promptCacheSlots: Number(
     env("PROMPT_CACHE_SLOTS") ??
-      Math.min(10, Math.max(4, Math.floor(totalmem() / 1024 ** 3 / 6))),
+      Math.min(10, Math.max(8, Math.floor(totalmem() / 1024 ** 3 / 6))),
   ),
 
   /**

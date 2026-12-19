@@ -96,7 +96,11 @@ export function lastSpecialist(sessionId: string): string | null {
 export function lastTurnsCalled(
   sessionId: string,
   count: number,
-): Array<{ question: string; steps: Array<{ kind: string; name: string | null }> }> | null {
+  /** Also what each step was called with, for a caller that has to tell
+   *  one use of a tool from another (a built-in reading from a saved
+   *  script, both mac_recipe). */
+  withArgs = false,
+): Array<{ question: string; steps: Array<{ kind: string; name: string | null; args?: string | null }> }> | null {
   if (count < 1) return null;
   try {
     const db = getDb();
@@ -104,10 +108,10 @@ export function lastTurnsCalled(
       .prepare(`SELECT id, question FROM turns WHERE session_id = ? ORDER BY id DESC LIMIT ?`)
       .all(sessionId, count) as Array<{ id: number; question: string }>;
     if (turns.length < count) return null;
-    const steps = db.prepare(`SELECT kind, name FROM turn_steps WHERE turn_id = ? ORDER BY seq`);
+    const steps = db.prepare(`SELECT kind, name${withArgs ? ", args" : ""} FROM turn_steps WHERE turn_id = ? ORDER BY seq`);
     return turns
       .reverse()
-      .map((t) => ({ question: t.question, steps: steps.all(t.id) as Array<{ kind: string; name: string | null }> }));
+      .map((t) => ({ question: t.question, steps: steps.all(t.id) as Array<{ kind: string; name: string | null; args?: string | null }> }));
   } catch {
     return null;
   }
@@ -257,6 +261,93 @@ export function turnsForSession(sessionId: string): unknown[] {
       scavenged: s.scavenged === 1,
     })),
   }));
+}
+
+/** How much of one field of a step the window is sent. A page read or a
+ *  file can be 20,000 characters; the steps view is for reading what ran,
+ *  and says when it was cut. */
+const SHOWN = 4000;
+const shown = (v: unknown): string | null =>
+  typeof v !== "string" || v === "" ? null : v.length > SHOWN ? `${v.slice(0, SHOWN)}\n[… ${v.length - SHOWN} more characters, in the inspector]` : v;
+
+export interface ShownStep {
+  seq: number;
+  kind: "model" | "tool" | "harness";
+  name: string | null;
+  args: string | null;
+  output: string | null;
+  /** What the model wrote on a model step. */
+  said: string | null;
+  repaired: boolean;
+  scavenged: boolean;
+  durationMs: number;
+  error: string | null;
+}
+
+export interface ShownTurn {
+  id: number;
+  agent: string;
+  model: string | null;
+  startedAt: number;
+  durationMs: number;
+  steps: ShownStep[];
+}
+
+/**
+ * The steps of the turn behind one reply, for the window's steps view.
+ *
+ * Found the way Teach finds a turn: by the conversation, the question and
+ * the reply, word for word, then by the conversation and the question. The
+ * window holds the message as it was typed, with the "@agent" in front
+ * that the trace does not keep, so that is taken off for a second look.
+ * What the turn was given (its instructions, what memory held) is not
+ * sent: that is the inspector's, and it is most of a trace's size. Read
+ * only; null when there is no record.
+ */
+export function shownTurn(sessionId: string | null, question: string, reply: string): ShownTurn | null {
+  const db = getDb();
+  const a = reply.trim();
+  const typed = question.trim();
+  const bare = typed.replace(/^(?:@[\w-]+\s+)+/, "");
+  const columns = "id, specialist AS agent, model, started_at AS startedAt, duration_ms AS durationMs";
+  let turn: Record<string, unknown> | undefined;
+  for (const q of typed === bare ? [typed] : [typed, bare]) {
+    if (!q || turn) continue;
+    turn = (sessionId
+      ? db.prepare(`SELECT ${columns} FROM turns WHERE session_id = ? AND question = ? AND reply = ? ORDER BY id DESC LIMIT 1`).get(sessionId, q, a)
+      : db.prepare(`SELECT ${columns} FROM turns WHERE question = ? AND reply = ? ORDER BY id DESC LIMIT 1`).get(q, a)) as typeof turn;
+  }
+  for (const q of typed === bare ? [typed] : [typed, bare]) {
+    if (!q || turn || !sessionId) continue;
+    turn = db.prepare(`SELECT ${columns} FROM turns WHERE session_id = ? AND question = ? ORDER BY id DESC LIMIT 1`).get(sessionId, q) as typeof turn;
+  }
+  if (!turn) return null;
+  const rows = db
+    .prepare(
+      `SELECT seq, kind, name, args, output, raw_content AS said, repaired, scavenged,
+              duration_ms AS durationMs, error
+       FROM turn_steps WHERE turn_id = ? ORDER BY seq`,
+    )
+    .all(turn.id as number) as Record<string, unknown>[];
+  return {
+    id: turn.id as number,
+    agent: String(turn.agent ?? ""),
+    model: typeof turn.model === "string" ? turn.model : null,
+    startedAt: Number(turn.startedAt) || 0,
+    durationMs: Number(turn.durationMs) || 0,
+    steps: rows.map((r) => ({
+      seq: Number(r.seq) || 0,
+      kind: r.kind === "tool" || r.kind === "harness" ? r.kind : "model",
+      name: typeof r.name === "string" && r.name ? r.name : null,
+      args: shown(r.args),
+      output: shown(r.output),
+      said: shown(r.said),
+      repaired: r.repaired === 1,
+      scavenged: r.scavenged === 1,
+      durationMs: Number(r.durationMs) || 0,
+      error: shown(r.error),
+    })),
+  };
 }
 
 export interface GraphView {

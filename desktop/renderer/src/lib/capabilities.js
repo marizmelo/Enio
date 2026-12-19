@@ -67,6 +67,9 @@ export function fromAfar(capabilities) {
   const rest = { ...capabilities };
   delete rest.avatar;
   delete rest.voice;
+  // The camera is the Mac app's too: its self-view, its permission and the
+  // vision model beside it were made for that window and tried nowhere else.
+  delete rest.camera;
   const speech = capabilities?.voice?.speech;
   return speech ? { ...rest, voice: { speech } } : rest;
 }

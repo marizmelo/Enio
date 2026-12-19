@@ -121,6 +121,9 @@ export async function rememberFact(
      * it replaces, by similarity, and reports them so a wrong pick is visible.
      */
     corrects?: boolean;
+    /** The save this fact was part of, when several were kept at once
+     *  from one reply. Recalled, one of them brings the others. */
+    group?: string;
   } = {},
 ): Promise<{ stored: boolean; reason?: string; superseded: string[] }> {
   const clean = text.trim();
@@ -131,6 +134,9 @@ export async function rememberFact(
     .prepare(`SELECT id, valid_to FROM facts WHERE text = ?`)
     .get(clean) as { id: number; valid_to: number | null } | undefined;
   if (existing) {
+    // Saved again as part of a set, a fact that stood alone joins the set.
+    // One already in a set stays in it: that save was a person's too.
+    if (opts.group) db.prepare(`UPDATE facts SET group_id = ? WHERE id = ? AND group_id IS NULL`).run(opts.group, existing.id);
     // Re-asserting a closed fact reopens it: "I use Hyper again" is new
     // information, and the row already carries the embedding.
     if (existing.valid_to !== null) {
@@ -144,8 +150,8 @@ export async function rememberFact(
   const vec = await embed(clean);
   const inserted = db
     .prepare(
-      `INSERT INTO facts (text, embedding, pinned, source, session_id, origin, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO facts (text, embedding, pinned, source, session_id, origin, group_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       clean,
@@ -154,6 +160,7 @@ export async function rememberFact(
       opts.source ?? "tool",
       opts.sessionId ?? null,
       opts.origin ?? null,
+      opts.group ?? null,
       now(),
     );
   const newId = Number(inserted.lastInsertRowid);
@@ -308,15 +315,53 @@ export interface ScoredFact {
   /** A URL or path the fact was learned from, when known. */
   origin?: string | null;
   createdAt?: number;
+  /** The save it was part of, when it was kept with others. */
+  group?: string | null;
+}
+
+/**
+ * The facts a search found, with what each was saved beside.
+ *
+ * "Remember this" keeps up to five sentences from one reply, and each is a
+ * row found by its own nearness to a message. Found alone, the second
+ * sentence of an account is a line about nobody: the owner's memory held
+ * "His family demanded action from city leaders…" as a fact of its own.
+ * So facts kept in one save share a group, and a found fact is shown with
+ * the others of its group, in the order they were saved, as one line. A
+ * group is shown once, where its best member stood. A fact with no group
+ * is as it was, which is every fact saved before this and every one a
+ * tool wrote.
+ */
+export function withTheirGroups(found: ScoredFact[]): ScoredFact[] {
+  const groups = [...new Set(found.map((f) => f.group).filter((g): g is string => Boolean(g)))];
+  if (groups.length === 0) return found;
+  const members = new Map<string, string[]>();
+  const rows = getDb()
+    .prepare(`SELECT group_id, text FROM facts WHERE valid_to IS NULL AND group_id IN (${groups.map(() => "?").join(",")}) ORDER BY id`)
+    .all(...groups) as Array<{ group_id: string; text: string }>;
+  for (const row of rows) members.set(row.group_id, [...(members.get(row.group_id) ?? []), row.text]);
+  const shown = new Set<string>();
+  const out: ScoredFact[] = [];
+  for (const fact of found) {
+    if (!fact.group) {
+      out.push(fact);
+      continue;
+    }
+    if (shown.has(fact.group)) continue;
+    shown.add(fact.group);
+    const texts = members.get(fact.group) ?? [fact.text];
+    out.push({ ...fact, text: texts.map((t) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(" ") });
+  }
+  return out;
 }
 
 export async function searchFacts(query: string, limit = 8): Promise<ScoredFact[]> {
   const db = getDb();
   const rows = db
-    .prepare(`SELECT id, text, embedding, pinned, origin, created_at FROM facts WHERE valid_to IS NULL`)
+    .prepare(`SELECT id, text, embedding, pinned, origin, created_at, group_id FROM facts WHERE valid_to IS NULL`)
     .all() as {
       id: number; text: string; embedding: Buffer | null; pinned: number;
-      origin: string | null; created_at: number;
+      origin: string | null; created_at: number; group_id: string | null;
     }[];
   if (rows.length === 0) return [];
 
@@ -329,7 +374,7 @@ export async function searchFacts(query: string, limit = 8): Promise<ScoredFact[
     else score = keywordScore(query, r.text);
     return {
       id: r.id, text: r.text, score, pinned: r.pinned === 1,
-      origin: r.origin, createdAt: r.created_at,
+      origin: r.origin, createdAt: r.created_at, group: r.group_id,
     };
   });
 
@@ -643,12 +688,20 @@ function provenanceNote(f: ScoredFact): string {
 
 export async function buildMemoryBlock(query: string): Promise<string> {
   const wantsPast = referencesPast(query);
-  const [facts, graph, summaries] = await Promise.all([
+  const [found, graph, summaries] = await Promise.all([
     searchFacts(query, 8),
     searchGraph(query, 10),
     wantsPast ? searchSummaries(query, 2) : Promise.resolve([] as string[]),
   ]);
 
+  // Each found fact with what it was saved beside. Only here, where the
+  // facts are read by a model: a search a tool or a panel makes lists rows.
+  let facts = found;
+  try {
+    facts = withTheirGroups(found);
+  } catch {
+    facts = found;
+  }
   const sections: string[] = [];
 
   if (facts.length > 0) {

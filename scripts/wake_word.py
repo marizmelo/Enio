@@ -1,6 +1,5 @@
 """
-The wake word: does this utterance begin with "Hey Enio", "Hello Enio" or
-"Enio"?
+The wake word: does this utterance begin with "Hey Enio" or "Enio"?
 
 Not answered by reading a transcript. Whisper has never seen the name: left
 alone it writes "NEO", "Anio", "Inio" or a loop of one word for it, and told
@@ -34,7 +33,9 @@ import numpy as np
 # The closed list. A greeting may be followed by a comma, which whisper
 # writes or leaves out by ear and which costs a token either way.
 NAME = "Enio"
-GREETINGS = ("Hey", "Hello")
+# "Hello" was a third phrase until the owner asked for these two alone
+# (18 December 2026). The floors below were set with it on the list.
+GREETINGS = ("Hey",)
 
 # Mean log-probability of the name's tokens, given the audio and whatever
 # came before them. See scripts/wake-bench.py for where these sit between
@@ -197,10 +198,10 @@ def without_echo(text: str) -> str:
     """
     The rest, with a wake phrase said back taken off its front.
 
-    Forced to open with "Hello Enio" and given nothing after it but the
+    Forced to open with the phrase and given nothing after it but the
     recorder's second of trailing silence, the decoder writes the phrase
-    again: nine bare "Hello Enio" clips of sixteen came back with a request
-    that read "Hello Enio". That is not something anybody asked.
+    again: nine bare "Hello Enio" clips of sixteen, when that was a phrase,
+    came back with a request that read "Hello Enio". That is not something anybody asked.
     """
     phrases = sorted({_plain(c["phrase"]) for c in candidates()}, key=len, reverse=True)
     changed = True

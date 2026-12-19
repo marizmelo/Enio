@@ -5,6 +5,7 @@ import { Widget } from "@/components/Widget";
 import { AttachmentPreviews } from "@/components/AttachmentPreviews";
 import { SendToAi } from "@/components/SendToAi";
 import { TeachPanel } from "@/components/TeachPanel";
+import { StepsPanel } from "@/components/StepsPanel";
 import { SourcesFooter } from "@/components/Sources";
 import { MessageActions } from "@/components/MessageActions";
 import { saveExemplar } from "@/lib/conversations";
@@ -40,6 +41,9 @@ export function Message({
   sources = [],
   artifacts = [],
   files = [],
+  // The camera's picture this message was sent with (lib/camera.js). The
+  // window's own copy: a conversation opened again has none.
+  seen = null,
   notices = [],
   // A guard withdrew the reply mid-stream and re-answered. Rendered ABOVE
   // the bubble, unlike notices (footers about attachment quality), because
@@ -77,6 +81,7 @@ export function Message({
 }) {
   const [remembering, setRemembering] = useState(false);
   const [teaching, setTeaching] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
   // Which tool badge is open, if any. One at a time: the panel sits under the
   // whole row, so two open at once would read as one list.
   const [openTool, setOpenTool] = useState(null);
@@ -120,6 +125,17 @@ export function Message({
   return (
     <div className={cn("flex flex-col gap-1.5", isUser ? "items-end" : "items-start")}>
       {isUser && files.length > 0 && <AttachmentPreviews names={files} onOpen={onOpenFile} />}
+      {/* What the camera showed when this was sent: the picture Enio was
+          given, so "what is this?" can be checked against what was held up. */}
+      {isUser && seen && (
+        <img
+          src={seen}
+          alt="What your camera showed when you sent this message"
+          title="What your camera showed when you sent this message"
+          className="h-20 w-auto rounded-md border object-cover"
+          data-testid="camera-seen"
+        />
+      )}
       {(agent || app || cloud || tools.length > 0) && (
         <div className="flex flex-wrap gap-1">
           {/* Who answered, stated by the harness rather than by the reply --
@@ -330,7 +346,14 @@ export function Message({
           }
           onTeach={!isUser && question ? () => setTeaching((v) => !v) : undefined}
           teaching={teaching}
+          // A reply still being written has no record yet, and one with no
+          // question before it (a harness line) has no turn to find.
+          onSteps={!isUser && question && !streaming ? () => setStepsOpen((v) => !v) : undefined}
+          stepsOpen={stepsOpen}
         />
+      )}
+      {stepsOpen && (
+        <StepsPanel question={question ?? ""} answer={content} sessionId={sessionId} onClose={() => setStepsOpen(false)} />
       )}
       {teaching && (
         <TeachPanel

@@ -12022,7 +12022,8 @@ go to the lesson's agent with the router not asked, as "launch the app"
 goes to the coder when the conversation made one (`run-made.ts`). It is
 a lookup the harness holds and a person vouched for the lesson; against
 it, "quit ___" is one word of frame. Not built, and the owner's to
-decide.
+decide. (Decided and built on 18 December 2026: "A lesson's sentence
+routes the turn", at the end of this file.)
 
 **Not seen.** A kept lesson in the real window. A plan approved and run
 from one, so no lesson's command has yet run on a machine. A person's
@@ -12240,7 +12241,10 @@ Considered and declined:
 
 - **Asking automatically when a key is saved.** It was put to the owner as
   the one decision and they chose the press. A send that a failure starts
-  is the fallback every other entry here refuses.
+  is the fallback every other entry here refuses. (Reversed in part on 18
+  December 2026, by the owner, as a setting that is off until turned on:
+  "Stuck: the harness says so, and three things to do about it", below.
+  Saving a key still turns nothing on.)
 - **A how-to in prose.** Their step 2 reads as a question answered in
   words. The form measured to help the 4B is calls (15 of 16), and the one
   guide in prose that showed a call made it worse (the Reminders guide). So
@@ -14449,3 +14453,668 @@ suite's half finished (nothing wrong with the runtime being withheld, two
 small faults in the new failure message and a comment, fixed), and the
 halves on the names read from paths and on the lease's two fixes did not
 run. Those two rest on the mutations above and nothing else.
+
+## A run is read where it was run: the run panel (December 2026)
+
+The owner asked, with automations as the backbone of Enio in mind,
+whether Run in the Automations editor should open a test chat window or
+run into the Enio window. Until then an editor run showed rings on the
+canvas, one step's "Last output" at a time in the side panel, a row of
+file paths over the canvas and one closing line. A message a step wrote
+had no card anywhere in the editor.
+
+Three ways were weighed.
+
+**A test chat window.** Declined. A run is not a conversation: each step
+is one turn with its agent pinned, nobody answers a step, and nothing a
+person types there would be read by the next step. A window shaped like a
+chat promises a reply box. It would also be a third place a run is shown,
+beside the canvas and the card in a conversation, and a second copy of
+everything a reply is drawn with.
+
+**Run into the Enio window.** Declined as the default, kept where it
+already was. A run asked for in a conversation is written back into that
+conversation by the harness (`flowOutcome`), and that stands. Sending
+every editor run there would put a run nobody asked for in a thread into
+whatever thread was open, where the model then reads it as part of the
+conversation; and the person pressed Run in the editor, so the editor is
+where they are looking.
+
+**A panel in the editor.** Built. It is the executor's own events drawn
+in order, and for an earlier run the stored record drawn the same way, so
+there is one drawing and no second account of a run. What it had to add
+on the agent's side was small: the messages a step left waiting, on the
+step's event and kept with the run by id; how long a step took; why a
+step did not run; and who started the run.
+
+Smaller choices, each with what was declined:
+
+- The messages a step left are read from the outbox when the step ends,
+  not gathered as `send_email` is called. A model that writes a message
+  twice replaces the first, and a list gathered from calls would show a
+  card for a message that is no longer waiting.
+- A stored run keeps ids, and the card is read afresh when the run is
+  shown. Keeping the card with the run was declined: a run from last week
+  would show "waiting for you" on a message sent the same day.
+- Who started a run is a column the caller fills from a closed list.
+  Working it out later (a parent session means a conversation, a task row
+  near the time means a schedule) was declined: it is a guess that reads
+  as a fact in a list of runs.
+- Step replies are plain text. Drawing them as a reply is drawn would
+  bring links and To terminal buttons whose handlers live in the
+  conversation.
+- The panel is one line when an automation is opened, unless its last run
+  left a message waiting. Opening it every time was declined: the canvas
+  is what was opened.
+- The refit of the canvas is asked for on the frame after the panel moves.
+  A fixed wait was tried and taken out: the test pane draws two frames a
+  second, the first measurements were made 900 ms after a press, and they
+  read as the fit being a step behind, then as no fit at all. Measured
+  four seconds after each press the fit was right both ways. A timing
+  read in that pane is not a timing.
+
+Found while driving it, and left for the owner to decide: every run with
+no conversation behind it has a session of its own, and History lists
+that session under its first step's words. An editor run adds a line to
+History each time, and so does each firing of a schedule. The card for a
+message was reachable there before the panel, which is where an earlier
+answer in this work ("nothing in the window can send it") was wrong.
+With the panel as the place a run is read, keeping those sessions out of
+History is the next question; it was not done here because it changes
+what History shows for runs already made.
+
+Not built: a live view of a run started elsewhere, a run of an unsaved
+canvas kept after the editor closes, a notification for a scheduled run
+of an automation no app owns, and the panel on a narrow window.
+
+## A lesson's sentence routes the turn: looked up ahead of the router (December 2026)
+
+**The question.** The owner asked whether lessons should be the one way
+Enio decides what to do, to cut thinking time. Their traces of the
+fortnight before (137 turns, 21.6 seconds each on average) said where the
+time is: 15.1 seconds per model call, and 3.9 seconds for the router
+whenever its model tier decided, which was 61 of 80 routed turns (the
+fast tier took 0.03 seconds in 13). 34 turns asked no model at all.
+
+**Lessons as the only way: declined.** A lesson still asks the model, so
+it is slower than what already asks nobody (a greenlit script, an alarm,
+"run Good Morning"), and those stay in front. It covers only a sentence
+that was taught. And it is measured for the operator alone. What a
+lesson buys is a right call the first time.
+
+**What was built.** The lesson was looked up after the route, so a match
+saved none of the router's time and a wrong route hid it, which was the
+one miss of `lesson-turn-bench.mjs`. This was the open question at the
+end of "A kept lesson in a real turn", and the owner's answer was "Move
+it". The lookup now runs where the router would have been asked, with no
+agent given; a match is the route. `lessonFor` took a null owner for it
+and not a second export, so the turn loop still imports one name from
+the store.
+
+**Declined inside it.** Putting the lesson ahead of the routes the
+harness settles from a fact (a waiting message, the app this
+conversation made): each of those is a fact about the conversation, and a
+lesson is a fact about a sentence. Making the match looser now that it
+routes: the argument runs the other way, since nothing checks a route
+decided here. A guard on what a form's value may be ("Quit smoking" fits
+the shipped lesson for quitting an app): it would be a judgement about
+the value, and the lesson's own cap on the value's length is the only
+bound there is. Known and left.
+
+**Also asked, not built.** Skills picked by the harness from trigger
+words, as a pack's guide is, where today the model is meant to call
+`read_skill`: in the same fortnight it called it no times, and a skill
+was loaded once, by name. A glossary of topics that narrows what is
+looked through. A model's pick from a short list of saved scripts for a
+request that is near one and not word for word, ending on a card. None
+has been measured.
+
+**Not seen.** The 4B on a turn routed by a lesson; the turn bench was not
+run, because it needs the model server the owner chats on. The time a
+turn takes with and without.
+
+**Next steps**, recorded at the owner's word on 18 December 2026.
+
+1. Run the turn bench on the 4B when nobody is chatting with it:
+   `ENIO_BENCH_SERVER_OK=1 node scripts/lesson-turn-bench.mjs`. Read every
+   call it prints, not its count. What to look for: the eleventh turn
+   ("Make a folder called Client files on my Desktop") going to the
+   operator with `desktop-folder` shown, the ten that were right staying
+   right, and what the model does with the near requests, which are still
+   the router's. Write the numbers into the lesson entry in CLAUDE.md,
+   which says today that the bench has not been run since.
+2. The trace records a route nobody made. `routeInfo` in `agent.ts` is
+   `lastRouteDecision()` for every turn that is not a cloud turn, an agent
+   named, or a waiting message being changed, and that function answers
+   with the last thing `route()` decided in the process. Four routes the
+   harness settles without asking the router fall through to it: a
+   skill's pin, a note for the Notes app, a question about Enio, and the
+   app this conversation made. Their `router` step therefore names
+   another turn's agent, tier, margin and time, possibly another
+   conversation's. Found by reading the code while the lesson lookup was
+   moved; not reproduced in a trace, and not touched. It misleads exactly
+   where the step is read: "Things that have bitten before" twice says to
+   read `turn_steps` for how a route was decided. The fix is the one the
+   lesson route got, an entry of its own that says the harness decided
+   and why (`via` and a reason), or no entry; and the fortnight's count
+   of 61 turns decided by the model tier may hold some of these.
+
+## Skills attached by their own words (December 2026)
+
+**Why.** The owner asked how lessons and skills relate, and then for
+skills to be attached "by trigger words like packs do". The traces had
+the reason: in a fortnight the model called `read_skill` no times, so a
+skill's body reached a turn once, when its name was typed.
+
+**What was built.** `words` in a skill's front matter, and the harness
+attaching the one skill whose words are in the message, for the agent
+the turn went to, in the place and shape of an invoked skill.
+
+**Declined.** Words that choose the agent, as a lesson's sentence now
+does: the same day's count of the owner's messages against words Enio
+already had put 9 of 13 hits on the wrong thing, all by a single word
+mentioned in passing. Deriving the words from a skill's description: the
+phrases quoted there miss by a contraction ("what's on my calendar"
+against "What is on my calendar today?") and nobody chose them to be
+triggers. Keeping the catalogue beside an attached skill: the model
+could then fetch what it was just handed. Riding on the message as
+memory's notes do, to spare the server's reuse: more machinery than a
+pack's guide has, for a cost nobody has measured. Words on every shipped
+skill: three have none, because nothing short is said only when they are
+wanted.
+
+**Not seen.** Any of it on a model. The words firing on a real message:
+0 of 115 in the fortnight counted.
+
+## Facts kept from one reply stay together (December 2026)
+
+**Why.** The owner: memory saved from answers is "saved line by line,
+not by context together", which makes lines that do not relate to each
+other. Their own store showed it: three sentences of one account, the
+second and third opening "He" and "His".
+
+**What was built.** A fact that points back is joined to the one before
+it when a reply is distilled, and facts kept in one press share a group
+that is shown whole when any of it is recalled.
+
+**Declined.** Saving the reply whole as one fact: the reason the
+distiller exists (a 2,000-character reply in every memory block). Asking
+the model again to rewrite a pronoun into a name: a second judgement
+where joining needs none. Grouping by session: one conversation is many
+subjects, and a save is the one moment a person said these belong
+together. Grouping the facts already stored by their timestamps: three
+of the owner's rows share a second because they were one save, and so
+would any two saves a script made; not recorded is not known. Returning
+groups from `searchFacts` itself: the panel and the recall tool act on
+rows.
+
+**Not seen.** Any agent's answer from a grouped block, on any model.
+
+## Stuck: the harness says so, and three things to do about it (December 2026)
+
+**Why.** The owner: "how can we make so Enio asks for help when does not
+know something (instead of making up things)", with the example of not
+knowing how to open an app on the system it runs on, asking a cloud model,
+and saving the learning. Learn how already joined a failure to a cloud
+model, for two failures only: nothing proposed, and a plan that failed
+when it ran. The third is the one in the owner's sentence, a plan that is
+made up, and it was shown as a card like any other until somebody ran it.
+
+**What was built.** Three things, the owner's "Build 1 to 3".
+
+1. *A plan the harness can tell is wrong says so before it runs*
+   (`plan-check.ts`). When a plan is proposed, each step the model wrote
+   is compiled or parsed and never run: AppleScript through `osacompile`,
+   shell through `bash -n`, Python through `ast.parse`. A shell step's
+   commands are looked up with `command -v`, an app an AppleScript tells
+   is asked for by name (`id of application`, which does not open it), and
+   a `click` or `menu` step whose name was not in a `window_controls` or
+   `menu_items` reading of that same turn is called a guess, which the
+   turn loop works out and writes over the call (`markPlanOpens`). What is
+   found is kept with the plan (`doubts`), drawn on its card, and makes
+   Learn how offer its card beside the plan while it waits (`why:
+   "guess"`). The plan is proposed all the same.
+2. *Have it do it this once.* The card's smaller button sends the request
+   again as the person's message with a provider named on it, which is the
+   arrow under a reply and nothing new on the agent's side. What is new is
+   after: once a cloud turn's plan has run in a conversation where Enio's
+   own model was asked first, the card offers the steps that ran as a
+   lesson (`lessonFromTurn(…, "did")`).
+3. *Asking how without waiting* (`askWhenStuck` in `cloud.ts`,
+   `POST /cloud/stuck`). A setting, off on a new install, in Connections,
+   AI Models, Cloud. On, the first ask for a stuck request is made with no
+   press.
+
+**The signal is the harness's, never the model's.** "When it does not
+know" cannot be the model's own judgement: a 4B that makes up a menu item
+does not know it did, and asked "are you sure?" it says yes. Every doubt
+is a fact with a command behind it. Measured on the owner's Mac before
+anything was written: `osacompile` exits 1 on bad syntax and 0 for an app
+that is not there, so the app is a second question; asking for an app's id
+left Chess not running; each check answers in about a tenth of a second.
+
+**Why the setting was built after being declined.** The decline, a week
+earlier, was of a send that a failure starts. The owner asked again
+knowing that, and what was built is narrower than what was declined. It
+starts one thing, the question a press starts, whose whole text is the
+request, the kind of computer and the plan tool's definition. Once for a
+request, and the first time only: asking again, with what failed and a
+line of the person's, is a press. Never for a reply from before the
+process started, so a conversation opened again sends nothing and a
+restart re-asks nothing. Who is asked is the setting's and not the
+request's. And the answer is shown, never run. The window asks when the
+agent's state says it may (`auto`), and the agent decides again when the
+ask arrives: the turn loop still has no way to a sender, which a schedule
+or a step could otherwise have reached.
+
+**Declined.**
+
+- *The setting choosing "do it".* It was asked for as one of three and
+  left out of the switch: a cloud turn sends the conversation and what
+  tools read, and started by a failure it is the fallback the cloud-chat
+  entry refuses in both directions. It stays a press.
+- *Offering to write an automation at the failure* (the owner's first
+  option). An automation of something that has not worked once is the
+  made-up plan again with a schedule on it. It belongs after a run that
+  worked, was item 4 of the list, and is not built.
+- *Variable values kept in a saved script* ("drive context of the steps
+  selected and variable values"). CLAUDE.md, "no value is put into a
+  script": one press must not vouch for values nobody saw run. What
+  answers "similar problems" is the lesson's number form, which leads to a
+  plan that is approved each time.
+- *Three equal buttons.* The owner asked whether three options would be
+  tedious, and they would: three choices at the moment something failed,
+  each needing its consequences read. One main action (ask how, the small
+  send) and one smaller one.
+- *Holding a doubted plan back, or asking the model to fix it.* The checks
+  are narrow and will be wrong sometimes (a command on a PATH the step
+  sets itself); a person who knows better must be able to run it. And a
+  correction shown to this model is answered as a correction (the
+  researcher's names).
+- *Reading more of a shell step.* Only the first word and the first after
+  `;`, `|`, `&&` or `||`, outside quotes; nothing after `do` or `then`,
+  nothing in a here-document, no function the script defines, no relative
+  path. A missed command costs a doubt nobody sees; a wrong doubt is a
+  card that cries wolf under every plan.
+- *Calling a lesson from a cloud model's run "helps, 1 of 1".* Enio's own
+  model was never shown it. It is kept as 0 of 1 without and 0 of 0 with,
+  and Train my model says "your own model has not yet been asked with them
+  shown". The same for steps a person put on a plan by hand.
+- *A lesson from a conversation a cloud model answered from its first
+  message.* That is Train my model's, which checks on another request.
+  Here the conversation has to hold Enio's own model's turn on the same
+  request first.
+
+**Seen.** `learn-stuck.test.ts`, each new guard taken out of the built
+copy once to watch a test fail (the boot check, once only, the caller's
+provider ignored, the note dropped, doubts cleared on an edit, the count
+for an unfollowed lesson, the setting gone with its key, the own-model
+turn first). Driven in the bundle in a plain browser against a scratch
+agent, a stand-in model and a stand-in provider loaded in front of the
+agent, at 1280 wide and once at 375: a plan with a command that does not
+exist flagged on its card with the Learn card beside it, the answer's
+steps put on the plan and run, the lesson offered and saved; a reply that
+did nothing handed to the provider for one turn, its plan approved and
+run, the lesson offered and saved; the setting turned on, the next stuck
+request asked with no press, the card saying so, and saying so again after
+a reload, which sent nothing more. The unpressed request was 4,796
+characters with no tools and one message; the one-turn request was 22,613
+with 25 tools and the conversation.
+
+**Not seen.** Any real provider, and Enio's own model: whether the 4B's
+plans trip these checks often, rarely, or wrongly is not known, and that
+is the number that says whether the flag is worth its place on the card.
+Read the doubts on real plans before widening a check. The `unread`
+reading of a click or menu step was held by a test on the sentence and by
+reading the turn loop's source, not by a turn. Not the Electron window.
+Not Linux, where the AppleScript checks are skipped and the rest runs.
+
+## The wake phrases are two (18 December 2026)
+
+The owner asked for the wake word to be "Hey Enio" or simply "Enio".
+"Hello Enio" is off the closed list (`GREETINGS` in
+`scripts/wake_word.py`), and the window and the docs name the two. A check
+is now three decoder passes where it was five. The floors are as they
+were, set with three phrases on the list. Not run: `scripts/wake-bench.py`
+since the change, so what "Hello Enio" said aloud now does is not known;
+the name is scored as the opening of the audio, and whether "Enio" after
+an unscored "Hello" clears the floor is the bench's to say. The
+screenshot on the site's front page still shows the old button.
+
+## A saved script is also an example (December 2026)
+
+**Why.** The owner, after saving nothing and being asked to approve "set
+volume to 60 percent" a minute after 30: "that is my problem with scripts
+in general, they are not taken as examples that worked, but as do exactly
+this every time".
+
+**What was built.** The press that saves a script from a plan that ran
+also keeps the plan as a lesson. Same words: the script. Same sentence,
+another number: the model writes the plan with the example shown, and it
+waits for approval.
+
+**Declined.** A blank in the script itself, so one press covers every
+number and runs unasked: one press would vouch for values nobody saw run,
+which is the saved-script rule. Matching a script by meaning: measured on
+lessons, "rename the folder" scored 0.91 against the lesson that makes
+one. Making every saved script a lesson whatever came before it in the
+conversation: a lesson is shown with no thread, and a request that leaned
+on one would be an example of something else. Recording the verdict as
+`known`, which is the honest name for "did it without" and shows the
+lesson to nobody. Removing the lesson when the script is deleted: two
+things a person kept, each with its own switch.
+
+**Not seen.** The 4B writing another number from its own earlier plan.
+
+
+## Any failed run offers a cloud model; a draft that cannot run is dropped (December 2026)
+
+**Why.** The owner tried the entry above with "open textedit write "hello"
+and make that document pain text only" and got an automation of three
+steps (Use an app, Code, Use an app) that failed at its first, with no
+card under it. Then: "in general if a plan fails (no matter the type)
+should give me the option to use a larger model to teach how to do it
+correctly".
+
+**What was built.** A draft holding a step that names none of the
+person's apps is not shown; a sentence a kept lesson is for is not put to
+the composer; an app opened and nothing else counts as nothing done for a
+request that asked for more; a failed run of any kind that the whole
+Learn card does not cover gets "Have … do it this once"; and a cloud turn
+after a failed draft of the same request can be kept as a lesson.
+
+**Declined.**
+
+- *A rule that a request naming an app on this computer is the
+  operator's.* "Open my calendar and add lunch on Friday" names Calendar
+  and is the planner's. What was built drops a draft known to fail and
+  leaves the route to the router.
+- *Asking how after a failed automation.* The question asks for one call
+  to the plan tool. For a request that really is two agents' work ("search
+  the web and email me a summary") the answer would be a script that
+  fetches and sends, a plan step doing what the outbox and the web
+  boundary exist to keep apart. A cloud turn holds every tool behind
+  every gate, so that is what is offered.
+- *Having a cloud model draft the automation again, from the card.* That
+  is the real "teach" for an automation (a draft that ran teaches the
+  composer), it exists in the editor with its preview and its mark, and
+  bringing it to the card is a change of its own. Not built.
+- *A lesson from a plan further down a conversation.* What the calls were
+  about may be in the thread and not in the request; the rule is as it
+  was.
+
+**Seen.** The owner's sentence on their own model, through a throwaway
+agent with a copy of their apps: routed to the operator, TextEdit opened,
+"What would you like to do next?", and the card's state "ask". Asked
+directly, the composer drafted one "Use an app" step for it, which the
+new check refuses; in the owner's window an hour earlier it had drafted
+three. "Search the web for budget laptops and write up the three best"
+was one agent to the composer, twice, so that request is not drafted in
+that setup with or without this change.
+
+**Not seen.** The smaller card in a window. A cloud model given a failed
+automation's request.
+
+
+## Teach Enio: the maintainer's lesson ships by two presses (December 2026)
+
+**Why.** The owner: 'need a "teach Enio mode" for me only (system
+learning that ships with Enio)'. What they teach their own install, by
+Learn how or by saving a script, stayed on their computer. The way to
+`examples/lessons/` was four steps by hand, and they had never taken it.
+
+**What was built.** `enio lessons ship ID NAME` and **Save for
+everyone…** in the window (`src/lesson-ship.ts`): the lesson is fitted to
+the shipped format, checked on Enio's own model on two requests that are
+not its own, and written into the checkout by a second press with what
+the check found. The window's half is behind a switch in machine state
+that only a terminal turns on, and answers Enio's own key only.
+
+**Declined.**
+
+- *One press.* The proposal was "writes the verdict only if it helps".
+  Built as two, because `helps` in `measured` shows the lesson to
+  everybody on that model and the judge cannot tell a command that works
+  from one with the right words. The rule that a verdict is written after
+  the calls are read is older than this and was kept.
+- *Writing `measured` for a model the check did not run on.* A verdict is
+  one model's.
+- *Rewording the request on the way.* The values in the calls are tied to
+  the words of the request; a reworded task with the old calls is a
+  lesson nobody ran. Teach the sentence again and ship that.
+- *Making up the requests to check on with a model.* Only the number case
+  is mechanical. Anything else is typed.
+- *A route that turns the switch on.* Then whoever holds the bearer token
+  could make any install a maintainer's.
+- *Committing or pushing.* The file is the maintainer's to read first.
+- *The same for router examples, pack guides and skill words.* Each
+  changes what every turn reads and has a bench of its own
+  (`route-bench`, the pack replays); none is a file per item with a
+  verdict per model, which is what makes a lesson safe to add one at a
+  time.
+
+**Seen.** On the owner's model, from the terminal, nothing written: "set
+volume to 45 percent" checked on 30 and 65, 0 of 2 without and 2 of 2
+with. Their TextEdit lesson has no number and was refused until two
+requests are typed. In a browser against a scratch agent and a stand-in
+model: both ways into the form, the check, the write, the file.
+
+**Not seen.** The Electron window. A write into the real folder. A check
+with typed requests on the real model.
+
+**Found on the way.** The owner pressed Save lesson under a plan that had
+run and was told the plan had to have run: the press before it ("Run
+without asking next time") had already kept the lesson, and with a count
+that said their own model wrote a plan Gemini wrote. Both fixed; CLAUDE.md,
+"Things that have bitten before".
+
+
+## The router's prompt is kept: eight slots, and what changes said last (18 December 2026)
+
+Looked into after a grammar experiment showed the router spends its time
+reading, not writing: a router request is about 700 tokens (920 on the
+owner's install, with apps and custom agents), the answer is eight, and
+with the fixed part already read the same answer came in 0.42 s where it
+took 1.94 s read afresh.
+
+**What the owner's traces showed.** Two weeks of `router` steps matched to
+`~/.enio/model-server.log` ("Prompt processing progress: n/n" is what was
+not reused): of 42 matched, 12 reused nearly all of the prompt (median
+0.55 s), 5 were read from one sentence on (2.8 s), and 25 were read whole
+(3.0 s).
+
+**Two causes.** The server keeps `--prompt-cache-size` entries, one per
+request answered, and drops the oldest when a new one makes it too many;
+a reused entry is not made newer and a short one is not protected
+(`LRUPromptCache` and `CacheOrder` in mlx-lm's `models/cache.py`). With
+four slots, a message of five requests has pushed the router's entry out
+by the next message, and 49% of the owner's messages make five or more.
+Run with stand-in entries, the class found the router's prompt again
+every time at four requests a message and never at five. And the prompt
+named the agent that handled the conversation so far ahead of the JSON
+line and the examples, 36% of the way in, so a change of agent had the
+rest read again.
+
+**Done.** The floor of `promptCacheSlots` is eight (it was four), and the
+sentence is the last thing in the router's system message.
+
+**Measured for the sentence.** 88 requests, each with an agent named
+before it (46 held-out requests after another agent, 42 follow-ups of
+more than one word), once each, greedy, on the 4B on a scratch server
+with the seven built-in agents. Where it was: 44 of 46 and 38 of 42,
+214 of 717 tokens reused, 1.66 s. At the end: 46 of 46 and 37 of 42, 666
+reused, 0.61 s. Three answers differed, two for the better; "no, the
+other one" after the planner went to the librarian. "Can you make it
+shorter" went to the generalist four times in both. With no agent before,
+the prompt is unchanged byte for byte, so `route-bench.mjs`, which names
+none, stands as it was.
+
+**Why eight slots is not the 24GB again.** That was an earlier server
+with ten slots and a byte flag that did not hold. This one applies
+`--prompt-cache-bytes` as each request arrives (`trim_to` in
+`server.py`), and in 17,000 requests of the owner's log, some from
+servers started with ten slots, the most held at any arrival was 2.7GB
+against a cap of 2GB, and 22 arrivals over the cap found entries dropped
+by the next. A router-sized entry is about 0.13GB.
+
+**Declined.**
+
+- *A grammar on the router's reply.* It works on MLX through the server's
+  `logits_processors` hook with Outlines and cost nothing measurable (41.2
+  against 42.4 tokens a second), and changed nothing: the 4B answered with
+  the JSON alone and a known agent in 88 of 88 real requests without it,
+  and picked the same agent in all 88 with it. Where malformed output
+  does happen is tool calls, which was not tried.
+- *Keeping system prompts as entries the server drops last.* The server
+  has the kind (`cache_type="system"`) and removes each as a prefix of
+  the entry that follows it; kept, every agent's system prompt would hold
+  a slot.
+- *Patching the server to protect short entries.* A flag is enough for
+  now, and a patch to the cache is one more thing to carry across
+  mlx-lm's releases.
+- *Putting the sentence on the person's message.* There it reads as part
+  of the request.
+
+**Not measured.** Memory with eight slots over a long coding session, on
+any machine. The owner's own menu. How often the router's prompt is found
+again in real use: the estimate from requests per message is at most 85%
+of messages where four slots gave 51%, and real use with four was 17 of
+42. Each case was asked once.
+
+**Takes effect** when the model server next starts: the slots are an
+argument it is started with.
+
+## The camera: one picture with a message, read as text (18 December 2026)
+
+The owner asked for Enio to "use available camera to capture what user is
+doing/holding/etc and answer questions like a video conference".
+
+**What was built.** A camera button in the message box. While it is on,
+each message carries one picture taken as it is sent; a vision model on
+this computer writes down what it shows; that text rides on the message
+to the agent that talks; the picture is deleted. CLAUDE.md, "The camera
+is a person's switch", has the rules. `docs/chatting.md#camera` is the
+user's page.
+
+**Considered and declined.**
+
+- *A live stream to the model.* No model here takes video, the vision
+  model took 11 to 20 seconds for one picture, and the main model is
+  never multimodal. What a call feels like (I hold a thing up, I ask, I
+  am answered about it) needs the picture at the moment of the question
+  and nothing between.
+- *Watching between messages* ("tell me when…", a description refreshed
+  every few seconds). It is an open camera being read with nobody
+  asking, a vision model held busy, and a standing thing a model could be
+  said to have noticed. Worth building when there is a detector that
+  answers one closed question cheaply, as the wake word does for sound.
+- *A tool that takes a picture.* A model must never be able to open the
+  camera, for the reason it cannot open the microphone. So there is no
+  tool, the agent has no way to a camera at all, and the ceiling did not
+  move.
+- *The picture given to whichever agent the turn went to.* An agent that
+  acts would then act on what a picture said, and anything held up to the
+  lens is text from outside. Only the agent that talks is told, which is
+  what was done for About Enio.
+- *The setting kept across launches, or on with the face.* The wake word
+  follows the face because the face says the microphone is open. A camera
+  that opens at launch because it was on yesterday is not something a
+  person chose today.
+- *Sending the picture to a cloud model while one answers the
+  conversation.* A frontier model would read it far better. It is also a
+  photograph of the person and their room leaving the computer on every
+  message. The description is sent, as every other text of a cloud turn
+  is; the picture would be a send of its own kind, with its own press,
+  and nobody asked for it.
+- *Reading the picture before routing, so the router sees what was
+  shown.* It would put 11 seconds or more in front of every message,
+  including the ones for agents that are never told.
+- *The phone's camera.* The phone page has no bridge and the picture
+  would cross the network; "the computer's camera" is one thing to
+  explain.
+- *A second vision server kept running.* The model is a few gigabytes
+  beside Enio's own. It comes up with the switch and goes with it.
+
+**What the real run showed** (the owner's M4, 24 GB, Qwen3-VL 4B through
+mlx-vlm, a made-up picture: the shipped face beside a drawn red label
+reading TOMATO SOUP / BEST BEFORE / 12 MAR 2027, four requests, once
+each). First build, asked to "describe what it shows" with 512 tokens to
+write: 24.8 s, 8.9 s, 28.7 s and 33.0 s, the long ones a description that
+repeated itself and speculated about the words it had been given ("good
+morning"). Asked for at most four short sentences and capped at 160
+tokens: 17.1 s (the first, with the model's load), 19.6 s, 10.8 s and
+11.4 s. The label was copied exactly in all eight. Asked what was being
+held it said the label once and nothing three times, in a picture where
+the label floats beside the head, so that says nothing about a real hand.
+Turning the camera on had the model answering in 6 to 7 seconds; turning
+it off stopped it and freed the port.
+
+**Driven in the window** (the bundle in a plain browser, a scratch
+agent, a stand-in bridge and model, the real vision model, the made-up
+picture played as the camera's track; 1024 wide, and 375 wide in dark).
+On, a question, the picture on the message, a request to act that was not
+looked at, off both ways, a reload. Two things were changed by it: the
+view said "Enio sees a picture with each message" before the agent had
+answered what a picture is read as, and a message whose picture was not
+read showed the thumbnail with nothing saying so.
+
+**Not seen, and it is most of what matters.** A real camera. A real
+object in a real hand. The macOS camera prompt in the Electron window,
+and the packaged app. What Enio's own model says with the description in
+front of it: every turn-level test scripts the model. How the router
+handles "is this ripe?" with a picture on it, which the grammar does not
+hear and the router is not told about. The voice conversation with the
+camera on, where 11 seconds of looking sits between the question and the
+voice.
+
+**Next, if it is wanted.** A bench of real pictures (hand-held objects,
+fingers, labels at arm's length) read by the vision model, with every
+description printed; the 4B replayed with those descriptions on questions
+that are and are not about the picture; and a look skipped when the
+picture has not changed since the last one.
+
+
+## A lesson made reusable: the cloud model proposes, a check decides (December 2026)
+
+**Why.** The owner: a bigger model asked how should "call out how to make
+the solution reusable for similar use cases", so that "open textedit write
+"hello" and make it plain text" becomes "open a text editor write <any
+text> and if asked make it plain text (or other format supported by text
+editor)".
+
+**What was built.** The cloud model's answer carries two more requests of
+the same kind; the harness keeps those that are the request with one value
+changed that the steps used; for a quoted text or a number the harness
+writes two itself. A check on Enio's own model, started by a press, keeps
+them with the lesson only if it helps. The slot is then what a lesson's
+variations always made it.
+
+**Declined.**
+
+- *A template from the cloud model* ("write <any text>"). Which words are
+  the value would be the model's word, and a lesson is shown before a
+  request on the strength of it. Two concrete requests say the same thing
+  in a form the harness can hold to the steps, and can be checked.
+- *"A text editor".* The steps are one app's menus. Shown for another
+  editor the model copies menus that are not there, and matching a lesson
+  by meaning was measured and failed (0.91 for "rename the folder"
+  against the lesson that makes one).
+- *"If asked" and "other formats".* A lesson is one set of steps. An
+  optional clause is a second lesson; another format is a third.
+- *Showing a lesson for another quoted text with no check*, as a number
+  is. A number goes into a command as it is; a text goes through quoting,
+  typing and a window, and nobody has seen the 4B carry one across.
+- *Widening by the old Save.* It forgets what was found, so a press that
+  was meant to make a lesson do more could leave it shown for nothing.
+- *Asking the cloud model for the requests after the fact*, for a lesson
+  saved from "do it this once" or a script. A second billed send for
+  something a person can type in a line.
+
+**Seen.** Stand-in model and provider only, in a browser, from the ask to
+a third text proposed as a plan. The owner's TextEdit lesson is offered
+two requests (with its typo); the one with no quoted text is offered
+none.
+
+**Not seen.** Any real provider's two requests. The check on the real
+model for anything but the volume sentence.
+

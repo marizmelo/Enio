@@ -239,7 +239,7 @@ export async function runTask(
         if (event.type === "node_failed") {
           lines.push(`${event.nodeId} FAILED: ${event.error}`);
         }
-      });
+      }, null, "schedule");
       output = lines.join("\n");
       if (run.status === "failed") throw new Error(output || "pipeline failed");
     } else {

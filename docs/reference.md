@@ -28,6 +28,7 @@ Read from `src/server.ts`.
 | `generated` | Which of those the open project made. |
 | `attachments` | Files attached to conversations, kept apart from the workspace's own. |
 | `voice` | Whether transcription and speech are available. |
+| `camera` | Whether a picture from the window's camera can be read, and whether a vision model is on this computer to describe one. Absent on an agent that would drop the picture unread. |
 | `avatar` | Whether a 3D head is installed and its form, which kind of face is shown (the 3D head or a photo face), and whether the face builder can open. |
 | `project` | The project open now, or null. |
 | `computerApps` | The apps on this computer that can open a file. |
@@ -266,6 +267,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/assets` | What Enio made, each with the request that made it. | `src/routes/assets-routes.ts` |
 | `/automation` | Whether scripts marked safe may run without asking. | `src/server.ts` |
 | `/avatar` | The face: the 3D head's file, the photo faces a person made and their pictures, which one is shown, the face builder's page, and the prompts for a face's pictures with the press that has an image provider make one. | `src/routes/avatar-faces-routes.ts`, `src/routes/avatar-routes.ts` |
+| `/camera` | The agent's part of the window's camera switch: what a picture is read as now, and the vision model started when the camera is turned on and stopped when it is turned off. It takes no picture; the camera is the window's. | `src/routes/camera-routes.ts` |
 | `/capabilities` | The live inventory described above. | `src/server.ts` |
 | `/cloud` | Cloud models: whether a key is held (never the key), which model answers, a send a person pressed, and whether one answers the conversation. | `src/routes/cloud-routes.ts` |
 | `/commands` | Shell commands still running in the background: a list and a stop. | `src/server.ts` |

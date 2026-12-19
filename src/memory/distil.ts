@@ -52,6 +52,38 @@ export interface DistilResult {
 const MAX_FACTS = 5;
 const MAX_FACT_CHARS = 240;
 
+/**
+ * A sentence that opens by pointing back: its subject is in the sentence
+ * before it. The model is told every fact must stand alone and does not
+ * hold to it: from one reply the 4B gave a man's name in the first fact
+ * and then "He died on 4 December…" and "His family demanded…", each of
+ * which was saved as a row of its own and could be recalled alone, with
+ * nobody in it.
+ */
+const POINTS_BACK = /^(?:he|she|they|it|him|them|his|her|hers|their|theirs|its|this|that|these|those)\b/i;
+/** A fact joined to the one it points back to may be this long. Over it,
+ *  the two stay apart: they are saved as one group all the same. */
+const MAX_JOINED_CHARS = MAX_FACT_CHARS * 2;
+
+/**
+ * Facts in the order the answer gave them, with each one that points back
+ * put onto the one before it, so no fact is stored without its subject.
+ * The harness joins and does not rewrite: which name "he" stands for is a
+ * judgement, and the sentence before it already says.
+ */
+export function joinedWhereTheyPointBack(facts: string[]): string[] {
+  const out: string[] = [];
+  for (const fact of facts) {
+    const before = out.at(-1);
+    if (before !== undefined && POINTS_BACK.test(fact) && before.length + 1 + fact.length <= MAX_JOINED_CHARS) {
+      out[out.length - 1] = `${/[.!?]$/.test(before) ? before : `${before}.`} ${fact}`;
+    } else {
+      out.push(fact);
+    }
+  }
+  return out;
+}
+
 export async function distilFacts(question: string, answer: string): Promise<DistilResult> {
   const text = neutralizeControlTokens(answer).trim();
   if (text.length < 20) return { ok: false, reason: "There is nothing here to remember." };
@@ -78,14 +110,14 @@ export async function distilFacts(question: string, answer: string): Promise<Dis
     // Dedupe case-insensitively BEFORE capping: a padded model repeats
     // itself, and a repeat must not spend one of the five slots.
     const seen = new Set<string>();
-    const unique = facts
-      .filter((f) => {
+    const unique = joinedWhereTheyPointBack(
+      facts.filter((f) => {
         const k = f.toLowerCase();
         if (seen.has(k)) return false;
         seen.add(k);
         return true;
-      })
-      .slice(0, MAX_FACTS);
+      }),
+    ).slice(0, MAX_FACTS);
     if (unique.length === 0) return { ok: false, reason: "Nothing in that answer reads as a durable fact." };
     return { ok: true, facts: unique };
   } catch (err) {

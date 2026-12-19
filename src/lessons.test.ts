@@ -387,10 +387,13 @@ describe("a lesson handed to a turn", () => {
   function scripted(replies: Array<{ content?: string; tool?: { name: string; args: unknown } }>) {
     const queue = [...replies];
     const sent: Sent[] = [];
+    /** Requests that offer no tool: the router's, when a turn is routed. */
+    const asked: Sent[] = [];
     globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
       if (/huggingface/.test(String(url))) throw new Error("no network in tests");
       const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: Sent; tools?: unknown[] };
       if (body.tools?.length) sent.push(body.messages ?? []);
+      else asked.push(body.messages ?? []);
       const next = (body.tools?.length ? queue.shift() : null) ?? { content: "It will be about 19 degrees in Oslo tomorrow." };
       const delta = next.tool ? { tool_calls: [{ index: 0, id: "call_0", function: { name: next.tool.name, arguments: JSON.stringify(next.tool.args) } }] } : { content: next.content };
       return new Response(
@@ -570,10 +573,13 @@ describe("a lesson a person kept, in a conversation", () => {
     const made = check.standIn(registry, [check.shippedFixtures().fixtures.get("plain-mac")!], []);
     const queue = [...replies];
     const sent: Sent[] = [];
+    /** Requests that offer no tool: the router's, when a turn is routed. */
+    const asked: Sent[] = [];
     globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
       if (/huggingface/.test(String(url))) throw new Error("no network in tests");
       const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: Sent; tools?: unknown[] };
       if (body.tools?.length) sent.push(body.messages ?? []);
+      else asked.push(body.messages ?? []);
       const next = body.tools?.length ? queue.shift() : null;
       const delta = next ? { tool_calls: [{ index: 0, id: `call_${sent.length}`, function: { name: next.name, arguments: JSON.stringify(next.args) } }] } : { content: "Done." };
       const enc = new TextEncoder();
@@ -584,7 +590,7 @@ describe("a lesson a person kept, in a conversation", () => {
     try {
       const result = await runTurn(request, history, registry, sid, {}, { specialist: "operator", ...overrides });
       const steps = getDb().prepare(`SELECT s.kind, s.name, s.args, s.error FROM turn_steps s JOIN turns t ON t.id = s.turn_id WHERE t.session_id = ? ORDER BY s.seq`).all(sid) as Array<{ kind: string; name: string; args: string; error: string | null }>;
-      return { sent, result, steps, made, history };
+      return { sent, asked, result, steps, made, history };
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -668,6 +674,147 @@ describe("a lesson a person kept, in a conversation", () => {
     const { steps } = await turn("Set the volume to 30 percent", [plan(30)]);
     assert.deepEqual(steps.filter((s) => s.kind === "tool").map((s) => s.error), [null]);
     assert.deepEqual(lessonStep(steps), ["volume-set"]);
+  });
+
+  // The tests above send the turn to the operator by name, which is how a
+  // lesson was first measured. These leave the route open, as the window does.
+  const routed = { specialist: undefined };
+  const routeStep = (steps: Array<{ name: string; args: string }>) => steps.filter((s) => s.name === "router").map((s) => JSON.parse(s.args) as { specialist: string; via: string; lesson?: string });
+  const folder = (name: string) => ({ name: "propose_plan", args: { summary: `Make a folder called ${name} on the Desktop`, steps: [{ summary: "Make the folder", shell: `mkdir -p ~/Desktop/'${name}'` }] } });
+
+  test("a request that is a lesson's own sentence is routed by the lesson, and the router is not asked", async () => {
+    helps("volume-set");
+    const { sent, asked, result, steps } = await turn("Set the volume to 45 percent", [plan(45)], routed);
+    assert.equal(result.specialist, "operator");
+    assert.deepEqual(routeStep(steps).map((r) => [r.specialist, r.via, r.lesson]), [["operator", "lesson", "volume-set"]]);
+    assert.equal(asked.length, 0, "no request went out but the turn's own");
+    assert.ok(sent.length >= 1 && sent.every(shown));
+    assert.deepEqual(lessonStep(steps), ["volume-set"]);
+    assert.deepEqual(steps.filter((s) => s.kind === "tool").map((s) => [s.name, s.error]), [["propose_plan", null]]);
+  });
+
+  test("the sentence the router sent to the coder is the operator's, by its lesson", async () => {
+    // scripts/lesson-turn-bench.mjs, the one miss of eleven: routed, this
+    // went to the coder, which refused, with the operator's lesson kept.
+    helps("desktop-folder");
+    const { sent, result, steps } = await turn("Make a folder called Client files on my Desktop", [folder("Client files")], routed);
+    assert.equal(result.specialist, "operator");
+    assert.deepEqual(routeStep(steps).map((r) => [r.via, r.lesson]), [["lesson", "desktop-folder"]]);
+    assert.ok(sent.every(shown));
+    assert.deepEqual(steps.filter((s) => s.kind === "tool").map((s) => [s.name, s.error]), [["propose_plan", null]]);
+  });
+
+  test("a kept lesson's sentence with \"and\" in it is the lesson's, and is not drafted as an automation", async () => {
+    // "open textedit write hello and make that document plain text only"
+    // reads as two things joined, which is what the draft of an
+    // automation is offered for, and the draft ends the turn before a
+    // lesson is looked up. A person who taught Enio that sentence would
+    // never have seen their lesson shown.
+    const SENTENCE = "open textedit write hello and make that document plain text only";
+    const call = { name: "propose_plan", args: { summary: "Write hello in a plain text TextEdit document", steps: [{ summary: "Make the document", shell: "printf hello > ~/Desktop/hello.txt && open -a TextEdit ~/Desktop/hello.txt" }] } };
+    const before = await turn("say hello", [], { specialist: "generalist" });
+    const turnId = (getDb().prepare(`SELECT MAX(id) AS id FROM turns`).get() as { id: number }).id;
+    assert.ok(before.result.reply.length > 0);
+    const own = kept.keepLearned(
+      { format: lessons.LESSON_FORMAT, id: `mine-${turnId}`, area: "computer", owner: "operator", task: SENTENCE, calls: [{ ...call, result: "Proposed, not run." }], closing: "", fixtures: [], variations: [], measured: {}, reported: {} },
+      turnId,
+      currentModelId(),
+    );
+    try {
+      const widgets: Array<{ type?: string }> = [];
+      const registry = await buildRegistry();
+      const sent: Sent[] = [];
+      const asked: Sent[] = [];
+      globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+        if (/huggingface/.test(String(url))) throw new Error("no network in tests");
+        const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: Sent; tools?: unknown[] };
+        (body.tools?.length ? sent : asked).push(body.messages ?? []);
+        // Asked with no tools, it is the composer or the router: a draft of
+        // two agents' steps, which the turn would end on were it asked.
+        const delta = body.tools?.length
+          ? sent.length === 1
+            ? { tool_calls: [{ index: 0, id: "call_1", function: { name: call.name, arguments: JSON.stringify(call.args) } }] }
+            : { content: "Done." }
+          : { content: '{"nodes": [{"id": "n1", "ability": "web-search", "prompt": "find it"}, {"id": "n2", "ability": "create-document", "prompt": "write it"}], "edges": [{"from": "n1", "to": "n2"}]}' };
+        return new Response(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`, { status: 200 });
+      }) as typeof fetch;
+      const sid = store.startSession();
+      try {
+        const result = await runTurn(SENTENCE, [], registry, sid, { onWidget: (w) => void widgets.push(w as never) }, {});
+        const steps = getDb().prepare(`SELECT s.kind, s.name, s.args, s.error FROM turn_steps s JOIN turns t ON t.id = s.turn_id WHERE t.session_id = ? ORDER BY s.seq`).all(sid) as Array<{ kind: string; name: string; args: string; error: string | null }>;
+        assert.equal(steps.some((s) => s.name === "flow_draft"), false, "no automation was drafted");
+        assert.equal(widgets.some((w) => w.type === "flow"), false);
+        assert.equal(asked.length, 0, "neither the composer nor the router was asked");
+        assert.equal(result.specialist, "operator");
+        assert.deepEqual(routeStep(steps).map((r) => [r.via, r.lesson]), [["lesson", own.id]]);
+        assert.ok(sent.every(shown));
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+      // With no lesson kept for it the same sentence is still shown to the
+      // composer: this change is for a kept sentence and nothing nearer.
+      getDb().prepare(`DELETE FROM lessons WHERE id = ?`).run(own.id);
+      const without: Array<{ type?: string }> = [];
+      globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { tools?: unknown[] };
+        const delta = body.tools?.length
+          ? { content: "Done." }
+          : { content: '{"nodes": [{"id": "n1", "ability": "web-search", "prompt": "find it"}, {"id": "n2", "ability": "create-document", "prompt": "write it"}], "edges": [{"from": "n1", "to": "n2"}]}' };
+        return new Response(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`, { status: 200 });
+      }) as typeof fetch;
+      try {
+        await runTurn(SENTENCE, [], registry, store.startSession(), { onWidget: (w) => void without.push(w as never) }, {});
+        assert.equal(without.some((w) => w.type === "flow"), true, "drafted, as before");
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    } finally {
+      getDb().prepare(`DELETE FROM lessons WHERE id = ?`).run(own.id);
+      getDb().prepare(`DELETE FROM lesson_verdicts WHERE lesson_id = ?`).run(own.id);
+    }
+  });
+
+  test("a request no lesson fits is the router's, as before", async () => {
+    helps("volume-set");
+    for (const request of ["Turn the volume down", "rename the folder on my Desktop to Receipts"]) {
+      const { sent, asked, steps } = await turn(request, [plan(20)], routed);
+      const route = routeStep(steps);
+      assert.equal(route.length, 1, request);
+      assert.notEqual(route[0]!.via, "lesson", request);
+      assert.ok(asked.length + sent.length >= 1, request);
+      assert.equal(sent.some(shown), false, request);
+    }
+  });
+
+  test("a lesson routes nothing where it is shown to nobody, and an agent the person named stands", async () => {
+    helps("volume-set");
+    // Measured for another model only: the router's.
+    helps("app-quit", "some-other-model");
+    assert.notEqual(routeStep((await turn("Quit Mail", [plan(1)], routed)).steps)[0]?.via, "lesson");
+    // A run nobody is at, a step of an automation, a check's own turn.
+    for (const overrides of [{ unattended: true }, { assembled: true }, { lesson: null }]) {
+      const { sent, steps } = await turn("Set the volume to 45 percent", [plan(45)], { ...routed, ...overrides });
+      assert.equal(routeStep(steps).some((r) => r.via === "lesson"), false, JSON.stringify(overrides));
+      assert.equal(sent.some(shown), false, JSON.stringify(overrides));
+    }
+    // Sent to another agent by name: that agent's turn, and not its lesson.
+    const named = await turn("Set the volume to 45 percent", [], { specialist: "generalist" });
+    assert.equal(named.result.specialist, "generalist");
+    assert.deepEqual(routeStep(named.steps), []);
+    assert.equal(named.sent.some(shown), false);
+  });
+
+  test("looking one up ahead of the router cannot cost the turn either", async () => {
+    helps("volume-set");
+    getDb().exec("ALTER TABLE lesson_verdicts RENAME TO lesson_verdicts_gone");
+    try {
+      const { sent, result, steps } = await turn("Set the volume to 45 percent", [plan(45)], routed);
+      assert.equal(routeStep(steps).some((r) => r.via === "lesson"), false, "the router was asked instead");
+      assert.equal(sent.some(shown), false);
+      assert.ok(result.reply.length > 0);
+    } finally {
+      getDb().exec("ALTER TABLE lesson_verdicts_gone RENAME TO lesson_verdicts");
+    }
   });
 
   test("looking one up cannot cost the turn", async () => {

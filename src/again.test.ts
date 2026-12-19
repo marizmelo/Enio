@@ -16,7 +16,7 @@ const acc = await import("./accounts.js");
 const store = await import("./memory/store.js");
 const traces = await import("./memory/traces.js");
 const { closeDb } = await import("./memory/db.js");
-const { asksAgain, runTurn } = await import("./agent.js");
+const { asksAgain, asksRepeat, runTurn } = await import("./agent.js");
 // Before the mail tools are loaded: they exist only with a mailbox to read,
 // decided once at load.
 acc.addScriptAccount({ email: "mariz@example.com", url: "https://script.google.com/mariz@example.com/exec", secret: "s", version: 5, grants: ["mail.read"], owner: "user" });
@@ -109,7 +109,7 @@ function scripted(replies: Reply[]) {
 const registry = { all: mailTools, byName: new Map(mailTools.map((t) => [t.name, t])), dropped: [] };
 const REDIRECT = 'Enio does that — send "@operator check my inbox" to do it here.';
 const ROUTE_MAIL = { content: '{"specialist": "mail"}' };
-type Step = { kind: "tool" | "harness" | "model"; name: string };
+type Step = { kind: "tool" | "harness" | "model"; name: string; args?: string };
 /** A conversation as the window holds it, and the turns behind it as the
  *  trace does: one record per thing the person said. */
 function thread(turns: Array<{ said: string; reply: string; steps?: Step[]; recordedAs?: string | null }>) {
@@ -145,6 +145,40 @@ async function say(text: string, at: ReturnType<typeof thread>, replies: Reply[]
 }
 /** Everything the model was shown in the requests of one turn. */
 const shown = (asked: Array<Array<{ role: string; content: unknown }>>) => asked.flat().map((m) => String(m.content ?? "")).join("\n");
+
+describe("repeat that, typed", () => {
+  test("is read as one, and is not a retry", () => {
+    for (const said of ["repeat that", "Repeat that.", "repeat", "repeat it please", "can you repeat that?", "ok, repeat this", "do that again", "say that again", "check it again", "read it once more", "run that again"]) {
+      assert.equal(asksRepeat(said), true, said);
+      assert.equal(asksAgain(said), false, said);
+    }
+    for (const said of ["send it again", "repeat the calendar event", "repeat after me", "repeat that every morning", "repeat that but shorter", "don't repeat that", "why did you repeat that", "repeated", "do that", ""]) {
+      assert.equal(asksRepeat(said), false, said);
+    }
+  });
+
+  test("after a built-in reading, the reading is asked for again", async () => {
+    const Q = "What is on my calendar today?";
+    const at = thread([{ said: Q, reply: "Nothing scheduled today.", steps: [{ kind: "tool", name: "mac_recipe", args: '{"recipe": "todays_events"}' }, { kind: "harness", name: "basis" }] }]);
+    const out = await say("repeat that", at, [ROUTE_MAIL, { content: "Still nothing." }]);
+    assert.equal(out.question, Q);
+    assert.deepEqual(out.notices.filter((n) => /^Asking again/.test(n)), [`Asking again: "${Q}"`]);
+  });
+
+  test("after a saved script, a script nothing knows, or a turn that acted, the words go to the model as typed", async () => {
+    for (const steps of [
+      [{ kind: "tool", name: "mac_recipe", args: '{"recipe": "my_saved_script"}' }],
+      [{ kind: "tool", name: "mac_recipe", args: "not json" }],
+      [{ kind: "tool", name: "mac_recipe" }],
+      [{ kind: "tool", name: "send_email" }],
+    ] as Step[][]) {
+      const at = thread([{ said: "do the thing", reply: "Done.", steps }]);
+      const out = await say("repeat that", at, [ROUTE_MAIL, { content: "Repeat what?" }]);
+      assert.equal(out.question, "repeat that", JSON.stringify(steps));
+      assert.deepEqual(out.notices.filter((n) => /^Asking again/.test(n)), [], JSON.stringify(steps));
+    }
+  });
+});
 
 describe("try again, typed", () => {
   test("the request before is asked again, without the reply it got", async () => {

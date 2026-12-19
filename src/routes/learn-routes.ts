@@ -12,6 +12,7 @@ import type { RouteContext } from "./index.js";
  *
  *   GET  /lessons/learn?session=ID   what to offer under the thread, if anything
  *   POST /lessons/learn/ask          { sessionId, by, note? }: ask that provider how, with a line of the person's. Billed, one send
+ *                                    { sessionId, auto: true }: the same with no press, to whoever the setting names, once (learn.ts)
  *   POST /lessons/learn/save         { sessionId }: keep what ran as a lesson
  *   POST /lessons/learn/reject       { sessionId }: set the example aside
  *
@@ -57,7 +58,12 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       if (!res.writableEnded) control.abort();
     });
     try {
-      const asked = await askHow({ sessionId, by: typeof body.by === "string" ? body.by : "", note: typeof body.note === "string" ? body.note : "" }, registry, model, control.signal);
+      const asked = await askHow(
+        { sessionId, by: typeof body.by === "string" ? body.by : "", note: typeof body.note === "string" ? body.note : "", auto: body.auto === true },
+        registry,
+        model,
+        control.signal,
+      );
       if (res.writableEnded) return true;
       if (asked.ok) sendJson(res, 200, { turn: asked.turn, request: asked.request });
       else sendJson(res, asked.status, { error: { message: asked.reason } });

@@ -14,8 +14,9 @@
  * Enio's own model and names no provider.
  */
 
-import { cannotShow, LessonRefused, type Verdict } from "./lessons.js";
-import { lessonRow, lessonRows, recordVerdict, type Runs } from "./lesson-store.js";
+import { cannotShow, LessonRefused, type Lesson, type Verdict } from "./lessons.js";
+import { shipDraft, whatShipping, writeShipped, READ_FIRST } from "./lesson-ship.js";
+import { keepWidened, widenDraft, lessonRow, lessonRows, recordVerdict, type Runs } from "./lesson-store.js";
 import { checkLesson, tally, type CheckRun } from "./lesson-run.js";
 import { serverIsUp } from "./model.js";
 import { currentModelId } from "./model-settings.js";
@@ -40,7 +41,9 @@ export interface JobRun {
 }
 
 export interface Job {
-  kind: "check" | "score";
+  /** `ship` is a check of one of the person's lessons as the file that
+   *  would come with Enio (lesson-ship.ts): the maintainer's. */
+  kind: "check" | "score" | "ship" | "widen";
   /** The lesson checked, or null for the exam. */
   lesson: string | null;
   area: string | null;
@@ -56,10 +59,32 @@ export interface Job {
   tally: Runs | null;
   /** The exam: requests done of those asked, by area. */
   byArea: Record<string, [number, number]> | null;
+  /** A lesson being made one that ships: which of the person's it is, what
+   *  the file would hold, what the check's finding means for it, and where
+   *  it was written once a second press wrote it. */
+  /** A lesson checked on other requests of its kind, which it keeps only
+   *  if the check found help: the requests, and what became of them in the
+   *  agent's sentence. */
+  widen?: { variations: string[]; widened: boolean; says: string };
+  ship?: {
+    from: string;
+    file: string;
+    task: string;
+    variations: string[];
+    checkedOn: string;
+    writes: boolean;
+    says: string;
+    readFirst: string;
+    written: string | null;
+  };
 }
 
 let job: Job | null = null;
 let stop: AbortController | null = null;
+/** The lesson the last `ship` job checked, as its file would hold it. In
+ *  memory only: after a restart the check is run again before anything is
+ *  written, which is the order that matters. */
+let shipping: { job: Job; lesson: Lesson } | null = null;
 
 /** The check that is running, or the last one that finished. Kept in
  *  memory only: a restart forgets it, and what it found is in the store. */
@@ -128,6 +153,34 @@ export async function startCheck(id: string, reps: number, registry: Registry): 
   });
 }
 
+/**
+ * Check one of the person's lessons on other requests of its kind, and
+ * keep those requests with it only if it helps on them (keepWidened). A
+ * lesson that works for its own sentence is never worse off for the press.
+ */
+export async function startWiden(id: string, variations: unknown[], reps: number, registry: Registry): Promise<Job> {
+  if (job?.running) throw new JobBusy("A check is already running. Wait for it, or stop it.");
+  const draft = widenDraft(id, variations);
+  const cannot = cannotShow(draft, registry);
+  if (cannot) throw new LessonRefused(`${cannot} So it could not be shown here, and there is nothing to check.`);
+  if (!(await serverIsUp())) throw new LessonRefused(NOT_UP);
+  if (job?.running) throw new JobBusy("A check is already running. Wait for it, or stop it.");
+  const times = Math.max(1, Math.min(5, Math.floor(reps) || 1));
+  return begin(
+    { kind: "widen", lesson: id, area: draft.area, model: currentModelId(), asked: draft.variations.length * 2 * times, widen: { variations: draft.variations, widened: false, says: "" } },
+    async (mine, signal) => {
+      const result = await checkLesson(draft, { reps: times, arms: ["without", "with"], signal, onRun: (run) => mine.runs.push(seen(id, run)) });
+      if (result.cannot) throw new LessonRefused(result.cannot);
+      if (result.unanswered) mine.notes.push(`${result.unanswered} was called and nothing stands in for it in a check.`);
+      if (!result.verdict) throw new LessonRefused("The check ended without a finding.");
+      mine.tally = { without: tally(result, "without"), with: tally(result, "with") };
+      mine.verdict = result.verdict;
+      mine.model = result.model;
+      mine.widen = { variations: draft.variations, ...keepWidened(id, draft.variations, result.model, result.verdict, mine.tally) };
+    },
+  );
+}
+
 /** The exam: what the model that is running does with nothing shown, on
  *  the tasks that came with Enio. */
 export async function startScore(area: string | null): Promise<Job> {
@@ -162,6 +215,56 @@ export async function startScore(area: string | null): Promise<Job> {
       if (ok === of && of > 0) recordVerdict(id, result.model, "known", { without: [ok, of], with: [0, 0] });
     }
   });
+}
+
+/**
+ * Check one of the person's lessons as the file that would come with Enio:
+ * on requests that are not its own, with it shown and without. Nothing is
+ * written, here or in the store: what was found is held with the job until
+ * a second press writes the file (writeShip), or is forgotten.
+ */
+export async function startShip(id: string, name: string, variations: string[], reps: number, registry: Registry): Promise<Job> {
+  if (job?.running) throw new JobBusy("A check is already running. Wait for it, or stop it.");
+  const model = currentModelId();
+  const draft = shipDraft(id, name, variations, registry, model);
+  if (!(await serverIsUp())) throw new LessonRefused(NOT_UP);
+  if (job?.running) throw new JobBusy("A check is already running. Wait for it, or stop it.");
+  const times = Math.max(1, Math.min(5, Math.floor(reps) || 3));
+  const mine = begin(
+    {
+      kind: "ship",
+      lesson: name,
+      area: draft.lesson.area,
+      model,
+      asked: draft.lesson.variations.length * 2 * times,
+      ship: { from: id, file: draft.file, task: draft.lesson.task, variations: draft.lesson.variations, checkedOn: draft.checkedOn, writes: false, says: "", readFirst: READ_FIRST, written: null },
+    },
+    async (mine, signal) => {
+      const result = await checkLesson(draft.lesson, { reps: times, arms: ["without", "with"], signal, onRun: (run) => mine.runs.push(seen(name, run)) });
+      if (result.cannot) throw new LessonRefused(result.cannot);
+      if (result.unanswered) mine.notes.push(`${result.unanswered} was called and nothing stands in for it in a check.`);
+      mine.tally = { without: tally(result, "without"), with: tally(result, "with") };
+      mine.verdict = result.verdict;
+      mine.model = result.model;
+      const what = whatShipping(result.verdict, result.model);
+      mine.ship!.writes = what.writes;
+      mine.ship!.says = what.says;
+    },
+  );
+  shipping = { job: mine, lesson: draft.lesson };
+  return mine;
+}
+
+/** The second press: the lesson that was just checked, written into the
+ *  checkout with what the check found. Only the check that is still the
+ *  last one, finished, with a finding that is written. */
+export function writeShip(): Job {
+  if (!job || job.kind !== "ship" || !job.ship || shipping?.job !== job) throw new LessonRefused("There is no checked lesson to write. Check it first.");
+  if (job.running) throw new JobBusy("The check is still running.");
+  if (job.error || !job.verdict || !job.ship.writes) throw new LessonRefused(job.error || job.ship.says || "The check ended without a finding, so nothing is written.");
+  if (job.ship.written) return job;
+  job.ship.written = writeShipped(shipping.lesson, job.model, job.verdict);
+  return job;
 }
 
 /** Stop the check that is running. Nothing it had not finished is recorded. */

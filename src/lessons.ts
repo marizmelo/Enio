@@ -516,6 +516,96 @@ export function fitsLesson(request: string, lesson: Lesson): "whole" | "form" | 
   return null;
 }
 
+/* ------------------------------------------- other requests of its kind */
+
+const NUMBER = /\d+(?:[.,]\d+)?/g;
+
+/**
+ * Two more requests for a lesson whose one value is a number: its own
+ * sentence with another number. The one case where what to check on can be
+ * written with nobody asked, because which word is the value is not a
+ * guess (numberForm). The numbers are of the size of the lesson's own, so
+ * "45 percent" is not checked on 4,500.
+ */
+export function numberVariations(lesson: Lesson): string[] | null {
+  const bare: Lesson = { ...lesson, variations: [] };
+  if (!formsOf(bare).some((f) => f.numeric)) return null;
+  const found = [...lesson.task.matchAll(NUMBER)];
+  if (found.length !== 1 || !/^\d+$/.test(found[0]![0])) return null;
+  const own = Number(found[0]![0]);
+  const pool = own <= 10 ? [2, 7, 4, 9] : own <= 100 ? [30, 65, 10, 80] : null;
+  if (!pool) return null;
+  const at = found[0]!.index!;
+  return pool
+    .filter((n) => n !== own)
+    .slice(0, 2)
+    .map((n) => `${lesson.task.slice(0, at)}${n}${lesson.task.slice(at + found[0]![0].length)}`);
+}
+
+const QUOTED = /"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d/g;
+
+/** Made-up things to say, for a request that quotes what it says. */
+const OTHER_TEXTS = ["good morning", "see you at five", "thank you"];
+
+/**
+ * The same for a lesson whose request quotes one stretch of text that went
+ * into the calls ('write "hello"', and a step that types hello). The person
+ * put the marks round it, so which words are the value is theirs to have
+ * said and not a guess. Unlike a number this shows the lesson for nothing
+ * by itself: it is only what a check is offered on, and the check decides.
+ */
+export function quotedVariations(lesson: Lesson): string[] | null {
+  const found = [...lesson.task.matchAll(QUOTED)];
+  if (found.length !== 1) return null;
+  const whole = found[0]![0];
+  const own = inOrder(found[0]![1] ?? found[0]![2] ?? "");
+  if (own.length === 0) return null;
+  const at = found[0]!.index!;
+  const bare: Lesson = { ...lesson, variations: [] };
+  const made = OTHER_TEXTS.filter((t) => !sameWords(inOrder(t), own))
+    .map((t) => `${lesson.task.slice(0, at)}${whole[0]}${t}${whole[whole.length - 1]}${lesson.task.slice(at + whole.length)}`)
+    // Held to the rule every variation is: the stretch that differs is the
+    // lesson's value only when all of it went into the calls.
+    .filter((v) => formsOf({ ...bare, variations: [v] }).length > 0)
+    .slice(0, 2);
+  return made.length === 2 ? made : null;
+}
+
+/** Requests the harness can write for a lesson with nobody asked. */
+export const writtenVariations = (lesson: Lesson): string[] => numberVariations(lesson) ?? quotedVariations(lesson) ?? [];
+
+/** How many requests of its kind are taken from somebody else's list. */
+export const SIMILAR_KEPT = 2;
+
+/** The longest value such a request may put in the lesson's place, in
+ *  words: a form fits anything up to its longest value and two more. */
+const SIMILAR_WORDS = 8;
+
+/**
+ * Requests of a lesson's kind that somebody else wrote (a cloud model
+ * asked how, learn.ts), held to what the harness can tell: each is the
+ * lesson's own sentence with its value changed, and that value is one the
+ * lesson's calls used. Anything else is dropped with nothing said, because
+ * a request worded another way has no value anybody can point to. They are
+ * offered for a check and show the lesson to nobody until it has run.
+ */
+export function heldSimilar(lesson: Lesson, said: unknown): string[] {
+  if (!Array.isArray(said)) return [];
+  const bare: Lesson = { ...lesson, variations: [] };
+  const kept: string[] = [];
+  for (const one of said.slice(0, 8)) {
+    if (typeof one !== "string") continue;
+    const text = neutralizeControlTokens(one.replace(/\s+/g, " ").trim());
+    if (!text || text.length > LESSON_LIMITS.task) continue;
+    if ([lesson.task, ...kept].some((known) => sameWords(inOrder(known), inOrder(text)))) continue;
+    const forms = formsOf({ ...bare, variations: [text] });
+    if (forms.length === 0 || forms.some((f) => f.longest > SIMILAR_WORDS)) continue;
+    kept.push(text);
+    if (kept.length === SIMILAR_KEPT) break;
+  }
+  return kept;
+}
+
 /* ----------------------------------------------------------------- shown */
 
 export interface Msg {

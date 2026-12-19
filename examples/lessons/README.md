@@ -17,8 +17,11 @@ fixtures/
 
 A file in this folder is text every install puts in front of its model.
 That is why the format is narrow, why a file that does not fit is refused
-whole and never mended, and why nothing here is written by Enio: the one
-thing that writes a lesson file is the bench's `--write-measured`.
+whole and never mended, and why no turn, tool or schedule of Enio's writes
+here. Two things write a lesson file, both the maintainer's and both after
+a check whose calls were printed to be read: the bench's
+`--write-measured`, and `enio lessons ship`, which makes a file of a
+lesson the maintainer already keeps.
 
 ## A lesson
 

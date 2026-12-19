@@ -52,10 +52,10 @@ VOICES = [
 ]
 
 WAKE = [
-    "Hey Enio", "Hello Enio", "Enio",
+    "Hey Enio", "Enio",
     "Hey Enio, what is the weather tomorrow?",
     "Enio, what time is it?",
-    "Hello Enio, add milk to my list",
+    "Hey Enio, add milk to my list",
 ]
 
 # The words a wake word is mistaken for, then speech that is nothing like it.

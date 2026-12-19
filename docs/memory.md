@@ -84,6 +84,21 @@ now also kept, and when the session is later summarised into memory, the
 summariser reads the fold plus the transcript's tail — so both ends of a long
 session reach its durable summary, instead of only the first part.
 
+## Remembering a reply
+
+**Remember this**, under a reply, turns the reply into up to five short
+facts and shows them to you before anything is kept. You can edit or drop
+any of them.
+
+Facts you keep in one press stay together. When a later message brings one
+of them up, the others it was saved with come with it, in the order they
+were saved, so a sentence is never recalled without the one that says who
+or what it is about. A sentence that opens with "he", "they", "it" or the
+like is joined to the sentence before it for the same reason.
+
+This holds for facts saved from now on. Facts saved earlier stay as single
+lines; to put some together, forget them and save the reply again.
+
 ## Forgetting
 
 Discarding a conversation asks what happens to the facts learned from it,

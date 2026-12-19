@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson } from "../http-util.js";
 import {
@@ -10,7 +11,34 @@ import {
 } from "../memory/store.js";
 import { distilFacts } from "../memory/distil.js";
 import { addExemplar } from "../memory/learning.js";
-import { graphView } from "../memory/traces.js";
+import { graphView, shownTurn } from "../memory/traces.js";
+import { builtinRecipes } from "../tools/desktop.js";
+import { listSavedRecipes } from "../plans.js";
+
+/**
+ * The script a reading ran, for the steps view. A trace keeps the name the
+ * model chose and not the script behind it, so this is the script as it is
+ * today, which the view says: a built-in's with the app it was asked for
+ * in the place the script takes it, a saved one's as stored now. Null for
+ * a name nothing has any more.
+ */
+function scriptOf(args: string | null): { script: string; kind: string; saved: boolean } | null {
+  let asked: { recipe?: unknown; app?: unknown };
+  try {
+    asked = JSON.parse(args ?? "") as typeof asked;
+  } catch {
+    return null;
+  }
+  const name = typeof asked?.recipe === "string" ? asked.recipe.trim() : "";
+  if (!name) return null;
+  const builtin = builtinRecipes().find((r) => r.name === name);
+  if (builtin) {
+    const app = typeof asked.app === "string" && asked.app.trim() ? asked.app.trim() : "";
+    return { script: app ? builtin.script.split("<app>").join(app) : builtin.script, kind: "applescript", saved: false };
+  }
+  const saved = listSavedRecipes().find((r) => r.name === name);
+  return saved ? { script: saved.script, kind: saved.kind, saved: true } : null;
+}
 import { listPreferences, removePreference } from "../memory/learning.js";
 import { forgetGap, listGaps } from "../memory/gaps.js";
 import { sourceLedger } from "../memory/sources-ledger.js";
@@ -67,6 +95,36 @@ export async function handle(
     return true;
   }
 
+  /**
+   * The steps behind one reply: what the turn called, with what, what came
+   * back and how long each took. The window's steps view; the inspector
+   * has had this and is a separate program most people never start. A
+   * POST because the question and the reply name the turn, and a person's
+   * words do not go in an address. Reads the trace and changes nothing.
+   */
+  if (req.method === "POST" && url.pathname === "/memory/steps") {
+    let body: { sessionId?: unknown; question?: unknown; reply?: unknown };
+    try {
+      body = JSON.parse((await readBody(req)) || "{}") as typeof body;
+    } catch {
+      sendJson(res, 400, { error: { message: "That request could not be read." } });
+      return true;
+    }
+    const turn = shownTurn(
+      typeof body.sessionId === "string" && body.sessionId ? body.sessionId : null,
+      String(body.question ?? ""),
+      String(body.reply ?? ""),
+    );
+    if (turn) {
+      const steps = turn.steps.map((step) =>
+        step.kind === "tool" && step.name === "mac_recipe" ? { ...step, ran: scriptOf(step.args) } : step,
+      );
+      sendJson(res, 200, { ...turn, steps });
+    }
+    else sendJson(res, 404, { error: { message: "There is no record of how that reply was made." } });
+    return true;
+  }
+
   if (req.method === "POST" && url.pathname === "/memory/distil") {
     const body = JSON.parse((await readBody(req)) || "{}") as {
       question?: string;
@@ -100,8 +158,13 @@ export async function handle(
     }
     const stored: string[] = [];
     const skipped: string[] = [];
+    // Kept together, recalled together (store.ts, withTheirGroups): the
+    // sentences of one reply are about one thing, and the second of them
+    // found alone is about nobody. One fact is not a group.
+    const group = facts.length > 1 ? `saved-${randomUUID()}` : undefined;
     for (const fact of facts) {
       const r = await rememberFact(fact, {
+        group,
         pinned: body.pinned === true,
         sessionId: typeof body.sessionId === "string" ? body.sessionId : undefined,
         source: "user",

@@ -4,9 +4,10 @@ import { findSkill, loadSkills, type SkillSet } from "./skills.js";
 /**
  * Which skills actually get used, mined from the trace tables.
  *
- * Two signals feed it: read_skill tool steps (the model deciding a skill
- * applies) and skill_invoked harness steps (the user or an ability node
- * injecting one deliberately). Uses count DISTINCT turns, not rows -- the
+ * Three signals feed it: read_skill tool steps (the model deciding a skill
+ * applies), skill_invoked harness steps (the user or an ability node
+ * injecting one deliberately) and skill_attached ones (the harness, from
+ * the skill's own words in the message). Uses count DISTINCT turns, not rows -- the
  * `file` parameter fires several read_skill calls inside one turn, and
  * counting rows inflated a single use three- or four-fold.
  *
@@ -37,7 +38,7 @@ export function skillUsage(set: SkillSet = loadSkills()): {
       `SELECT s.turn_id AS turnId, s.kind, s.args, s.output, t.started_at AS at
        FROM turn_steps s JOIN turns t ON t.id = s.turn_id
        WHERE (s.kind = 'tool' AND s.name = 'read_skill')
-          OR (s.kind = 'harness' AND s.name = 'skill_invoked')`,
+          OR (s.kind = 'harness' AND s.name IN ('skill_invoked', 'skill_attached'))`,
     )
     .all() as Array<{
     turnId: number;
@@ -82,7 +83,8 @@ export function skillUsage(set: SkillSet = loadSkills()): {
       continue; // an unreadable step attributes nothing rather than guessing
     }
     if (row.kind === "harness") {
-      const names = Array.isArray(args.names) ? args.names : [];
+      // An invoked step lists its skills; an attached one is one skill.
+      const names = Array.isArray(args.names) ? args.names : typeof args.name === "string" ? [args.name] : [];
       for (const name of names) attribute(String(name), row.turnId, row.at, false);
     } else {
       const missed = (row.output ?? "").startsWith("No skill named");

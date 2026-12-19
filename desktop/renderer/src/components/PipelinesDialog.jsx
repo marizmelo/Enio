@@ -74,6 +74,8 @@ import { clearSchedule, listTasks, setSchedule } from "@/lib/tasks";
 import { DAY_NAMES, composeSchedule, describeSchedule, parseSchedule } from "@/lib/schedule";
 import { RecipesPanel } from "@/components/RecipesPanel";
 import { ComputerStepPanel, stopComputerWrites } from "@/components/ComputerStepPanel";
+import { RunPanel } from "@/components/RunPanel";
+import { leftWaiting, newRun, runFromRecord, runReducer, tookBack as runTookBack } from "@/lib/run-view";
 
 const ICONS = {
   "pencil-line": PencilLine,
@@ -260,9 +262,14 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   // From run_started: which id to stop, and which run a save should adopt.
   const [stopTarget, setStopTarget] = useState(null);
   const [lastRunId, setLastRunId] = useState(null);
-  // File paths the run produced, so "where did my document go" has an answer
-  // on the same screen that made it.
-  const [artifacts, setArtifacts] = useState([]);
+  // The run the panel under the canvas shows (lib/run-view.js): the one
+  // in flight, the one that just ended, or a past one picked from the
+  // list. What each step said, made and left waiting is read there, so
+  // "where did my document go" and "where is the message it wrote" have
+  // an answer on the screen that ran it.
+  const [runShown, setRunShown] = useState(null);
+  const [pastRuns, setPastRuns] = useState([]);
+  const [runOpen, setRunOpen] = useState(true);
   // null = not asked yet, [] = asked and nothing found — the empty answer is
   // still an answer and deserves its own line.
   const [drafts, setDrafts] = useState(null);
@@ -305,6 +312,18 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     // Only an approved, reverted or added step asks for this; opening a
     // plan fits through the canvas's own first fit.
   }, [refit]);
+  // The canvas is given less room, or more, when the panel under it opens
+  // or shuts, and the canvas fits only when asked: without this a run's
+  // first effect was to push the steps it was running out of sight.
+  const panelUp = Boolean(runShown) && !planEdit;
+  useEffect(() => {
+    if (view !== "canvas") return undefined;
+    // On the next frame, when the layout has moved. The library queues a
+    // fit and makes it a frame or two later, with the size the canvas has
+    // by then.
+    const frame = requestAnimationFrame(() => flow.current?.fitView({ duration: 200, ...PLAN_FIT[planEdit ? 1 : 0] }));
+    return () => cancelAnimationFrame(frame);
+  }, [panelUp, runOpen]);
   const leaveCanvas = useCallback(() => {
     canvasToken.current += 1;
     // A script being written for a step of this canvas is for nobody now.
@@ -316,6 +335,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setChangeText("");
     setRevising(false);
     setStepTest(null);
+    // A run belongs to the canvas it ran on.
+    setRunShown(null);
+    setPastRuns([]);
   }, []);
   // pipelineId -> its auto-schedule task; user-named CLI tasks never land here.
   const [schedules, setSchedules] = useState({});
@@ -519,7 +541,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setName("");
     setHasRun(false);
     setLastRunId(null);
-    setArtifacts([]);
     setSelectedNode(null);
     leaveCanvas();
     setView("canvas");
@@ -549,7 +570,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     // here, and the save adopts the run so the automation is born vouched.
     setHasRun(Boolean(draft.runId));
     setLastRunId(draft.runId ?? null);
-    setArtifacts([]);
     setSelectedNode(null);
     leaveCanvas();
     setView("canvas");
@@ -835,7 +855,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       setName("");
       setHasRun(false);
       setLastRunId(null);
-      setArtifacts([]);
       setView("canvas");
     } catch (err) {
       setError(sending.current?.signal.aborted ? "Stopped. Nothing was drafted." : String(err?.message ?? err));
@@ -937,9 +956,12 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       setUndoing(false);
     }
     setNodes((ns) => ns.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, wrote: null, tookBack: said } } : n)));
+    setRunShown((r) => runTookBack(r, nodeId, said));
   };
 
   const onRunEvent = (event) => {
+    // The panel's account of the run, kept beside the rings on the canvas.
+    setRunShown((r) => runReducer(r, event, Date.now()));
     if (event.type === "run_started") {
       setStopTarget(event.pipelineId);
       setLastRunId(event.runId);
@@ -962,8 +984,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         );
       }
       if (event.type === "node_finished") {
-        const paths = (event.artifacts ?? []).map((a) => a.path).filter(Boolean);
-        if (paths.length) setArtifacts((prior) => [...prior, ...paths]);
         setNodes((ns) =>
           ns.map((n) =>
             n.id === event.nodeId
@@ -973,7 +993,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         );
       }
       if (event.type === "node_failed") {
-        setError(event.error);
+        // Why it failed is said at the step, in the panel. It was also a
+        // line over the canvas, which said it twice and pushed the canvas
+        // down under the steps it had just fitted.
         setNodes((ns) =>
           ns.map((n) =>
             n.id === event.nodeId ? { ...n, data: { ...n.data, reply: event.error } } : n,
@@ -986,13 +1008,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       if (event.status === "succeeded") {
         setCurrent((c) => (c?.id ? { ...c, vouched: true } : c));
       }
-      setFinale(
-        event.status === "succeeded"
-          ? "Done — every step finished."
-          : event.status === "cancelled"
-            ? "Stopped by you — nothing after the current step ran."
-            : "Stopped — a step failed.",
-      );
+      // How it ended is the panel's first line (runSummary).
     }
   };
 
@@ -1008,7 +1024,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setRunning(true);
     setFinale("");
     setError("");
-    setArtifacts([]);
+    setRunShown(newRun(Date.now()));
+    setRunOpen(true);
     // The row a step wrote last time goes with its status: its Undo is for
     // that run, and this one may write another.
     setNodes((ns) => ns.map((n) => ({ ...n, data: { ...n.data, status: null, wrote: null, tookBack: "" } })));
@@ -1021,7 +1038,34 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       setRunning(false);
       setStopTarget(null);
       refresh();
+      // The run just made joins the list the panel picks from. A draft's
+      // run is under no saved automation and is listed nowhere.
+      if (pipelineId) {
+        listRuns(pipelineId)
+          .then((runs) => setPastRuns(runs ?? []))
+          .catch(() => {});
+      }
     }
+  };
+
+  /** A step's rings and last output, laid over the canvas from a run. */
+  const overlayRun = (record) => {
+    setNodes((ns) =>
+      ns.map((n) => {
+        const r = (record?.nodeResults ?? []).find((x) => x.nodeId === n.id);
+        if (!r) return { ...n, data: { ...n.data, status: null, reply: "", wrote: null, tookBack: "" } };
+        const status = r.status === "finished" ? "finished" : r.status === "failed" ? "failed" : "skipped";
+        return { ...n, data: { ...n.data, status, reply: r.reply || r.error || "", wrote: r.wrote ?? null, tookBack: "" } };
+      }),
+    );
+  };
+  /** Another run picked in the panel: the canvas shows that one too. */
+  const pickRun = (id) => {
+    if (running) return;
+    const record = pastRuns.find((r) => r.id === id);
+    if (!record) return;
+    setRunShown(runFromRecord(record));
+    overlayRun(record);
   };
 
   const stop = async () => {
@@ -1053,7 +1097,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setName("");
     setHasRun(false);
     setLastRunId(null);
-    setArtifacts([]);
     setComposedFrom(draft.title);
     toFlow(draft.nodes, draft.edges);
     setSelectedNode(null);
@@ -1066,6 +1109,19 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     leaveCanvas();
     try {
       const pipeline = await getPipeline(summary.id);
+      // The execution log, read before the canvas is drawn: the latest
+      // run is laid over the canvas and written out in the panel under
+      // it, so opening an automation answers "what did it do last time"
+      // without running anything. Before, because the canvas fits its
+      // steps once, to the room it has when it is first drawn: with the
+      // panel arriving a moment later the steps were fitted to room the
+      // panel then took.
+      let runs = [];
+      try {
+        runs = (await listRuns(pipeline.id)) ?? [];
+      } catch {
+        /* no runs is not an error */
+      }
       // `app` is the app that owns it, when one does: its steps then stay
       // in that app (the palette and the step's App line read it).
       setCurrent({ id: pipeline.id, name: pipeline.name, vouched: summary.vouched === true, app: pipeline.app ?? null });
@@ -1073,38 +1129,21 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       setComposedFrom(pipeline.description ?? "");
       setHasRun(false);
       setLastRunId(null);
-      setArtifacts([]);
       toFlow(pipeline.nodes, pipeline.edges);
       setSelectedNode(null);
       setFinale("");
       setError("");
-      setView("canvas");
-      // The execution log: the latest run's statuses, replies and files are
-      // laid over the canvas, so opening a pipeline answers "what did it do
-      // last time" without re-running anything.
-      try {
-        const runs = await listRuns(pipeline.id);
-        const last = runs?.[0];
-        if (last?.nodeResults?.length) {
-          setFinale(
-            `Last run ${last.status} — ${new Date(last.startedAt).toLocaleString()}.`,
-          );
-          setNodes((ns) =>
-            ns.map((n) => {
-              const r = last.nodeResults.find((x) => x.nodeId === n.id);
-              if (!r) return n;
-              const status =
-                r.status === "finished" ? "finished" : r.status === "failed" ? "failed" : "skipped";
-              return { ...n, data: { ...n.data, status, reply: r.reply || r.error || "", wrote: r.wrote ?? null, tookBack: "" } };
-            }),
-          );
-          setArtifacts(
-            last.nodeResults.flatMap((r) => (r.artifacts ?? []).map((a) => a.path).filter(Boolean)),
-          );
-        }
-      } catch {
-        /* no runs is not an error */
+      setPastRuns(runs);
+      const last = runs[0];
+      if (last) {
+        // Shut unless that run left a message to send: the canvas is what
+        // was opened, and one line says how the run went.
+        const shown = runFromRecord(last);
+        setRunShown(shown);
+        setRunOpen(leftWaiting(shown));
+        overlayRun(last);
       }
+      setView("canvas");
     } catch (err) {
       setError(String(err?.message ?? err));
     }
@@ -1233,14 +1272,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
 
         {error && <p className="shrink-0 text-xs text-destructive">{error}</p>}
         {finale && <p className="shrink-0 text-xs text-muted-foreground">{finale}</p>}
-        {artifacts.length > 0 && (
-          <div className="shrink-0 text-[11px] text-muted-foreground">
-            Files this run produced:
-            {artifacts.map((p) => (
-              <code key={p} className="ml-1.5 rounded bg-muted px-1 py-0.5">{p}</code>
-            ))}
-          </div>
-        )}
 
         {view === "list" && tab === "recipes" && showRecipes ? (
           <RecipesPanel open={open && tab === "recipes"} />
@@ -1507,7 +1538,6 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                   setComposedFrom("");
                   setHasRun(false);
                   setLastRunId(null);
-                  setArtifacts([]);
                   setNodes([]);
                   setEdges([]);
                   setSelectedNode(null);
@@ -1696,7 +1726,12 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
               ))}
             </div>
 
-            <div className="min-h-0 min-w-40 flex-1 overflow-hidden rounded-md border">
+            {/* The canvas, and under it what the run did. A column of the
+                editor and not a window or a conversation of its own: a run
+                takes no input, and the edit, run, read loop stays on one
+                screen (RunPanel). */}
+            <div className="flex min-h-0 min-w-40 flex-1 flex-col gap-2">
+            <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
               <ReactFlow
                 // A plan's steps are rebuilt when one is moved or added, which
                 // drops the canvas's own selection: the panel went on editing
@@ -1738,6 +1773,32 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                 <Background gap={16} />
                 <Controls showInteractive={false} />
               </ReactFlow>
+            </div>
+            {!planEdit && runShown && (
+              <RunPanel
+                run={runShown}
+                runs={pastRuns}
+                onPick={pickRun}
+                total={nodes.length}
+                titleOf={(id) => {
+                  const node = nodes.find((n) => n.id === id);
+                  return node ? (byId.get(node.data.abilityId)?.title ?? node.data.abilityId) : null;
+                }}
+                agentOf={(id) => {
+                  const node = nodes.find((n) => n.id === id);
+                  return node ? (byId.get(node.data.abilityId)?.agent ?? null) : null;
+                }}
+                selected={selectedNode}
+                onSelect={(id) => {
+                  setPaletteNote("");
+                  setSelectedNode(id);
+                }}
+                onUndo={takeBack}
+                busy={running || undoing}
+                open={runOpen}
+                onToggle={() => setRunOpen((o) => !o)}
+              />
+            )}
             </div>
 
             <div

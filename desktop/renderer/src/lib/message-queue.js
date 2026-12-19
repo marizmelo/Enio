@@ -38,7 +38,10 @@ export function queueReducer(state, action) {
       const text = String(action.text ?? "").trim();
       if (!text || isFull(state)) return state;
       const seq = state.seq + 1;
-      return { ...state, seq, items: [...state.items, { id: `q${seq}`, text }] };
+      // The camera's picture as it was when the message was sent, when the
+      // camera was on: it goes with the message, whenever that goes.
+      const seen = typeof action.seen === "string" && action.seen ? { seen: action.seen } : {};
+      return { ...state, seq, items: [...state.items, { id: `q${seq}`, text, ...seen }] };
     }
     case "took":
     case "remove": {

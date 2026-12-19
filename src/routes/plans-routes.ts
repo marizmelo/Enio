@@ -3,6 +3,8 @@ import { readBody, sendJson } from "../http-util.js";
 import { desktopEnabled } from "../tools/desktop.js";
 import { onScreen } from "../hidden-screen.js";
 import { revisePlan } from "../revise.js";
+import { keepFromScript } from "../lesson-store.js";
+import { currentModelId } from "../model-settings.js";
 import {
   againPlan,
   approvePlan,
@@ -268,7 +270,13 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
 
       const outcome = await approvePlan(plan, { saveAs, safe: body.safe === true });
       // What ran, said in the conversation it was proposed in (plans.ts).
-      sendJson(res, 200, { ...outcome, reply: recordPlanOutcome(plan, outcome), sessionId: plan.sessionId });
+      const reply = recordPlanOutcome(plan, outcome);
+      // Saved as a script, it is kept as an example as well, so the same
+      // sentence with another number is not begun from nothing
+      // (lesson-store.ts, keepFromScript). Only a plan the model wrote for
+      // the request: what the harness compiled is for that one time.
+      const example = outcome.savedAs && !plan.source ? keepFromScript(getPlan(plan.id) ?? plan, currentModelId()) : undefined;
+      sendJson(res, 200, { ...outcome, reply, sessionId: plan.sessionId, ...(example ? { example } : {}) });
     } finally {
       running.delete(plan.id);
     }
@@ -321,7 +329,11 @@ export async function handle(req: IncomingMessage, res: ServerResponse, url: URL
       return true;
     }
     const given = greenlightPlan(greenMatch[1]!);
-    if (given.ok) sendJson(res, 200, given);
+    // The press that saves the steps as a safe script keeps them as an
+    // example too, by the rule a script saved from the sheet has.
+    const lit = given.ok && given.kind === "script" ? getPlan(greenMatch[1]!) : null;
+    const example = lit && !lit.source ? keepFromScript(lit, currentModelId()) : undefined;
+    if (given.ok) sendJson(res, 200, example ? { ...given, example } : given);
     else sendJson(res, /No such/.test(given.reason) ? 404 : 409, { error: { message: given.reason } });
     return true;
   }

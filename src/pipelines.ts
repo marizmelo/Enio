@@ -30,6 +30,7 @@ import { nothingToWrite, viewAccount } from "./tools/records.js";
 import { appsThatRun, ownerOf } from "./apps/owner.js";
 import { STEP_ACCOUNT, setConversationAccount, stepAccount, type Grant } from "./accounts.js";
 import { config, projectRoot } from "./config.js";
+import { draftView, getDraft, listDrafts, type Draft } from "./outbox.js";
 import { getDb } from "./memory/db.js";
 import { startSession } from "./memory/store.js";
 import { contextBudget } from "./model-settings.js";
@@ -222,6 +223,25 @@ function appOfStep(node: PipelineNode, owner: Owner | null): string {
   );
 }
 
+/**
+ * Why a step could not run as it stands, where that is known before any
+ * model is asked: a step in one of the person's apps whose own words do
+ * not settle which app. Null for every other step, and for one that would
+ * run. The same lookup the executor makes when the step's turn comes
+ * (appOfStep), asked early by the draft in a conversation (flow.ts): the
+ * composer has no way to say which app, so a draft holding such a step is
+ * a card that fails on Run.
+ */
+export function cannotRunAsDrafted(node: PipelineNode): string | null {
+  if (!IN_APP_STEPS.includes(node.abilityId)) return null;
+  try {
+    appOfStep(node, null);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
 /** The grant a step's ability is for, where it has one: what a chosen
  *  account must hold for the step to be able to do its job at all. */
 const STEP_GRANT: Record<string, Grant> = {
@@ -257,7 +277,19 @@ export interface NodeResult {
   /** The row this node wrote in an app, with what its Undo takes: a step
    *  in an app that told it something (apps/step-write.ts). */
   wrote?: Wrote;
+  /** The messages this node left waiting in the outbox, by id. A run has
+   *  no card of its own, so the run is where they are sent from: the
+   *  window's run panel draws one card for each (waitingFrom, below). */
+  messages?: string[];
+  /** How long the node took, in milliseconds. */
+  ms?: number;
 }
+
+/** Who started a run. Kept with the run so the list of past runs can say
+ *  which ones nobody was at. A closed list: anything else is stored as
+ *  nothing and shown as nothing. */
+export const RUN_STARTERS = ["window", "conversation", "schedule", "terminal"] as const;
+export type RunStarter = (typeof RUN_STARTERS)[number];
 
 export type RunEvent =
   // First out of the gate: tells the client which id to stop and which run
@@ -266,9 +298,12 @@ export type RunEvent =
   | { type: "node_started"; nodeId: string }
   | { type: "node_content"; nodeId: string; content: string }
   | { type: "node_tool"; nodeId: string; tool: string }
-  | { type: "node_finished"; nodeId: string; artifacts: Artifact[]; reply: string; wrote?: Wrote }
-  | { type: "node_failed"; nodeId: string; error: string }
-  | { type: "node_skipped"; nodeId: string }
+  // `messages` is what the step left waiting to be sent, as the cards
+  // that send them are drawn (draftView). A failed step carries them too:
+  // a message written before the step failed is still waiting.
+  | { type: "node_finished"; nodeId: string; artifacts: Artifact[]; reply: string; wrote?: Wrote; messages?: DraftCard[]; ms?: number }
+  | { type: "node_failed"; nodeId: string; error: string; messages?: DraftCard[]; ms?: number }
+  | { type: "node_skipped"; nodeId: string; reason?: string }
   | { type: "run_finished"; status: "succeeded" | "failed" | "cancelled"; runId: string };
 
 /* ------------------------------------------------------------- validation */
@@ -490,8 +525,14 @@ export interface PipelineRunRecord {
   startedAt: number;
   finishedAt: number | null;
   status: string;
+  /** Who started it (RUN_STARTERS), or null for a run from before that
+   *  was kept. */
+  startedBy: RunStarter | null;
   nodeResults: NodeResult[];
 }
+
+/** A waiting message as its card is drawn. */
+export type DraftCard = ReturnType<typeof draftView>;
 
 /**
  * The execution log: what each step actually replied and produced, straight
@@ -501,7 +542,7 @@ export interface PipelineRunRecord {
 export function listRuns(pipelineId: string, limit = 10): PipelineRunRecord[] {
   const rows = getDb()
     .prepare(
-      `SELECT id, started_at AS startedAt, finished_at AS finishedAt, status, node_results
+      `SELECT id, started_at AS startedAt, finished_at AS finishedAt, status, started_by AS startedBy, node_results
        FROM pipeline_runs WHERE pipeline_id = ? ORDER BY started_at DESC LIMIT ?`,
     )
     .all(pipelineId, limit) as Array<Record<string, unknown> & { node_results: string }>;
@@ -517,9 +558,32 @@ export function listRuns(pipelineId: string, limit = 10): PipelineRunRecord[] {
       startedAt: r.startedAt as number,
       finishedAt: (r.finishedAt as number) ?? null,
       status: r.status as string,
+      startedBy: (RUN_STARTERS as readonly string[]).includes(r.startedBy as string) ? (r.startedBy as RunStarter) : null,
       nodeResults,
     };
   });
+}
+
+/**
+ * Past runs as the window's run panel draws them: each step's waiting
+ * messages as cards, read from the outbox now.
+ *
+ * A run keeps only the ids. What a card shows is the stored message as it
+ * stands today (sent since, changed, discarded), and one that is gone is
+ * left out: a card drawn from what the run remembered would offer to send
+ * a message that no longer exists.
+ */
+export function runsShown(pipelineId: string, limit = 10): Array<Omit<PipelineRunRecord, "nodeResults"> & { nodeResults: Array<Omit<NodeResult, "messages"> & { messages?: DraftCard[] }> }> {
+  return listRuns(pipelineId, limit).map((run) => ({
+    ...run,
+    nodeResults: run.nodeResults.map(({ messages, ...rest }) => {
+      const cards = (Array.isArray(messages) ? messages : [])
+        .map((id) => (typeof id === "string" ? getDraft(id) : null))
+        .filter((d): d is NonNullable<typeof d> => d !== null)
+        .map(draftView);
+      return cards.length > 0 ? { ...rest, messages: cards } : rest;
+    }),
+  }));
 }
 
 /**
@@ -1391,6 +1455,9 @@ export async function runPipeline(
    *  in a thread): its session is then that conversation's, not one of its
    *  own in History. */
   parentSession: string | null = null,
+  /** Who started it, said by the caller: the executor cannot tell a press
+   *  in the window from a schedule. */
+  by: RunStarter | null = null,
 ): Promise<{ runId: string; status: "succeeded" | "failed" | "cancelled" }> {
   const valid = validatePipeline(pipeline.nodes, pipeline.edges);
   if (!valid.ok) throw new Error(valid.reason);
@@ -1406,8 +1473,8 @@ export async function runPipeline(
   const runId = randomUUID();
   const db = getDb();
   db.prepare(
-    `INSERT INTO pipeline_runs (id, pipeline_id, started_at, status) VALUES (?, ?, ?, 'running')`,
-  ).run(runId, pipeline.id, Date.now());
+    `INSERT INTO pipeline_runs (id, pipeline_id, started_at, status, started_by) VALUES (?, ?, ?, 'running', ?)`,
+  ).run(runId, pipeline.id, Date.now(), by && RUN_STARTERS.includes(by) ? by : null);
   emit({ type: "run_started", runId, pipelineId: pipeline.id });
 
   // One session for the whole run: every node's turn lands in the ordinary
@@ -1432,6 +1499,28 @@ export async function runPipeline(
     automation: pipeline.name === "(draft)" ? undefined : pipeline.name,
     conversationId: parentSession,
   });
+
+  /**
+   * The messages a step left waiting, read from the outbox when the step
+   * ends: still pending, written by this step (or by a step of the app it
+   * ran, whose key is this step's with theirs after it), since it began.
+   *
+   * Read at the end and not collected as the tool is called: a message
+   * the model wrote twice replaces its first, and the first is then not
+   * waiting. Filed where the turn filed them, which is the conversation
+   * for a run started from one. Never the step's failure: a run that
+   * cannot list its messages still ran.
+   */
+  const waitingFrom = (nodeId: string, since: number): Draft[] => {
+    try {
+      return listDrafts({ status: "pending", sessionId: parentSession ?? sessionId }).filter((d) => {
+        const key = d.origin?.key ?? "";
+        return d.origin?.kind === "automation" && (key === nodeId || key.startsWith(`${nodeId}:`)) && d.createdAt >= since;
+      });
+    } catch {
+      return [];
+    }
+  };
 
   /** What one step came to. */
   type Ran = { reply: string; artifacts: Artifact[]; sources: string[]; wrote?: Wrote };
@@ -1735,7 +1824,7 @@ export async function runPipeline(
           artifacts: [],
           error: "stopped by the user",
         });
-        emit({ type: "node_skipped", nodeId });
+        emit({ type: "node_skipped", nodeId, reason: "stopped by the user" });
         continue;
       }
 
@@ -1751,29 +1840,37 @@ export async function runPipeline(
           artifacts: [],
           error: "an earlier step failed",
         });
-        emit({ type: "node_skipped", nodeId });
+        emit({ type: "node_skipped", nodeId, reason: "an earlier step failed" });
         continue;
       }
 
       emit({ type: "node_started", nodeId });
 
       const into = flowedIn(upstream, (id) => results.get(id));
+      const began = Date.now();
       try {
         const ran =
           ability.id === APP_RUN
             ? await runWhatAppDoes(node, nodeId)
             : await runNode(node, ability, owner, nodeId, nodeId, into.text, into.files, into.sources);
-        results.set(nodeId, { nodeId, status: "finished", reply: ran.reply, artifacts: ran.artifacts, sources: ran.sources, ...(ran.wrote ? { wrote: ran.wrote } : {}) });
-        emit({ type: "node_finished", nodeId, artifacts: ran.artifacts, reply: ran.reply, ...(ran.wrote ? { wrote: ran.wrote } : {}) });
+        const waiting = waitingFrom(nodeId, began);
+        const ms = Date.now() - began;
+        const left = waiting.length > 0 ? { messages: waiting.map((d) => d.id) } : {};
+        results.set(nodeId, { nodeId, status: "finished", reply: ran.reply, artifacts: ran.artifacts, sources: ran.sources, ...(ran.wrote ? { wrote: ran.wrote } : {}), ...left, ms });
+        emit({ type: "node_finished", nodeId, artifacts: ran.artifacts, reply: ran.reply, ...(ran.wrote ? { wrote: ran.wrote } : {}), ...(waiting.length > 0 ? { messages: waiting.map(draftView) } : {}), ms });
       } catch (err) {
+        const waiting = waitingFrom(nodeId, began);
+        const ms = Date.now() - began;
         results.set(nodeId, {
           nodeId,
           status: "failed",
           reply: "",
           artifacts: [],
           error: (err as Error).message,
+          ...(waiting.length > 0 ? { messages: waiting.map((d) => d.id) } : {}),
+          ms,
         });
-        emit({ type: "node_failed", nodeId, error: (err as Error).message });
+        emit({ type: "node_failed", nodeId, error: (err as Error).message, ...(waiting.length > 0 ? { messages: waiting.map(draftView) } : {}), ms });
       }
     }
   } finally {
@@ -1864,7 +1961,7 @@ export function buildPipelineTools(registry: () => Registry): BuiltinTool[] {
           } else if (event.type === "node_skipped") {
             lines.push(`- step ${event.nodeId}: skipped`);
           }
-        });
+        }, null, "conversation");
         return (
           `Pipeline "${pipeline.name}" ${outcome.status === "succeeded" ? "finished" : "failed"}.\n` +
           lines.join("\n")
