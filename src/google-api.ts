@@ -295,6 +295,9 @@ async function mailSend(ctx: Ctx, a: Json): Promise<unknown> {
     ...(cc ? { cc } : {}),
     subject,
     text: String(a.body ?? ""),
+    // The outbox's drawing of the same body; with both, the message is
+    // built as the two forms a mail client chooses between.
+    ...(typeof a.html === "string" && a.html ? { html: a.html } : {}),
   });
   const raw = (built as unknown as { message: Buffer }).message.toString("base64url");
   const sent = await json(ctx, "Gmail", `${GMAIL}/messages/send`, { method: "POST", json: { raw } });

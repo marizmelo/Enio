@@ -20,6 +20,8 @@ const {
   activeProvider,
   buildWebTools,
   parseDuckDuckGo,
+  linksNamedIn,
+  addressesUnder,
 } = await import("./tools/web.js");
 
 const originalFetch = globalThis.fetch;
@@ -529,5 +531,206 @@ describe("duckduckgo results", () => {
 
   test("a page with no results parses to nothing rather than throwing", () => {
     assert.deepEqual(parseDuckDuckGo("<html><body>nope</body></html>", 5), []);
+  });
+});
+
+describe("a search the engine turned away", () => {
+  test("is said to be that, never 'no results', and is not sent again for a while", async () => {
+    // DuckDuckGo's page for a caller it takes for a bot: HTTP 202 and a
+    // puzzle. Read as results it was "No results for …", and a step asked
+    // for the day's news searched five more times and then said the date
+    // was outside what is available.
+    const web = await import("./tools/web.js");
+    const { config } = await import("./config.js");
+    const CHALLENGE =
+      '<html><body><div class="anomaly-modal__mask"><div class="anomaly-modal">Unfortunately, bots use DuckDuckGo too. ' +
+      "Please complete the following challenge to confirm this search was made by a human.</div></div></body></html>";
+    assert.equal(web.turnedAway(202, ""), true);
+    assert.equal(web.turnedAway(200, CHALLENGE), true);
+    assert.equal(web.turnedAway(200, "<table><tr><td><a href='https://example.com/' class='result-link'>Example</a></td></tr></table>"), false);
+    assert.equal(web.turnedAway(200, ""), false, "a page with nothing on it is no results, as before");
+
+    const kept = { searxng: config.searxngUrl, brave: config.braveApiKey, tavily: config.tavilyApiKey };
+    Object.assign(config, { searxngUrl: "", braveApiKey: "", tavilyApiKey: "" });
+    web.forgetTurnedAway();
+    let asked = 0;
+    globalThis.fetch = (async () => {
+      asked++;
+      return new Response(CHALLENGE, { status: 202 });
+    }) as typeof fetch;
+    try {
+      const search = buildWebTools().find((t) => t.name === "web_search")!;
+      const first = toolText(await search.run({ query: "top news today" }));
+      assert.ok(first.includes(web.SEARCH_TURNED_AWAY), first);
+      assert.doesNotMatch(first, /No results/);
+      assert.equal(asked, 1);
+      // The model's next try is answered the same way and reaches nobody:
+      // every search sent while turned away is a reason to stay so.
+      const second = toolText(await search.run({ query: "latest global news today" }));
+      assert.ok(second.includes(web.SEARCH_TURNED_AWAY));
+      assert.equal(asked, 1, "no second request");
+    } finally {
+      web.forgetTurnedAway();
+      Object.assign(config, { searxngUrl: kept.searxng, braveApiKey: kept.brave, tavilyApiKey: kept.tavily });
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("a search made in the agent's own browser", () => {
+  // The page's shape, cut down from one Bing answered with: a result whose
+  // address is wrapped, an advert, a result linked plainly, one that leads
+  // back into Bing, and a repeat.
+  const wrap = (url: string) => `https://www.bing.com/ck/a?!&&p=abc&ptn=3&u=a1${Buffer.from(url).toString("base64url")}&ntb=1`;
+  const PAGE =
+    `<ol id="b_results">` +
+    `<li class="b_algo"><h2><a href="${wrap("https://apnews.com/")}">Associated Press News: Breaking News</a></h2><div class="b_caption"><p>Stay informed with   top news\nfrom the AP.</p></div></li>` +
+    `<li class="b_ad"><h2><a href="https://ads.example/buy">Buy news today</a></h2><p>An advert.</p></li>` +
+    `<li class="b_algo"><h2><a href="https://www.cbsnews.com/">CBS News | Breaking News</a></h2><p class="b_lineclamp2">Top stories.</p></li>` +
+    `<li class="b_algo"><h2><a href="https://www.bing.com/news/search?q=top">More news on Bing</a></h2></li>` +
+    `<li class="b_algo"><h2><a href="${wrap("https://apnews.com/")}">AP again</a></h2></li>` +
+    `<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?u=zzNotAnAddress">Unreadable</a></h2></li>` +
+    `</ol>`;
+
+  test("its results are read off the page: addresses unwrapped, adverts and Bing's own links left out", async () => {
+    const web = await import("./tools/web.js");
+    assert.deepEqual(await web.parseBing(PAGE, 5), [
+      { title: "Associated Press News: Breaking News", url: "https://apnews.com/", snippet: "Stay informed with top news from the AP." },
+      { title: "CBS News | Breaking News", url: "https://www.cbsnews.com/", snippet: "Top stories." },
+    ]);
+    assert.equal((await web.parseBing(PAGE, 1)).length, 1);
+    assert.deepEqual(await web.parseBing("<html><body><li class='b_no'>There are no results</li></body></html>", 5), []);
+    assert.equal(web.unwrapBing(wrap("https://example.com/a?b=1&c=2")), "https://example.com/a?b=1&c=2");
+    assert.equal(web.unwrapBing("https://example.com/plain"), "https://example.com/plain");
+    // Only a web address comes out of a wrapped one.
+    assert.equal(web.unwrapBing(`https://www.bing.com/ck/a?u=a1${Buffer.from("javascript:alert(1)").toString("base64url")}`), "");
+    assert.equal(web.unwrapBing("https://www.bing.com/ck/a?u=zz"), "");
+  });
+
+  test("it is the default only where nothing is configured, and no suite opens a browser unasked", async () => {
+    const web = await import("./tools/web.js");
+    const { config } = await import("./config.js");
+    // This suite sets a SearXNG address, and that wins.
+    assert.equal(web.activeProvider(), "searxng");
+    const kept = { searxng: config.searxngUrl, brave: config.braveApiKey, tavily: config.tavilyApiKey, browser: config.searchBrowser };
+    try {
+      Object.assign(config, { searxngUrl: "", braveApiKey: "", tavilyApiKey: "" });
+      // Under the test runner the setting is off, whatever is installed.
+      assert.equal(config.searchBrowser, false);
+      assert.equal(web.activeProvider(), "duckduckgo");
+      Object.assign(config, { braveApiKey: "k", searchBrowser: true });
+      assert.equal(web.activeProvider(), "brave", "a configured provider comes first");
+    } finally {
+      Object.assign(config, { searxngUrl: kept.searxng, braveApiKey: kept.brave, tavilyApiKey: kept.tavily, searchBrowser: kept.browser });
+    }
+  });
+});
+
+describe("a front page read as its headlines", () => {
+  // Cut down from what outlets serve: menus, a video player, a picture's
+  // credit, a card with a kicker and a line of summary, a story named by a
+  // heading, one linked twice, another site's story.
+  const FRONT =
+    `<html><body>` +
+    `<nav><a href="/us">U.S.</a><a href="/politics">Politics</a><a href="/world/europe">Europe</a><a href="/about/terms-of-use-and-privacy-policy">Terms of use and our privacy policy for readers</a></nav>` +
+    `<a href="/videos/title-2599145">Catch up on today's headlines in under two minutes</a>` +
+    `<div class="card"><a href="/2026/12/19/us/school-community-aftermath"><span class="kicker">War update</span><span class="headline">A community gathers a week after the storm closed its only school</span></a>` +
+    `<p>Parents and teachers met on Friday to decide where four hundred children will study in January.</p></div>` +
+    `<a href="/2026/12/19/us/school-community-aftermath"><img alt=""><span>Tom Williams / CQ-Roll Call, Inc via Getty</span></a>` +
+    `<article><a href="https://www.example-news.com/world/ports-reopen-after-strike"><h3>Ports reopen after strike</h3></a></article>` +
+    `<a href="https://elsewhere.example/story/a-partner-site-story-with-a-long-headline-here">A partner site's story with a long headline here</a>` +
+    `<a href="/2026/12/19/us/school-community-aftermath">A community gathers a week after the storm closed its only school</a>` +
+    `<li><a href="/business/markets-close-higher-on-rate-hopes-2026-12-19">Markets close higher as traders bet on a rate cut in January</a></li>` +
+    `<li><a href="/science/a-comet-returns-after-eighty-years">A comet last seen eighty years ago returns this week</a></li>` +
+    `<li><a href="/health/clinics-extend-hours-for-winter">Clinics across the region extend their hours for the winter</a></li>` +
+    `</body></html>`;
+
+  test("stories with their addresses and the line under them; menus, players, credits and other sites left out", async () => {
+    const web = await import("./tools/web.js");
+    const heads = await web.headlinesOf(FRONT, "https://www.example-news.com/", 10);
+    assert.deepEqual(heads, [
+      {
+        text: "War update A community gathers a week after the storm closed its only school",
+        href: "https://www.example-news.com/2026/12/19/us/school-community-aftermath",
+        dek: "Parents and teachers met on Friday to decide where four hundred children will study in January.",
+      },
+      { text: "Ports reopen after strike", href: "https://www.example-news.com/world/ports-reopen-after-strike", dek: "" },
+      {
+        text: "Markets close higher as traders bet on a rate cut in January",
+        href: "https://www.example-news.com/business/markets-close-higher-on-rate-hopes-2026-12-19",
+        dek: "",
+      },
+      { text: "A comet last seen eighty years ago returns this week", href: "https://www.example-news.com/science/a-comet-returns-after-eighty-years", dek: "" },
+      { text: "Clinics across the region extend their hours for the winter", href: "https://www.example-news.com/health/clinics-extend-hours-for-winter", dek: "" },
+    ]);
+    assert.equal((await web.headlinesOf(FRONT, "https://www.example-news.com/", 2)).length, 2);
+    assert.deepEqual(await web.headlinesOf("<p>not a page of links</p>", "https://www.example-news.com/", 5), []);
+  });
+
+  test("a search for the day's news hands over the front pages' stories; any other search reads pages as before", async () => {
+    const web = await import("./tools/web.js");
+    const results = [
+      { url: "https://www.example-news.com/", title: "Example News | Breaking News", content: "front" },
+      { url: "https://refuses.example/", title: "Refuses", content: "front" },
+    ];
+    globalThis.fetch = (async (input: unknown) => {
+      const url = String(input);
+      if (url.startsWith("http://127.0.0.1:8888")) return new Response(JSON.stringify({ results }), { headers: { "content-type": "application/json" } });
+      // An outlet that turns a plain request away is passed over.
+      if (url.startsWith("https://refuses.example")) return new Response("no", { status: 403 });
+      return new Response(FRONT, { headers: { "content-type": "text/html" } });
+    }) as typeof fetch;
+    try {
+      const search = buildWebTools().find((t) => t.name === "web_search")!;
+      const news = toolText(await search.run({ query: "top news today" }));
+      assert.ok(news.includes(web.FRONT_PAGES_HEAD), news);
+      assert.match(news, /--- Example News — https:\/\/www\.example-news\.com\/\n- War update A community gathers/);
+      assert.match(news, /\n  https:\/\/www\.example-news\.com\/world\/ports-reopen-after-strike/);
+      assert.match(news, /\n  About it: Parents and teachers met on Friday/);
+      assert.doesNotMatch(news, /Terms of use|via Getty|elsewhere\.example/);
+      // A subject, and the page is read as a page.
+      const other = toolText(await search.run({ query: "ports strike news" }));
+      assert.ok(!other.includes(web.FRONT_PAGES_HEAD));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("where a page's headlines lead", () => {
+  const front = `<html><body>
+    <nav><a href="/">Home</a><a href="/europe">Europe</a><a href="/more">More from the newsroom today</a></nav>
+    <main>
+      <a href="/news/articles/abc123"><h2>Ships attacked in northern waters</h2><p>Concern has been growing across the continent.</p></a>
+      <a href="https://other.example/def456">Suspect identified in car bomb</a>
+      <a href="/news/articles/abc123">Ships attacked in northern waters</a>
+      <a href="javascript:void(0)">Open the menu of sections now</a>
+      <a href="/go?${"t=1&".repeat(60)}">A link whose address is all tracking</a>
+      <a href="/news/articles/later">A story further down the page</a>
+    </main></body></html>`;
+  const shown =
+    "Home\nEurope\nShips attacked in northern waters\nConcern has been growing across the continent.\n" +
+    "Suspect identified in car bomb\nOpen the menu of sections now\nA link whose address is all tracking";
+
+  test("a link is listed when its words stand in the text shown, with its whole address", async () => {
+    const links = await linksNamedIn(front, "https://news.example/news", shown, 6);
+    assert.deepEqual(links, [
+      { text: "Ships attacked in northern waters", href: "https://news.example/news/articles/abc123" },
+      { text: "Suspect identified in car bomb", href: "https://other.example/def456" },
+    ]);
+    // Not the menus (a word or two), not a link whose words the model was
+    // not shown, not a script, not an address too long to copy, and a story
+    // linked twice is listed once.
+  });
+
+  test("a few at most, and a page that will not parse is no links", async () => {
+    assert.equal((await linksNamedIn(front, "https://news.example/", shown, 1)).length, 1);
+    assert.deepEqual(await linksNamedIn("", "https://news.example/", shown, 6), []);
+    assert.deepEqual(await linksNamedIn(front, "not an address", shown, 6), []);
+    assert.equal(addressesUnder([]), "");
+    assert.match(
+      addressesUnder([{ text: "Ships attacked in northern waters", href: "https://news.example/a" }]),
+      /^\nAddresses for the lines above[^\n]*\n- Ships attacked in northern waters\n  https:\/\/news\.example\/a$/,
+    );
   });
 });

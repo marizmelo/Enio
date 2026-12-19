@@ -78,3 +78,59 @@ describe("describeSchedule", () => {
     }
   });
 });
+
+// The Schedule node of the Automations editor: the window's way to the
+// schedule an automation already had, drawn on the canvas. What breaks
+// quietly is a save that writes a schedule nobody chose, or deletes one.
+const { DEFAULT_SCHEDULE, SCHEDULE_NODE, firstSteps, scheduleNodeData, scheduleNodeLine, scheduleOnSave } = await import(LIB);
+
+describe("the Schedule node", () => {
+  test("a new one is daily at nine and is written on save", () => {
+    const data = scheduleNodeData(null);
+    assert.deepEqual(data.form, DEFAULT_SCHEDULE);
+    assert.equal(data.changed, true);
+    assert.deepEqual(scheduleOnSave(data, null), { set: "0 9 * * *" });
+    assert.doesNotMatch(scheduleNodeLine(data), /\*/);
+  });
+
+  test("one opened with its automation writes nothing until a picker is touched", () => {
+    const data = scheduleNodeData("30 8 * * 1-5");
+    assert.deepEqual(data.form, { repeat: "weekdays", time: "08:30", days: [1, 2, 3, 4, 5], dayOfMonth: 1 });
+    assert.equal(scheduleOnSave(data, "30 8 * * 1-5"), null);
+    const moved = { ...data, form: { ...data.form, time: "07:00" }, changed: true };
+    assert.deepEqual(scheduleOnSave(moved, "30 8 * * 1-5"), { set: "0 7 * * 1-5" });
+    // Touched and put back as it was: nothing to write.
+    assert.equal(scheduleOnSave({ ...data, changed: true }, "30 8 * * 1-5"), null);
+  });
+
+  test("a schedule from the terminal is kept as it is, and never shown as cron", () => {
+    const data = scheduleNodeData("*/5 * * * *");
+    assert.equal(data.changed, false);
+    assert.equal(scheduleNodeLine(data), "Custom schedule");
+    assert.equal(scheduleOnSave(data, "*/5 * * * *"), null);
+    // A picker touched replaces it with what the pickers say.
+    assert.deepEqual(scheduleOnSave({ ...data, changed: true }, "*/5 * * * *"), { set: "0 9 * * *" });
+  });
+
+  test("only a node the person took off the canvas clears a schedule", () => {
+    assert.equal(scheduleOnSave(null, "0 9 * * *"), null);
+    assert.equal(scheduleOnSave(null, "0 9 * * *", false), null);
+    assert.deepEqual(scheduleOnSave(null, "0 9 * * *", true), { clear: true });
+    assert.equal(scheduleOnSave(null, null, true), null);
+  });
+
+  test("a week with no day picked is said, not saved", () => {
+    const data = { form: { repeat: "weekly", time: "09:00", days: [], dayOfMonth: 1 }, cron: null, changed: true };
+    assert.match(scheduleOnSave(data, null)?.error ?? "", /at least one day/);
+    assert.equal(scheduleNodeLine(data), "Pick at least one day");
+  });
+
+  test("it is drawn joined to the steps a run starts with, and is no step's id", () => {
+    const nodes = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    assert.deepEqual(firstSteps(nodes, [{ source: "a", target: "b" }]), ["a", "c"]);
+    assert.deepEqual(firstSteps(nodes, []), ["a", "b", "c"]);
+    assert.deepEqual(firstSteps([], []), []);
+    // A step's id is "n…" (the editor's) or the composer's; never this.
+    assert.match(SCHEDULE_NODE, /^__/);
+  });
+});

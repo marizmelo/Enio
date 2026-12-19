@@ -1243,3 +1243,347 @@ test("a step's {{gaps}} expands to the most-asked open gaps, or says there are n
   const out = pipelines.expandPromptTokens("{{gaps}}");
   assert.match(out, /^1\. Halvorsen contract renewal — when\? \(asked 2 times\)\n2\. who owns the Tanaka account\? \(asked 1 time\)$/);
 });
+
+// The editor fills a step in from its template, and most templates open
+// with "@agent". Every reading of how a step opens was made on the prompt
+// whole, so a step typed in the editor was read as asking for nothing in
+// particular: found from the owner's Web search step, which searched for
+// "@researcher Search the web for …".
+test("a step's words are read without the template's address", () => {
+  const ability = (id: string) => abilities.ABILITIES.find((a) => a.id === id)!;
+  const words = (id: string, prompt: string) => pipelines.stepWords(prompt, ability(id));
+  assert.equal(words("calendar", "@planner Add lunch with Ana on Friday"), "Add lunch with Ana on Friday");
+  assert.equal(words("web-search", "@researcher Search the web for ragdoll cats"), "Search the web for ragdoll cats");
+  assert.equal(words("ask-bigger-model", "/ask-bigger-model @coder why is this slow"), "why is this slow");
+  assert.equal(words("develop-app", "  @coder: fix the test"), "fix the test");
+  // The person's own: an address that is nobody's, a path, a skill that
+  // is not the step's, a mention further in.
+  for (const [id, prompt] of [
+    ["read-email", "@ana wrote yesterday, find it"],
+    ["develop-app", "/tmp is full, clear it"],
+    ["develop-app", "/ask-bigger-model about this"],
+    ["read-email", "Write to @mail about the outage"],
+    ["prompt", "Say hello"],
+  ] as const) assert.equal(words(id, prompt), prompt, prompt);
+  // An address with nothing after it is left as typed.
+  assert.equal(words("develop-app", "@coder "), "@coder ");
+
+  // Each template with a request after it is read as the request alone is.
+  const read = (id: string, prompt: string) => {
+    const said = pipelines.stepWords(prompt, ability(id));
+    return {
+      work: pipelines.stepWork(ability(id), said).map((w) => w.tools.join("|")),
+      withheld: pipelines.stepWithheld(ability(id), said),
+    };
+  };
+  let checked = 0;
+  for (const [id, body] of [
+    ["calendar", "Add lunch with Ana on Friday at noon"],
+    ["develop-app", "Fix the failing test in the project"],
+    ["develop-app", "Explain why the test fails"],
+    ["control-mac", "Open Safari"],
+    ["read-email", "Write Ana a note that I will be late"],
+  ] as const) {
+    const lead = /^(?:[@/][\w-]+\s+)+/.exec(ability(id).promptTemplate)?.[0];
+    assert.ok(lead, `${id} has an address in its template`);
+    assert.deepEqual(read(id, lead + body), read(id, body), lead + body);
+    checked++;
+  }
+  assert.equal(checked, 5);
+  // And those readings are the ones that were being lost.
+  assert.ok(read("calendar", "@planner Add lunch on Friday").work.includes("add_event|add_todo"));
+  assert.deepEqual(read("develop-app", "@coder Explain why the test fails").withheld, ["write_file", "edit_file"]);
+  assert.deepEqual(read("control-mac", "@operator Open Safari").work, ["open_app"]);
+  assert.ok(read("read-email", "@mail Write Ana a note that I will be late").work.includes("send_email"));
+});
+
+test("executor: no step is shown what memory holds or handed the tool that searches it; the Search memory step reads it, and asks no model", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const { rememberFact, forgetFact } = await import("./memory/store.js");
+  const { runTurn } = await import("./agent.js");
+  const { startSession } = await import("./memory/store.js");
+  const registry = await buildRegistry();
+  // The owner's memory held a cup final from July; their daily briefing led with it.
+  const FACT = "Zorvania won the cup final news briefing in extra time.";
+  const draft = (nodes: Array<{ id: string; abilityId: string; prompt: string }>, edges: Array<{ from: string; to: string }> = []) => ({
+    id: `bare-${Math.random().toString(36).slice(2)}`,
+    name: "(draft)",
+    description: "",
+    nodes,
+    edges,
+    createdAt: Date.now(),
+    lastRunAt: null,
+  });
+  const shown = (asked: Array<{ last: string; system: string }>) => asked.map((a) => `${a.system}\n${a.last}`);
+  try {
+    globalThis.fetch = (async () => new Response("{}", { status: 503 })) as typeof fetch;
+    await rememberFact(FACT, { source: "user" });
+    // A pinned fact rides on every message of a conversation. Asked for something
+    // else, memory does not hand it on.
+    const PINNED = "Plorvax keeps bees.";
+    await rememberFact(PINNED, { source: "user", pinned: true });
+
+    // The test can see a fact when one is shown: a message in a conversation has it.
+    let asked = recordingModel([{ content: "It was played." }]);
+    await runTurn("Write a news briefing about the cup final", [], registry, startSession(), {}, { specialist: "generalist" });
+    assert.ok(shown(asked).some((text) => text.includes("Zorvania")));
+    assert.ok(asked[0]!.tools.includes("recall"));
+
+    // A first step, a step that was handed something, a step that reads the web, a
+    // step of the librarian's: none has the fact, the map of memory, or the tool.
+    asked = recordingModel(Array.from({ length: 8 }, () => ({ content: "The cup final was played." })));
+    await pipelines.runPipeline(
+      draft(
+        [
+          { id: "n1", abilityId: "prompt", prompt: "Write a news briefing about the cup final" },
+          { id: "n2", abilityId: "prompt", prompt: "Say the news briefing about the cup final again as a list" },
+        ],
+        [{ from: "n1", to: "n2" }],
+      ),
+      registry,
+      () => {},
+    );
+    await pipelines.runPipeline(draft([{ id: "n1", abilityId: "web-search", prompt: "the news briefing about the cup final" }]), registry, () => {});
+    await pipelines.runPipeline(draft([{ id: "n1", abilityId: "library", prompt: "the news briefing about the cup final" }]), registry, () => {});
+    assert.ok(asked.length >= 4, `asked ${asked.length}`);
+    for (const [i, text] of shown(asked).entries()) {
+      assert.ok(!text.includes("Zorvania"), text.slice(-300));
+      assert.ok(!text.includes("<memory>"));
+      assert.ok(!asked[i]!.tools.includes("recall"), asked[i]!.tools.join(","));
+    }
+
+    // The step that reads memory: the harness looks for the step's own words.
+    asked = recordingModel([{ content: "Briefing: the final was played." }]);
+    const events: RunEvent[] = [];
+    const outcome = await pipelines.runPipeline(
+      draft(
+        [
+          { id: "n1", abilityId: "search-memory", prompt: "@librarian Search memory for cup final news briefing" },
+          { id: "n2", abilityId: "prompt", prompt: "Write it up" },
+        ],
+        [{ from: "n1", to: "n2" }],
+      ),
+      registry,
+      (e) => events.push(e),
+    );
+    assert.equal(outcome.status, "succeeded");
+    const finished = events.filter((e) => e.type === "node_finished") as Array<Extract<RunEvent, { type: "node_finished" }>>;
+    assert.equal(
+      finished[0]!.reply,
+      `From Enio's memory, for "cup final news briefing". These were kept earlier and are not new findings.\n\nKept facts:\n- ${FACT}`,
+    );
+    // No model was asked for it, and the step after was handed it as material.
+    assert.equal(asked.length, 1);
+    assert.ok(asked[0]!.last.includes(FACT));
+
+    // With nothing to look for it fails and says so; with nothing found it says that and goes on.
+    const empty: RunEvent[] = [];
+    assert.equal((await pipelines.runPipeline(draft([{ id: "n1", abilityId: "search-memory", prompt: "@librarian Search memory for" }]), registry, (e) => empty.push(e))).status, "failed");
+    assert.match((empty.find((e) => e.type === "node_failed") as Extract<RunEvent, { type: "node_failed" }>).error, /does not say what to look for in memory/);
+    forgetFact(FACT);
+    forgetFact(PINNED);
+    const none: RunEvent[] = [];
+    assert.equal((await pipelines.runPipeline(draft([{ id: "n1", abilityId: "search-memory", prompt: "Search memory for qwzx plorb" }]), registry, (e) => none.push(e))).status, "succeeded");
+    assert.equal((none.find((e) => e.type === "node_finished") as Extract<RunEvent, { type: "node_finished" }>).reply, 'Nothing in memory matches "qwzx plorb".');
+
+    // What is looked for is the step's words without the words that say to look.
+    for (const [said, query] of [
+      ["Search memory for my sister's birthday", "my sister's birthday"],
+      ["search my memory for the lease.", "the lease"],
+      ["Look in memory for what Ana said", "what Ana said"],
+      ["What do I know about the offsite?", "the offsite"],
+      ["recall the offsite", "the offsite"],
+      ["the offsite", "the offsite"],
+      ["Search memory for", ""],
+    ] as const) {
+      assert.equal(pipelines.memoryQuery(said), query, said);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("executor: a Summarize step that was handed something has what it was not given named under its reply", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const registry = await buildRegistry();
+  const draft = (nodes: Array<{ id: string; abilityId: string; prompt: string }>, edges: Array<{ from: string; to: string }>) => ({
+    id: `stray-${Math.random().toString(36).slice(2)}`,
+    name: "(draft)",
+    description: "",
+    nodes,
+    edges,
+    createdAt: Date.now(),
+    lastRunAt: null,
+  });
+  try {
+    recordingModel([
+      // A first step was asked to write, and what it writes is its own.
+      { content: "Yolo County SPCA charges $250." },
+      // The step after it was handed that and added to it.
+      { content: "**Yolo County SPCA** charges $250, and Fluffington Rescue charges $975. See https://fluffington.example/fees" },
+      { content: "Nothing more." },
+    ]);
+    const events: RunEvent[] = [];
+    const outcome = await pipelines.runPipeline(
+      draft(
+        [
+          { id: "n1", abilityId: "prompt", prompt: "Name a rescue and its fee" },
+          { id: "n2", abilityId: "prompt", prompt: "Say it again as a list" },
+          { id: "n3", abilityId: "prompt", prompt: "Anything else?" },
+        ],
+        [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }],
+      ),
+      registry,
+      (e) => events.push(e),
+    );
+    assert.equal(outcome.status, "succeeded");
+    const finished = events.filter((e) => e.type === "node_finished") as Array<Extract<RunEvent, { type: "node_finished" }>>;
+    assert.equal(finished[0]!.reply, "Yolo County SPCA charges $250.", "a first step is not read: nothing flowed in");
+    // Left in, and named under it, after the line about the link.
+    assert.equal(
+      finished[1]!.reply,
+      "**Yolo County SPCA** charges $250, and Fluffington Rescue charges $975. See (link left out)\n\n" +
+        `${pipelines.linksLeftOut(1)}\n\n${pipelines.notGivenLine(["Fluffington Rescue", "$975"])}`,
+    );
+    // The third was handed the second's reply, its line included, and adds nothing.
+    assert.equal(finished[2]!.reply, "Nothing more.");
+    assert.match(pipelines.notGivenLine(["A"]), /^\[Not in anything this step was given: A\. It was left in/);
+    assert.match(pipelines.notGivenLine(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]), /: a, b, c, d, e, f, g, h, and 2 more\. They were left in/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("executor: a link a step was never given is taken out of its reply, and the reply says so", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const registry = await buildRegistry();
+  const given = "https://www.adoptapet.com/s/adopt-a-ragdoll/california/sacramento";
+  const made = "https://www.fluffbuddies.org/ragdolls";
+  const draft = {
+    id: `links-${Math.random().toString(36).slice(2)}`,
+    name: "(draft)",
+    description: "",
+    nodes: [
+      { id: "n1", abilityId: "prompt", prompt: `Name two rescues. One is listed at ${given}` },
+      { id: "n2", abilityId: "prompt", prompt: "List each with its link" },
+    ],
+    edges: [{ from: "n1", to: "n2" }],
+    createdAt: Date.now(),
+    lastRunAt: null,
+  };
+  try {
+    const asked = recordingModel([
+      { content: `Fluff Buddies and Adopt a Pet (${given}).` },
+      { content: `1. Fluff Buddies: ${made}\n2. Adopt a Pet: ${given}` },
+    ]);
+    const events: RunEvent[] = [];
+    const outcome = await pipelines.runPipeline(draft, registry, (e) => events.push(e));
+    assert.equal(outcome.status, "succeeded");
+    const finished = events.filter((e) => e.type === "node_finished") as Array<Extract<RunEvent, { type: "node_finished" }>>;
+    // The first step's link was in its own words: untouched, and no note.
+    assert.equal(finished[0]!.reply, `Fluff Buddies and Adopt a Pet (${given}).`);
+    // The second was given one address by the step before and wrote two.
+    assert.equal(
+      finished[1]!.reply,
+      `1. Fluff Buddies: (link left out)\n2. Adopt a Pet: ${given}\n\n${pipelines.linksLeftOut(1)}`,
+    );
+    assert.doesNotMatch(finished[1]!.reply, /fluffbuddies\.org/);
+    assert.equal(asked.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("executor: a run can start at one step, with what an earlier run left of the steps before it; it does not vouch for the automation", async () => {
+  const { buildRegistry } = await import("./tools/index.js");
+  const { getDb } = await import("./memory/db.js");
+  const registry = await buildRegistry();
+  const nodes = [
+    { id: "n1", abilityId: "prompt", prompt: "Name a colour" },
+    { id: "n2", abilityId: "prompt", prompt: "Say the colour again" },
+    { id: "n3", abilityId: "prompt", prompt: "Say the colour once more" },
+  ];
+  const edges = [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }];
+  const saved = pipelines.savePipeline({ name: `from-step-${Math.random().toString(36).slice(2)}`, description: "", nodes, edges });
+  const other = pipelines.savePipeline({ name: `from-step-other-${Math.random().toString(36).slice(2)}`, description: "", nodes, edges });
+  const stored = (runId: string) =>
+    JSON.parse((getDb().prepare(`SELECT node_results AS r FROM pipeline_runs WHERE id = ?`).get(runId) as { r: string }).r) as Array<{ nodeId: string; status: string; reply: string; carried?: boolean }>;
+  try {
+    // Nothing has run: only the first step can be started from.
+    recordingModel([]);
+    await assert.rejects(pipelines.runPipeline(saved, registry, () => {}, null, "window", { nodeId: "n2" }), /has no output from the last run/);
+    await assert.rejects(pipelines.runPipeline(saved, registry, () => {}, null, "window", { nodeId: "nope" }), /not in this automation/);
+
+    // A whole run in which the second step fails: the model server refuses its request.
+    let n = 0;
+    const real = recordingModel([{ content: "teal is the colour." }]);
+    const scripted = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown, init?: unknown) => {
+      if (/chat\/completions/.test(String(url)) && ++n > 1) return new Response("no", { status: 500 });
+      return scripted(url as never, init as never);
+    }) as typeof fetch;
+    const first = await pipelines.runPipeline(saved, registry, () => {}, null, "window");
+    assert.equal(first.status, "failed");
+    assert.equal(real.length, 1);
+    assert.equal(pipelines.hasSuccessfulRun(saved.id), false);
+
+    // The third step cannot start from that run: the step that feeds it did not finish.
+    recordingModel([]);
+    await assert.rejects(
+      pipelines.runPipeline(saved, registry, () => {}, null, "window", { nodeId: "n3", runId: first.runId }),
+      /"Summarize" step before this one has no output/,
+    );
+    // Nor from a run of another automation, or one that is not kept.
+    await assert.rejects(pipelines.runPipeline(other, registry, () => {}, null, "window", { nodeId: "n2", runId: first.runId }), /another automation's/);
+    await assert.rejects(
+      pipelines.runPipeline(saved, registry, () => {}, null, "window", { nodeId: "n2", runId: "00000000-0000-0000-0000-000000000000" }),
+      /is not kept/,
+    );
+    assert.equal(pipelines.pipelineIsRunning(saved.id), false);
+
+    // Started at the second step: the first is not run again, and what it said flows in.
+    let asked = recordingModel([{ content: "the colour is teal." }, { content: "teal." }]);
+    const events: RunEvent[] = [];
+    const second = await pipelines.runPipeline(saved, registry, (e) => events.push(e), null, "window", { nodeId: "n2", runId: first.runId });
+    assert.equal(second.status, "succeeded");
+    assert.equal(asked.length, 2);
+    assert.ok(asked[0]!.last.includes("Say the colour again"));
+    assert.ok(asked[0]!.last.includes("teal is the colour."), asked[0]!.last);
+    assert.ok(!asked.some((a) => a.last.startsWith("Name a colour")));
+    assert.deepEqual(
+      events.filter((e) => e.type !== "node_content" && e.type !== "node_tool").map((e) => `${e.type}${"nodeId" in e ? `:${e.nodeId}` : ""}`),
+      ["run_started", "node_carried:n1", "node_started:n2", "node_finished:n2", "node_started:n3", "node_finished:n3", "run_finished"],
+    );
+    assert.equal((events[0] as { from?: string }).from, "n2");
+    const kept = stored(second.runId);
+    assert.deepEqual(kept.map((r) => [r.nodeId, r.status, r.carried === true]), [["n1", "finished", true], ["n2", "finished", false], ["n3", "finished", false]]);
+    assert.equal(kept[0]!.reply, "teal is the colour.");
+    assert.equal(pipelines.listRuns(saved.id)[0]!.from, "n2");
+    // Every step has now finished somewhere, and the automation has still not been seen to work whole.
+    assert.equal(pipelines.hasSuccessfulRun(saved.id), false);
+
+    // The next start can stand on that run: the first two are carried from it.
+    asked = recordingModel([{ content: "teal, once more." }]);
+    const third = await pipelines.runPipeline(saved, registry, () => {}, null, "window", { nodeId: "n3", runId: second.runId });
+    assert.equal(third.status, "succeeded");
+    assert.equal(asked.length, 1);
+    assert.ok(asked[0]!.last.includes("the colour is teal."));
+    assert.deepEqual(stored(third.runId).map((r) => r.carried === true), [true, true, false]);
+
+    // A whole run is what vouches.
+    recordingModel([{ content: "teal is the colour." }, { content: "the colour is teal." }, { content: "teal." }]);
+    const whole = await pipelines.runPipeline(saved, registry, () => {}, null, "window");
+    assert.equal(whole.status, "succeeded");
+    assert.equal(pipelines.listRuns(saved.id)[0]!.from, null);
+    assert.equal(pipelines.hasSuccessfulRun(saved.id), true);
+
+    // What a caller may send as `from`.
+    assert.deepEqual(pipelines.runFromOf({ nodeId: "n2", runId: first.runId }), { nodeId: "n2", runId: first.runId });
+    assert.deepEqual(pipelines.runFromOf({ nodeId: "n2" }), { nodeId: "n2" });
+    for (const bad of [null, "n2", [], {}, { nodeId: "" }, { nodeId: "n2", runId: "../x" }, { nodeId: 3 }]) assert.equal(pipelines.runFromOf(bad), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+    pipelines.deletePipeline(saved.id);
+    pipelines.deletePipeline(other.id);
+  }
+});

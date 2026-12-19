@@ -81,6 +81,7 @@ export const ROUTE_AREAS: Readonly<Record<string, string>> = {
   camera: "The agent's part of the window's camera switch: what a picture is read as now, and the vision model started when the camera is turned on and stopped when it is turned off. It takes no picture; the camera is the window's.",
   screen: "Where Enio works: on the person's screen or on a hidden screen of its own, what is on the hidden one, and Bring here.",
   files: "Stored files: a list, a delete, and a picture's bytes for a client with no bridge to the disk.",
+  sending: "Whether a person's Send works on this computer: the switch read, and set. Turning it on takes the main key; a device's key is refused. Nothing is sent from here.",
   devices: "Paired devices (a phone): the list, pairing one, removing one, and the address they are told. The main key only; a device's key is refused.",
   conversations: "Past conversations, their messages and attachments, and the account one uses.",
   projects: "Projects: making, changing, opening, attaching folders.",

@@ -415,9 +415,42 @@ card — if you edited it, your edit.
   know it signs "[Your Name]". That line is dropped before the message is
   shown; the sign-off stays, and the card is where you add a name.
 
-**Send works once `ENIO_EMAIL_SEND=1` is set.** Until then the message is
-written, shown, kept as a draft (and saved as a `.eml` file among your
-[assets](assets.md)), and the Send button says sending is switched off.
+**Send works once you turn sending on.** It is off on a new install. Turn
+it on under **Settings → Sending mail**, with **Turn sending on** on a
+waiting message's card, on a **Send email** step in the Automations editor,
+or with `enio sending on` in a terminal. Turning it on sends nothing: each
+message still waits for your own Send. The one exception is a mail step of an
+automation that you set to **Send without asking**
+([Automations](pipelines.md)): a run of it sends its message to the address
+written on that step, and only while sending is on. Until then the message is written,
+shown, kept as a draft (and saved as a `.eml` file among your
+[assets](assets.md)), and the card says sending is off. The switch is this
+computer's: it is not part of an export, and a paired phone cannot turn it
+on (it can turn it off). `ENIO_EMAIL_SEND`, when it is set, decides for that
+run and the switch says so.
+
+**A message arrives formatted.** Enio writes a message the way it writes a
+reply: `**bold**`, numbered lists, a web address on a line. When you press
+Send the message goes in two forms at once and the reader's mail app picks
+one: the message drawn, with bold as bold, a list as a list and an address
+as a link, and the same message as clean text with those marks taken off.
+No word is added or left out, and a `**` never arrives as typed. An account
+connected by script sends the drawn form only once its script knows how;
+until then it sends the clean text. If a sent message's card says it went
+as plain text, copy the script again under **Connections → Integrations**
+and deploy it as a new version in Apps Script. An account connected by
+sign-in, and SMTP, need nothing.
+
+A message's card shows it the way it will be read, with the formatting
+drawn. **Edit the text** shows the text it is written in, where `**` and
+`-` are the marks that become bold and lists; they are never sent as typed.
+
+**How a message was written** is kept with it and sent to nobody. A
+message's card has a line, "How this was written", that opens Enio's own
+notes: who wrote it and for what request, whether a step's message is the
+step before's own words, and anything Enio had noted under that step (a
+link it took out because nothing it was given held it). Those notes, and
+the "(link left out)" marks, are never in the message itself.
 `ENIO_EMAIL_ALLOWED_TO` limits who a message may go to; it is checked on every
 address in To and Cc, when the message is written and again when it is sent.
 

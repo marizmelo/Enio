@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   Controls,
@@ -66,16 +66,28 @@ import {
   testPlanStep,
 } from "@/lib/pipelines";
 import { automationChanges, edgesDiffer, planChanges } from "@/lib/changes";
-import { APP_STEP_HINTS, appsForStep, automationsByKind, groupAbilities, namesApp, outsideApp, planGroups, unavailableWord } from "@/lib/palette";
+import { APP_STEP_HINTS, appsForStep, automationsByKind, groupAbilities, namesApp, outsideApp, planGroups, stepHint, stepPrompt, stepSaid, stepStart, unavailableWord } from "@/lib/palette";
+import { SEND_CHOICES, SUBJECT_CHARS, isSendChoice, sendMark, sendNote, subjectOf } from "../lib/step-send";
 import { listApps, listWriters, undoChange } from "@/lib/apps";
 import { CLOUD_CHANGED } from "@/lib/cloud";
 import { ChangeProposal } from "@/components/ChangeProposal";
 import { clearSchedule, listTasks, setSchedule } from "@/lib/tasks";
-import { DAY_NAMES, composeSchedule, describeSchedule, parseSchedule } from "@/lib/schedule";
+import {
+  DAY_NAMES,
+  SCHEDULE_NODE,
+  composeSchedule,
+  describeSchedule,
+  firstSteps,
+  parseSchedule,
+  scheduleNodeData,
+  scheduleNodeLine,
+  scheduleOnSave,
+} from "@/lib/schedule";
 import { RecipesPanel } from "@/components/RecipesPanel";
 import { ComputerStepPanel, stopComputerWrites } from "@/components/ComputerStepPanel";
-import { RunPanel } from "@/components/RunPanel";
-import { leftWaiting, newRun, runFromRecord, runReducer, tookBack as runTookBack } from "@/lib/run-view";
+import { RunPanel, StepText } from "@/components/RunPanel";
+import { getSending, setSending } from "@/lib/capabilities";
+import { cannotStartAt, leftWaiting, newRun, runFromRecord, runReducer, stepsFrom, tookBack as runTookBack } from "@/lib/run-view";
 
 const ICONS = {
   "pencil-line": PencilLine,
@@ -112,14 +124,57 @@ const STATUS_RING = {
  * the first line of its guidance. Ports are untyped visually — the wiring
  * rule (outputs ∩ inputs ≠ ∅) is enforced on connect and again server-side.
  */
-function AbilityNode({ data, selected }) {
+/** The kinds of step by id, for a canvas node: the library draws a node
+ *  from its data alone, and what a node shows of its prompt needs the
+ *  step's template (stepSaid). */
+const StepKinds = createContext(new Map());
+/** The cloud models a step can be set to, by id: a step drawn on the
+ *  canvas says where it sends, and the canvas is handed nothing else. */
+const StepModels = createContext(new Map());
+
+/**
+ * Starting a run at one step, for the button a step shows when it is
+ * pointed at: `start(id)` runs that step and the ones after it, `why(id)`
+ * is the reason it cannot (or ""), and `off` is true while nothing may be
+ * started. Null where the canvas runs nothing (a plan's steps, a canvas
+ * being handed back to a conversation).
+ */
+const StepRun = createContext(null);
+
+function AbilityNode({ id, data, selected }) {
   const Icon = ICONS[data.icon] ?? Sparkles;
+  const kinds = useContext(StepKinds);
+  const models = useContext(StepModels);
+  const stepRun = useContext(StepRun);
+  const why = stepRun ? stepRun.why(id) : "";
   return (
     <div
-      className={`w-44 rounded-lg border bg-background px-3 py-2 text-left shadow-sm ${
+      className={`group relative w-44 rounded-lg border bg-background px-3 py-2 text-left shadow-sm ${
         STATUS_RING[data.status] ?? ""
       } ${selected ? "border-foreground/40" : ""}`}
     >
+      {stepRun && !stepRun.off && (
+        // Shown when the step is pointed at, picked, or reached with the
+        // keyboard. `nodrag` keeps the press from starting a drag of the
+        // step. A step that cannot be started from says why when pressed:
+        // a dimmed button with no reason is a dead end.
+        <button
+          type="button"
+          className={`nodrag nopan absolute -right-2.5 -top-2.5 flex size-6 items-center justify-center rounded-full border bg-background shadow-sm transition-opacity hover:bg-muted focus-visible:opacity-100 group-hover:opacity-100 ${
+            selected ? "opacity-100" : "opacity-0"
+          } ${why ? "text-muted-foreground" : ""}`}
+          aria-label="Run from this step"
+          aria-disabled={why ? true : undefined}
+          title={why || "Run from this step: it and the steps after it run. The steps before it keep the output shown."}
+          onClick={(e) => {
+            e.stopPropagation();
+            stepRun.start(id);
+          }}
+          data-testid="step-run-from"
+        >
+          <Play className="size-3" />
+        </button>
+      )}
       <Handle type="target" position={Position.Left} className="!bg-muted-foreground" />
       <div className="flex items-center gap-1.5">
         {data.status === "running" ? (
@@ -131,8 +186,24 @@ function AbilityNode({ data, selected }) {
       </div>
       <p className="mt-1 line-clamp-2 text-[10px] leading-tight text-muted-foreground">
         {data.computerApp ? `${data.computerApp}: ` : ""}
-        {data.prompt}
+        {stepSaid(kinds.get(data.abilityId), data.prompt).words}
       </p>
+      {sendMark(data.send) ? (
+        // Said on the step itself: a run of this one sends mail, or tells
+        // the person, with nobody opening a panel to find that out.
+        <p className="mt-1 flex items-center gap-1 text-[10px] font-medium leading-tight" data-testid="step-send-mark">
+          <ArrowUpRight className="size-3 shrink-0" />
+          <span className="truncate">{sendMark(data.send)}</span>
+        </p>
+      ) : null}
+      {data.model ? (
+        // Said on the step itself: this one leaves the computer every
+        // time it runs, and nobody opens a panel to find that out.
+        <p className="mt-1 flex items-center gap-1 text-[10px] font-medium leading-tight" data-testid="step-sends">
+          <ArrowUpRight className="size-3 shrink-0" />
+          <span className="truncate">Sends to {models.get(data.model)?.name ?? "a cloud model"}</span>
+        </p>
+      ) : null}
       <Handle type="source" position={Position.Right} className="!bg-muted-foreground" />
     </div>
   );
@@ -199,7 +270,45 @@ const planEdges = (nodes) =>
 const PLAN_CHANGES = new Set(["select", "dimensions"]);
 const planSteps = (nodes) => nodes.map((n) => ({ summary: n.data.summary, script: n.data.script, kind: n.data.kind }));
 
-const nodeTypes = { ability: AbilityNode, script: ScriptNode };
+/**
+ * When the automation runs by itself. Drawn on the canvas, and not a step:
+ * it is held apart from the steps (`schedNode`), never saved or run with
+ * them, and what it holds is written as the automation's schedule when
+ * the automation is saved (lib/schedule.js).
+ */
+function ScheduleNode({ data, selected }) {
+  return (
+    <div
+      data-testid="schedule-node"
+      className={`w-44 rounded-lg border border-dashed bg-background px-3 py-2 text-left shadow-sm ${
+        selected ? "border-foreground/40" : ""
+      }`}
+    >
+      <div className="flex items-center gap-1.5">
+        <Clock className="size-3.5 shrink-0" />
+        <span className="truncate text-xs font-medium">Schedule</span>
+      </div>
+      <p className="mt-1 line-clamp-2 text-[10px] leading-tight text-muted-foreground">{scheduleNodeLine(data)}</p>
+      <Handle type="source" position={Position.Right} isConnectable={false} className="!bg-muted-foreground" />
+    </div>
+  );
+}
+
+/** The Schedule node placed left of the steps it starts. */
+const scheduleFlowNode = (stepNodes, data) => {
+  const placed = stepNodes.filter((n) => n.position);
+  return {
+    id: SCHEDULE_NODE,
+    type: "schedule",
+    position: {
+      x: (placed.length ? Math.min(...placed.map((n) => n.position.x)) : 0) - 240,
+      y: placed.length ? Math.min(...placed.map((n) => n.position.y)) : 0,
+    },
+    data,
+  };
+};
+
+const nodeTypes = { ability: AbilityNode, script: ScriptNode, schedule: ScheduleNode };
 
 function agoShort(ts) {
   if (!ts) return null;
@@ -228,6 +337,8 @@ function layout(nodes, edges) {
 
 /** The steps that use a connected account, and so can be told whose. */
 const ACCOUNT_STEPS = new Set(["read-email", "send-email", "calendar"]);
+/** The steps that write a message for the person to send. */
+const MESSAGE_STEPS = new Set(["send-email", "read-email"]);
 
 /** Steps handed back to the card they came from, or word that a save kept
  *  the card's run. From the editor's own window the card is in another
@@ -244,6 +355,10 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   const [nodes, setNodes] = useState([]);
   const [edges, setEdges] = useState([]);
   const [selectedNode, setSelectedNode] = useState(null);
+  // The Schedule node, when the canvas has one, and whether the person
+  // took one off this canvas (which is what clears a schedule on save).
+  const [schedNode, setSchedNode] = useState(null);
+  const [schedGone, setSchedGone] = useState(false);
   const [prompt, setPrompt] = useState("");
   // Inline, not window.prompt(): Electron does not implement prompt(), and
   // the throw happened outside every catch — Save and Run silently did
@@ -262,6 +377,25 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   // From run_started: which id to stop, and which run a save should adopt.
   const [stopTarget, setStopTarget] = useState(null);
   const [lastRunId, setLastRunId] = useState(null);
+  // Whether a person's Send works on this computer, for the note on a
+  // step that writes a message. Read when the editor opens and again when
+  // the switch is pressed anywhere (a card, Settings).
+  const [sendSwitch, setSendingNow] = useState(null);
+  const [sendingBusy, setSendingBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    const look = () => getSending().then((s) => alive && setSendingNow(s));
+    look();
+    window.addEventListener("enio:sending-changed", look);
+    return () => {
+      alive = false;
+      window.removeEventListener("enio:sending-changed", look);
+    };
+  }, [open]);
+  // Whether the run under way was started at a later step. A ref: the
+  // run's events are heard by a function made when the run began.
+  const partRun = useRef(false);
   // The run the panel under the canvas shows (lib/run-view.js): the one
   // in flight, the one that just ended, or a past one picked from the
   // list. What each step said, made and left waiting is read there, so
@@ -326,6 +460,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   }, [panelUp, runOpen]);
   const leaveCanvas = useCallback(() => {
     canvasToken.current += 1;
+    setSchedNode(null);
+    setSchedGone(false);
     // A script being written for a step of this canvas is for nobody now.
     stopComputerWrites();
     setPaletteNote("");
@@ -408,7 +544,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       .catch(() => setOwnApps([]));
   }, [open]);
   // "chat" is the launcher's tile for a plain conversation; as a step it is Prompt.
-  const palette = abilities.filter((a) => a.id !== "chat");
+  const palette = abilities.filter((a) => a.id !== "chat" && !a.paletteHidden);
 
   const refresh = useCallback(() => {
     listPipelines().then(setSaved).catch(() => setSaved([]));
@@ -509,6 +645,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
             account: n.account,
             app: n.app,
             view: n.view,
+            model: n.model,
+            send: n.send,
+            subject: n.subject,
             // A step in an app on this computer: which app, and the
             // scripts that were written and tried for it.
             computerApp: n.computerApp,
@@ -591,6 +730,13 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         // automation: there the step is in that app, whatever it says.
         ...(n.data.app && !current?.app ? { app: n.data.app } : {}),
         ...(n.data.view ? { view: n.data.view } : {}),
+        // The cloud model a Summarize step is set to. Never for an app's
+        // own automation, whose steps stay on this computer.
+        ...(n.data.model && !current?.app ? { model: n.data.model } : {}),
+        // What becomes of a mail step's message, when the person said.
+        ...(isSendChoice(n.data.send) && MESSAGE_STEPS.has(n.data.abilityId) ? { send: n.data.send } : {}),
+        // The subject the person gave the step's message, as one line.
+        ...(subjectOf(n.data.subject) && MESSAGE_STEPS.has(n.data.abilityId) ? { subject: subjectOf(n.data.subject) } : {}),
         ...(n.data.computerApp ? { computerApp: n.data.computerApp } : {}),
         // The scripts as the panel holds them, and nothing the panel keeps
         // beside them: whether one is being tried is not part of the step.
@@ -794,6 +940,11 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
   // cloud model is never asked by Compose alone: the press shows what
   // would be sent, and Send is the press that sends it.
   const [writer, setWriter] = useState(null);
+  // Enio's own model as it is named now, and the cloud models that hold a
+  // key: what a Summarize step's Model menu lists.
+  const [ownModel, setOwnModel] = useState("");
+  const [stepModels, setStepModels] = useState([]);
+  const stepModelsById = useMemo(() => new Map(stepModels.map((m) => [m.id, m])), [stepModels]);
   const [outgoing, setOutgoing] = useState(null);
   const sending = useRef(null);
   const [asking, setAsking] = useState(false);
@@ -802,7 +953,12 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     let on = true;
     const read = () =>
       listWriters().then(
-        ({ authors, current }) => on && setWriter(authors.find((a) => a.id === current && a.kind === "api") ?? null),
+        ({ authors, current }) => {
+          if (!on) return;
+          setWriter(authors.find((a) => a.id === current && a.kind === "api") ?? null);
+          setOwnModel(authors.find((a) => a.kind !== "api")?.model ?? "");
+          setStepModels(authors.filter((a) => a.kind === "api"));
+        },
         () => on && setWriter(null),
       );
     read();
@@ -890,12 +1046,30 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
           abilityId: ability.id,
           title: ability.title,
           icon: ability.icon,
-          prompt: ability.promptTemplate.replace("___", "").trim(),
+          prompt: stepStart(ability),
           status: null,
         },
       },
     ]);
   };
+
+  const addSchedule = () => {
+    setPaletteNote("");
+    // One per automation: picked again, the one that is there is shown.
+    setSchedNode(
+      (cur) => cur ?? scheduleFlowNode(nodes, scheduleNodeData(current?.id ? (schedules[current.id]?.schedule ?? null) : null)),
+    );
+    setSchedGone(false);
+    setSelectedNode(SCHEDULE_NODE);
+    setRefit((n) => n + 1);
+  };
+  const removeSchedule = () => {
+    setSchedNode(null);
+    setSchedGone(true);
+    setSelectedNode((cur) => (cur === SCHEDULE_NODE ? null : cur));
+  };
+  const patchSchedule = (patch) =>
+    setSchedNode((cur) => cur && { ...cur, data: { ...cur.data, form: { ...cur.data.form, ...patch }, changed: true } });
 
   const persist = async () => {
     const trimmed = name.trim();
@@ -918,13 +1092,36 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
         ...graph,
       });
       // Whose it is does not change with a save.
-      setCurrent((c) => ({ id: pipeline.id, name: pipeline.name, app: c?.app ?? null }));
+      // Whether it has been seen to work whole is kept across a save of the
+      // same automation: the agent still says so (hasSuccessfulRun), and a
+      // run started at a later step saves first and then vouches for
+      // nothing, which took "Save as skill" away until the editor reopened.
+      setCurrent((c) => ({ id: pipeline.id, name: pipeline.name, app: c?.app ?? null, ...(c?.id === pipeline.id && c?.vouched ? { vouched: true } : {}) }));
       setLastRunId(null);
       // A plan's run now vouches for this automation and for nothing else,
       // so its card stops offering it: a second Save there would pass "run
       // it once first" with no run behind it. A reopened card is told by
       // the agent instead (store.ts).
       if (adopting && draft?.id) toChat(windowed, "enio:flow-saved", { id: draft.id, runId: adopting });
+      // The Schedule node is written now, by the route the list's chip
+      // uses: a schedule belongs to a saved automation. The automation is
+      // saved either way; a schedule the agent refuses (no run that
+      // worked yet) is said, with the node left as it was.
+      const todo = scheduleOnSave(schedNode?.data ?? null, schedules[pipeline.id]?.schedule ?? null, schedGone);
+      if (todo?.error) setError(`Saved. ${todo.error}`);
+      else if (todo) {
+        try {
+          if (todo.set) {
+            await setSchedule(pipeline.id, todo.set);
+            setSchedNode((cur) => cur && { ...cur, data: { ...cur.data, cron: todo.set, changed: false } });
+          } else {
+            await clearSchedule(pipeline.id);
+            setSchedGone(false);
+          }
+        } catch (err) {
+          setError(`Saved, but the schedule was not ${todo.set ? "set" : "removed"}. ${String(err?.message ?? err)}`);
+        }
+      }
       refresh();
       return pipeline;
     } catch (err) {
@@ -964,7 +1161,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
     setRunShown((r) => runReducer(r, event, Date.now()));
     if (event.type === "run_started") {
       setStopTarget(event.pipelineId);
-      setLastRunId(event.runId);
+      // A run started at a later step is part of a run. It is not the one
+      // a save adopts as "seen to work": the last whole run stays that.
+      if (!event.from) setLastRunId(event.runId);
       return;
     }
     if (event.nodeId) {
@@ -1004,9 +1203,13 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       }
     }
     if (event.type === "run_finished") {
-      setHasRun(true);
-      if (event.status === "succeeded") {
-        setCurrent((c) => (c?.id ? { ...c, vouched: true } : c));
+      // Part of a run vouches for nothing (hasSuccessfulRun): the steps
+      // before it were not run.
+      if (!partRun.current) {
+        setHasRun(true);
+        if (event.status === "succeeded") {
+          setCurrent((c) => (c?.id ? { ...c, vouched: true } : c));
+        }
       }
       // How it ended is the panel's first line (runSummary).
     }
@@ -1014,24 +1217,52 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
 
   /** A saved pipeline runs by id (persisting edits first); an unsaved canvas
    *  runs as a draft — proving a flow works comes BEFORE naming it. */
-  const run = async () => {
+  /** Why a run cannot start at this step, or "". The agent decides; this
+   *  is its rule asked early so the step's button can say (run-view.js). */
+  // The canvas keeps its lines as source and target; the rule reads them
+  // as the automation does, from and to.
+  const links = edges.map((e) => ({ from: e.source, to: e.target }));
+  const whyNotFrom = (nodeId) => cannotStartAt(nodeId, links, runShown);
+
+  /**
+   * `startAt` is a step's id to start there: that step and the ones after
+   * it run, and the steps before it are not run again. What flows in from
+   * them is their output in the run the panel shows, which the agent reads
+   * from its own record of that run. Anything else (the Run button hands
+   * its click over) is the whole automation.
+   */
+  const run = async (startAt) => {
+    const startId = typeof startAt === "string" && nodes.some((n) => n.id === startAt) ? startAt : null;
+    const only = startId ? stepsFrom(startId, links) : null;
+    // The whole canvas from its one first step is the whole run.
+    const part = Boolean(only) && only.size < nodes.length;
+    if (part) {
+      const why = whyNotFrom(startId);
+      if (why) {
+        setError(why);
+        return;
+      }
+    }
+    const from = part ? { nodeId: startId, ...(runShown?.id ? { runId: runShown.id } : {}) } : null;
     let pipelineId = current?.id;
     if (pipelineId) {
       const pipeline = await persist();
       if (!pipeline) return;
       pipelineId = pipeline.id;
     }
+    partRun.current = part;
     setRunning(true);
     setFinale("");
     setError("");
-    setRunShown(newRun(Date.now()));
+    setRunShown(newRun(Date.now(), part ? startId : null, part ? only.size : 0));
     setRunOpen(true);
     // The row a step wrote last time goes with its status: its Undo is for
-    // that run, and this one may write another.
-    setNodes((ns) => ns.map((n) => ({ ...n, data: { ...n.data, status: null, wrote: null, tookBack: "" } })));
+    // that run, and this one may write another. A step that is not run
+    // again keeps what it shows, which is what the others start from.
+    setNodes((ns) => ns.map((n) => (part && !only.has(n.id) ? n : { ...n, data: { ...n.data, status: null, wrote: null, tookBack: "" } })));
     try {
-      if (pipelineId) await runPipeline(pipelineId, onRunEvent);
-      else await runDraft(fromFlow(), onRunEvent);
+      if (pipelineId) await runPipeline(pipelineId, onRunEvent, undefined, from);
+      else await runDraft({ ...fromFlow(), ...(from ? { from } : {}) }, onRunEvent);
     } catch (err) {
       setError(String(err?.message ?? err));
     } finally {
@@ -1130,6 +1361,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
       setHasRun(false);
       setLastRunId(null);
       toFlow(pipeline.nodes, pipeline.edges);
+      // Its schedule, when it has one, is on the canvas with its steps.
+      const sched = schedules[pipeline.id];
+      setSchedNode(sched ? scheduleFlowNode(pipeline.nodes, scheduleNodeData(sched.schedule)) : null);
       setSelectedNode(null);
       setFinale("");
       setError("");
@@ -1670,6 +1904,28 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                   {paletteNote}
                 </p>
               )}
+              {!planEdit && !fromChat && (
+                // Not a step: when the automation runs by itself. First,
+                // because it is what starts the others.
+                <div className="flex flex-col gap-1" data-group="when">
+                  <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">When</p>
+                  <button
+                    disabled={running}
+                    title="Run this automation by itself, on the days and at the time you pick. One per automation. It is set when the automation is saved."
+                    onClick={addSchedule}
+                    data-testid="add-schedule"
+                    className="flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted"
+                  >
+                    <Clock className="size-3.5 shrink-0" />
+                    <span className="truncate">Schedule</span>
+                    {schedNode ? (
+                      <Check className="ml-auto size-3 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <Plus className="ml-auto size-3 shrink-0 text-muted-foreground" />
+                    )}
+                  </button>
+                </div>
+              )}
               {(planEdit ? planGroups(categories, palette) : groupAbilities(categories, palette)).map((group) => (
                 <div key={group.id} className="flex flex-col gap-1" data-group={group.id}>
                   <p className="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -1732,15 +1988,54 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                 screen (RunPanel). */}
             <div className="flex min-h-0 min-w-40 flex-1 flex-col gap-2">
             <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
+              <StepKinds.Provider value={byId}>
+              <StepModels.Provider value={stepModelsById}>
+              <StepRun.Provider value={planEdit || fromChat ? null : { start: run, why: whyNotFrom, off: running || busy || stepBusy }}>
               <ReactFlow
                 // A plan's steps are rebuilt when one is moved or added, which
                 // drops the canvas's own selection: the panel went on editing
                 // a step that no longer looked chosen.
-                nodes={planEdit ? nodes.map((n) => ({ ...n, selected: n.id === selectedNode })) : nodes}
-                edges={planEdit ? planEdges(nodes) : edges}
+                nodes={
+                  planEdit
+                    ? nodes.map((n) => ({ ...n, selected: n.id === selectedNode }))
+                    : schedNode
+                      ? [{ ...schedNode, selected: selectedNode === SCHEDULE_NODE }, ...nodes]
+                      : nodes
+                }
+                // The Schedule node is drawn joined to the steps a run
+                // starts with. The lines are the canvas's alone: nothing
+                // of them is kept, and they cannot be picked or removed.
+                edges={
+                  planEdit
+                    ? planEdges(nodes)
+                    : schedNode
+                      ? [
+                          ...firstSteps(nodes, edges).map((id) => ({
+                            id: `${SCHEDULE_NODE}-${id}`,
+                            source: SCHEDULE_NODE,
+                            target: id,
+                            selectable: false,
+                            deletable: false,
+                            focusable: false,
+                            style: { strokeDasharray: "4 4" },
+                          })),
+                          ...edges,
+                        ]
+                      : edges
+                }
                 nodeTypes={nodeTypes}
-                onNodesChange={(changes) =>
-                  !running &&
+                onNodesChange={(all) => {
+                  if (running) return;
+                  // The Schedule node is not among the steps: what the
+                  // canvas says of it (its size, a drag, Delete) is kept
+                  // with it.
+                  const mine = all.filter((c) => c.id === SCHEDULE_NODE);
+                  if (mine.length > 0 && !planEdit) {
+                    if (mine.some((c) => c.type === "remove")) removeSchedule();
+                    else setSchedNode((cur) => (cur ? (applyNodeChanges(mine, [cur])[0] ?? cur) : cur));
+                  }
+                  const changes = all.filter((c) => c.id !== SCHEDULE_NODE);
+                  if (changes.length === 0) return;
                   setNodes((ns) =>
                     // A plan's steps are removed and moved from the panel
                     // beside the canvas, which keeps their numbers right.
@@ -1749,8 +2044,8 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                     // measurement dropped here whether a plan's steps
                     // showed at all was a matter of timing.
                     applyNodeChanges(planEdit ? changes.filter((c) => PLAN_CHANGES.has(c.type)) : changes, ns),
-                  )
-                }
+                  );
+                }}
                 onEdgesChange={(changes) => !running && !planEdit && setEdges((es) => applyEdgeChanges(changes, es))}
                 onConnect={(conn) => !running && !planEdit && setEdges((es) => addEdge(conn, es))}
                 isValidConnection={planEdit ? () => false : isValidConnection}
@@ -1773,6 +2068,9 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                 <Background gap={16} />
                 <Controls showInteractive={false} />
               </ReactFlow>
+              </StepRun.Provider>
+              </StepModels.Provider>
+              </StepKinds.Provider>
             </div>
             {!planEdit && runShown && (
               <RunPanel
@@ -1804,7 +2102,104 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
             <div
               className={`flex min-w-0 shrink flex-col gap-2 ${planEdit || selectedKind?.runsScripts ? "w-[min(20rem,38%)]" : "w-56"}`}
             >
-              {selected && selected.type === "script" ? (
+              {!planEdit && schedNode && selectedNode === SCHEDULE_NODE ? (
+                <>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-medium">Schedule</span>
+                    <button
+                      className="text-muted-foreground hover:text-destructive disabled:opacity-40"
+                      title="Remove the schedule"
+                      aria-label="Remove the schedule"
+                      disabled={running}
+                      onClick={removeSchedule}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-2 text-xs" data-testid="schedule-panel">
+                    <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      Repeats
+                      <select
+                        className="rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                        value={schedNode.data.form.repeat}
+                        disabled={running}
+                        onChange={(e) => patchSchedule({ repeat: e.target.value })}
+                      >
+                        <option value="hourly">Every hour</option>
+                        <option value="daily">Every day</option>
+                        <option value="weekdays">Weekdays</option>
+                        <option value="weekly">Specific days</option>
+                        <option value="monthly">Monthly</option>
+                      </select>
+                    </label>
+                    {schedNode.data.form.repeat === "weekly" && (
+                      <span className="flex flex-wrap gap-1">
+                        {DAY_NAMES.map((label, day) => {
+                          const on = schedNode.data.form.days.includes(day);
+                          return (
+                            <button
+                              key={label}
+                              type="button"
+                              aria-pressed={on}
+                              disabled={running}
+                              className={`rounded border px-1.5 py-0.5 text-[11px] ${
+                                on ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+                              }`}
+                              onClick={() =>
+                                patchSchedule({
+                                  days: on
+                                    ? schedNode.data.form.days.filter((d) => d !== day)
+                                    : [...schedNode.data.form.days, day],
+                                })
+                              }
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </span>
+                    )}
+                    {schedNode.data.form.repeat === "monthly" && (
+                      <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        On day
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          disabled={running}
+                          className="w-14 rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                          value={schedNode.data.form.dayOfMonth}
+                          onChange={(e) => patchSchedule({ dayOfMonth: Number(e.target.value) })}
+                        />
+                      </label>
+                    )}
+                    {schedNode.data.form.repeat !== "hourly" && (
+                      <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        At
+                        <input
+                          type="time"
+                          disabled={running}
+                          className="rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                          value={schedNode.data.form.time}
+                          onChange={(e) => patchSchedule({ time: e.target.value })}
+                        />
+                      </label>
+                    )}
+                    <p className="text-[10px] leading-tight text-muted-foreground" data-testid="schedule-note">
+                      {!current?.id
+                        ? "Set when you save this automation. Run it once first: a schedule fires with nobody watching, so it needs a run that worked."
+                        : schedNode.data.changed
+                          ? "Takes effect when you press Update."
+                          : parseSchedule(schedNode.data.cron)
+                            ? schedules[current.id]?.nextRun
+                              ? `Next run ${new Date(schedules[current.id].nextRun).toLocaleString()}.`
+                              : "Set."
+                            : "Set in a terminal, to a schedule these pickers do not write. Changing one replaces it."}
+                      {!schedulerRunning ? " Schedules are paused right now: they fire while Enio is open, or while enio daemon runs." : ""}
+                    </p>
+                  </div>
+                </>
+              ) : selected && selected.type === "script" ? (
                 <>
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-medium">Step {selected.data.index}</span>
@@ -1907,24 +2302,159 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                   ) : (
                     <Textarea
                       className={cn("min-h-28 flex-1 text-xs", selectedKind?.takesWords === false && "hidden")}
-                      value={selected.data.prompt}
+                      // Only what the person asks: the agent's address and
+                      // the step's own instruction are not shown, and are
+                      // put back round the words as they are typed
+                      // (stepSaid, stepPrompt).
+                      value={stepSaid(selectedKind, selected.data.prompt).words}
                       disabled={running}
                       placeholder={
                         selected.data.abilityId === "app-delete"
                           ? "Which row? Write its whole name out: Delete Tom Reed."
-                          : "What should this step do? Guidance in plain words — the agent keeps its own tools."
+                          : (stepHint(selectedKind) ??
+                            "What should this step do? Guidance in plain words — the agent keeps its own tools.")
                       }
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const { framed } = stepSaid(selectedKind, selected.data.prompt);
+                        const prompt = stepPrompt(selectedKind, e.target.value, framed);
                         setNodes((ns) =>
-                          ns.map((n) =>
-                            n.id === selected.id
-                              ? { ...n, data: { ...n.data, prompt: e.target.value } }
-                              : n,
-                          ),
-                        )
-                      }
+                          ns.map((n) => (n.id === selected.id ? { ...n, data: { ...n.data, prompt } } : n)),
+                        );
+                      }}
                     />
                   )}
+                  {selectedKind?.picksModel && !current?.app ? (
+                    <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      Model
+                      <select
+                        className="rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                        data-testid="step-model"
+                        value={selected.data.model ?? ""}
+                        disabled={running}
+                        onChange={(e) =>
+                          setNodes((ns) =>
+                            ns.map((n) =>
+                              n.id === selected.id ? { ...n, data: { ...n.data, model: e.target.value || undefined } } : n,
+                            ),
+                          )
+                        }
+                      >
+                        <option value="">{ownModel ? `Enio's model (${ownModel})` : "Enio's model"}</option>
+                        {stepModels.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.model})
+                          </option>
+                        ))}
+                        {/* A step set to a provider whose key has since
+                            gone still shows it, so that saving does not
+                            quietly turn it into Enio's model. The step
+                            says why it cannot run when it is run. */}
+                        {selected.data.model && !stepModelsById.has(selected.data.model) ? (
+                          <option value={selected.data.model}>A cloud model with no key saved now</option>
+                        ) : null}
+                      </select>
+                      <span className="text-[10px] leading-tight" data-testid="step-model-note">
+                        {selected.data.model
+                          ? `Every run of this step, on a schedule too, sends its words and the text the steps before it produced to ${
+                              stepModelsById.get(selected.data.model)?.name ?? "that provider"
+                            }. Files are not sent. It has no tools, and if it fails Enio's model is not asked instead.`
+                          : stepModels.length > 0
+                            ? "Stays on this computer: whichever model Enio is using when the step runs."
+                            : "Stays on this computer. To pick a cloud model here, save a key under Connections, AI Models."}
+                      </span>
+                    </label>
+                  ) : null}
+                  {MESSAGE_STEPS.has(selected.data.abilityId) && !current?.app ? (
+                    <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      Subject
+                      <input
+                        className="rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                        data-testid="step-subject"
+                        maxLength={SUBJECT_CHARS}
+                        placeholder="Morning brief"
+                        aria-required="true"
+                        aria-invalid={!subjectOf(selected.data.subject) && selected.data.abilityId === "send-email"}
+                        value={selected.data.subject ?? ""}
+                        onChange={(e) => {
+                          const subject = e.target.value.replace(/[\r\n]+/g, " ") || undefined;
+                          setNodes((ns) => ns.map((n) => (n.id === selected.id ? { ...n, data: { ...n.data, subject } } : n)));
+                        }}
+                      />
+                      <span className="text-[10px] leading-tight" data-testid="step-subject-note">
+                        {subjectOf(selected.data.subject)
+                          ? "The subject of the message this step writes."
+                          : selected.data.abilityId === "send-email"
+                            ? "Needed: this step writes a message, and it is not saved or run without a subject."
+                            : "Needed when this step writes a message: it is not saved or run without one. A step that only reads mail needs none."}
+                      </span>
+                    </label>
+                  ) : null}
+                  {MESSAGE_STEPS.has(selected.data.abilityId) && !current?.app ? (
+                    <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                      When the message is written
+                      <select
+                        className="rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+                        data-testid="step-send"
+                        value={isSendChoice(selected.data.send) ? selected.data.send : ""}
+                        onChange={(e) => {
+                          const send = isSendChoice(e.target.value) ? e.target.value : undefined;
+                          setNodes((ns) => ns.map((n) => (n.id === selected.id ? { ...n, data: { ...n.data, send } } : n)));
+                        }}
+                      >
+                        {SEND_CHOICES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      {isSendChoice(selected.data.send) ? (
+                        <span className="text-[10px] leading-tight" data-testid="step-send-note">
+                          {sendNote(selected.data.send, selected.data.prompt, sendSwitch ? sendSwitch.enabled : true)}
+                        </span>
+                      ) : null}
+                    </label>
+                  ) : null}
+                  {MESSAGE_STEPS.has(selected.data.abilityId) && sendSwitch && !(selected.data.send === "send" && sendSwitch.enabled) ? (
+                    // Said on the step, where the message is asked for: a
+                    // run writes it and stops, and with sending off the
+                    // Send under the run does nothing.
+                    <div className="flex flex-col gap-1 text-[10px] leading-tight text-muted-foreground" data-testid="step-sending-note">
+                      {sendSwitch.enabled ? (
+                        <span>A message this step writes is not sent by the run. It waits for your Send, under the run here or in the outbox.</span>
+                      ) : (
+                        <>
+                          <span>
+                            Sending is off on this computer: a message this step writes waits as a draft.
+                            {sendSwitch.fromEnv
+                              ? " ENIO_EMAIL_SEND is set for this run and decides it."
+                              : " Turning it on makes Send work; nothing is sent until you press Send."}
+                          </span>
+                          {!sendSwitch.fromEnv && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 self-start px-2 text-[11px]"
+                              disabled={sendingBusy}
+                              data-testid="step-sending-on"
+                              onClick={async () => {
+                                setSendingBusy(true);
+                                setError("");
+                                try {
+                                  await setSending(true);
+                                } catch (err) {
+                                  setError(String(err?.message ?? err));
+                                } finally {
+                                  setSendingBusy(false);
+                                }
+                              }}
+                            >
+                              {sendingBusy ? "Turning on…" : "Turn sending on"}
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ) : null}
                   {ACCOUNT_STEPS.has(selected.data.abilityId) ? (
                     <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
                       Account
@@ -2086,7 +2616,7 @@ export function PipelinesDialog({ open, onOpenChange, abilities = [], categories
                         </p>
                       ) : null}
                       <p className="whitespace-pre-wrap text-[11px] leading-snug">
-                        {selected.data.reply}
+                        <StepText text={selected.data.reply} />
                       </p>
                     </div>
                   ) : null}

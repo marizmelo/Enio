@@ -57,7 +57,7 @@ is in decides what it can reach.
 **App automations** each belong to one of [your apps](apps.md): the one made
 when an app that does something is added. An app automation acts in that app
 and the data shared with it, and nowhere else. It holds a plain instruction
-(**Prompt**) and the steps under **Your apps** that are in an app (below),
+(**Summarize**, on Enio's own model only) and the steps under **Your apps** that are in an app (below),
 each always in the app that owns it. **Run an app** is not one of them.
 Every other step is listed dimmed with the word **enio**,
 and a save that holds one is refused. A plain instruction there is also not
@@ -151,8 +151,31 @@ A step's prompt is **guidance, not a script**: inside a step the agent keeps
 its normal tools and judgement, exactly as in chat. Which also means every
 safety gate applies unchanged — a step that writes an email does not send it:
 it waits for you, under the run's outcome when you ran it from a conversation
-and in the [outbox](accounts.md) (`enio outbox`) otherwise. An automation can
-never reach a tool chat could not.
+and in the [outbox](accounts.md) (`enio outbox`) otherwise, unless you set
+that step to send (next paragraph). An automation can never reach a tool chat
+could not.
+
+**What becomes of a mail step's message is a setting on the step.** Pick an
+Email or Send email step and choose under **When the message is written**:
+
+- **Wait for my Send** — as above, and what every step does until you change
+  it.
+- **Tell me when it is ready** — the message waits, and when the automation
+  runs on its schedule a notification says one is waiting. Open the
+  automation and its last run to read and send it.
+- **Send without asking** — the run sends the message it wrote, a scheduled
+  run included, with nobody reading it first. Only to an address written in
+  that step's own box ("send to ana@example.net"): a message addressed to
+  anybody else waits for your Send, and so does one written while
+  [sending](accounts.md) is off, with the reason shown under the step and in
+  a notification after a scheduled run. One message per step. The step on the
+  canvas says "Sends without asking", the run says under the step that it was
+  sent with no press, and the message's card keeps that under "How this was
+  written".
+
+Use the last for a message to yourself, such as a morning briefing. The words
+that go are the ones Enio's model wrote that morning; put a step you trust in
+front of it.
 
 A *Control my computer* step can read (today's calendar, your reminders, what
 is on screen) and can run a script you saved and marked safe. A plan it writes
@@ -220,7 +243,70 @@ its **Undo**; and a message it wrote, as the card you send it from. The
 panel's first line says how the run went ("Ran: 2 of 2 steps finished",
 "Did not finish: 1 of 2 steps finished", "Stopped by you"), and a step
 that did not run says why. Click a step in the panel to select it on the
-canvas. The line's arrow shuts the panel and opens it again.
+canvas. The line's arrow shuts the panel and opens it again. A web address
+in what a step said opens in your browser when you click it.
+
+**A mail step that only says where.** When an Email or Send email step
+says only where to send ("send to ana@example.net", "email this to …",
+or the address alone), the message is what the step before it said, word
+for word, links included, and no model is asked: it goes to the address
+written on the step, under the step's **Subject**. Enio's own notes
+about that step (a link it left out, say) stay out of the message and are
+kept on its card under "How this was written". Say anything about
+what to write ("send ana@example.net a one-line summary") and Enio writes
+the body as before. To reshape what goes out, put a Summarize step in
+between: the mail step then carries that.
+
+**A subject for the message.** An Email or Send email step has a
+**Subject** box. What you type there is the subject of the message the
+step writes, whoever writes the body. It is needed: an automation is not
+saved, and a canvas is not run from the editor, while a step that writes
+a message has no subject. That is every Send email step, and an Email
+step whose words ask for a message; an Email step that only reads the
+mailbox needs none. An automation saved before the box existed still
+runs, and its message is named for the automation and the day ("Morning
+briefing, 19 December") until you open it and give it a subject. In a
+terminal the subject is `--subject`.
+
+**Run from one step.** Point at a step on the canvas and a small play button
+appears at its corner (it is also there on the step you have selected, and
+the keyboard reaches it). It runs that step and every step after it. The
+steps before it are not run again: what they said in the run the panel is
+showing is what flows in, so a search that took a minute and came back right
+is not made again to try a change to the step after it. In the panel those
+steps read "not run again: from an earlier run", and the first line says
+"Ran from …". A step can be started from only when every step that feeds it
+finished in the run shown; otherwise the button says to run the whole
+automation once. A run like this is part of a run: it does not count as the
+automation having worked, so it unlocks no schedule and no skill. A step that
+writes a message writes a new one each time it runs.
+
+No step is shown what Enio remembers, and no step can look it up by itself.
+A step works from its own words and from what the steps before it produced,
+so a fact you kept last month is never reported as today's news. To bring
+something remembered into a flow, add a **Search memory** step (under
+**Remember**) and write what to look for: *"my sister's birthday"*, *"what I
+said about the offsite"*. Enio looks it up itself, with no model asked, and
+hands on the facts you kept and the earlier conversations that match, marked
+as being from memory. Connect it to the step that should use them. A pinned
+fact is found there by what it says, like any other. In a conversation
+nothing changes: memory is beside your message as before.
+
+A step can only pass on a link it was given: one in its own words, in what
+the steps before it produced, or in something it read. A link that is in
+none of those was made up by the model, so Enio takes it out of the step's
+reply and says so in a line under it.
+
+A **Summarize** step that was handed something by the steps before it is
+read once more. A name, a date, a time, a number, an email address or a
+phone number that is in nothing the step was given is listed in a line
+under its reply, starting "Not in anything this step was given". Nothing is
+taken out: the list can be wrong about a total the step added up or a name
+spelt another way, so it is there for you to check. A description made of
+ordinary words is not caught by this: "regularly has kittens available",
+about a page that said none were, names nothing that can be looked up. So
+for facts about what a search found, ask the **Web search** step for them:
+it is the step that reads the pages.
 
 A message a step writes is not sent by the run. It waits, and its card
 under the step is where you read it, change it, **Send** it or **Discard**
@@ -308,15 +394,45 @@ step but not touch its scripts: new words drop them, to be written and tried
 again. Changing the words by hand keeps them, since you can see what they do.
 The scripts are kept on the step, not on the Scripts tab.
 
-## Prompt steps
+## Summarize steps
 
-Most steps are an ability — search, write, screenshot. A **Prompt** step is
-the one that isn't: a plain instruction with no tools of its own, for the
-places where a flow needs shaping rather than doing — *"keep only the three
-most relevant findings"* between a search step and a document step, or
-*"decide whether this needs a reply"* after reading email. It takes whatever
-the previous steps produced and hands text onward. You'll find it in the
-canvas palette but not on the launcher — on its own it is just chat.
+Most steps are an ability — search, write, screenshot. A **Summarize** step
+(called Prompt before) is the one that isn't: a plain instruction with no
+tools of its own, for the places where a flow needs shaping rather than
+doing — *"keep only the three most relevant findings"* between a search
+step and a document step, or *"decide whether this needs a reply"* after
+reading email. It takes whatever the previous steps produced and hands text
+onward: the same things said another way, or several inputs put together.
+You'll find it in the canvas palette but not on the launcher — on its own
+it is just chat.
+
+### Which model answers it
+
+A Summarize step has a **Model** setting. It starts on **Enio's model**,
+whichever one Enio is using when the step runs, and nothing leaves the
+computer. The menu also lists each cloud model you have saved a key for
+(Connections → AI Models → Cloud). Pick one and that step is answered by it,
+on every run, including runs on a schedule with nobody there. You set it on
+the step yourself: Enio never puts it into an automation it drafts, a saved
+key alone changes no step, and a cloud model turned on for chat changes none
+either.
+
+What a cloud step sends is one request: Enio's fixed instructions for the
+step, today's date, the step's own words, and the text the steps before it
+produced. Files those steps made are not sent, and neither is anything else
+of yours. The model has no tools. It is told to use only what it was handed
+and to say so when something asked for is not there. Its answer is held to
+the same checks as any step's: a link it was not given is taken out, and
+what else it was not given is listed under it.
+
+The canvas shows **Sends to** and the provider's name on such a step, and a
+run says who answered it. If the provider fails, or its key has been
+removed, the step fails and says so; Enio's own model is not asked instead,
+and a step set to Enio's model is never sent anywhere when that model fails.
+An automation that belongs to an app cannot hold a cloud step.
+
+The **Ask a cloud AI** step is no longer on the list of steps to add. An
+automation that already has one runs as before.
 
 ### What it keeps asking for
 
@@ -471,11 +587,16 @@ same flow rather than separate things to manage:
 
 - **On command** — press Run on the canvas, or ask in chat by name
   (`run_pipeline`, described above).
-- **On a schedule** — the clock chip on the automation's row. Pick how it
+- **On a schedule** — add **Schedule** from the top of the editor's list of
+  steps, or use the clock chip on the automation's row; both set the same
+  schedule, and an automation has one. Pick how it
   repeats (every hour, every day, weekdays, specific days of the week, or
   monthly) and the time of day; the chip then reads back in plain words —
   *Daily at 9:00 AM* — with the next fire in its tooltip, and *Remove* clears
-  it. No cron anywhere: the expression is how schedules are stored, not how
+  it. On the canvas the schedule is drawn joined to the steps a run starts
+  with. It is not a step: nothing runs it, and it is set when you press Save
+  or Update, and cleared when you take it off the canvas and press Update.
+  No cron anywhere: the expression is how schedules are stored, not how
   they are shown (the CLI still accepts one for anything exotic, and such a
   schedule reads *Custom schedule* in the panel). The chip stays disabled
   until the automation has run successfully once — a schedule fires

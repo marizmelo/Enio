@@ -25,6 +25,7 @@ export function parseSseEvent(block) {
   let think = null;
   let notice = null;
   let restart = null;
+  let asides = null;
   let basis = null;
   let mood = null;
   let panel = null;
@@ -48,6 +49,17 @@ export function parseSseEvent(block) {
       // the top of what streams next.
       const restartMatch = /^restart\s+(.+)$/.exec(comment);
       if (restartMatch) restart = restartMatch[1];
+      // The model's own closing notes, taken off the reply by the agent:
+      // the paragraphs to take off what was drawn, and to offer apart.
+      const asidesMatch = /^asides\s+(\[.*\])$/.exec(comment);
+      if (asidesMatch) {
+        try {
+          const notes = JSON.parse(asidesMatch[1]);
+          if (Array.isArray(notes)) asides = notes.filter((n) => typeof n === "string" && n.trim());
+        } catch {
+          // Notes that cannot be read are no notes.
+        }
+      }
       const basisMatch = /^basis\s+(web|files|memory|conversation|model)$/.exec(comment);
       if (basisMatch) basis = basisMatch[1];
       // The harness's label for the reply's mood, for a window with a face
@@ -131,7 +143,7 @@ export function parseSseEvent(block) {
       }
     }
   }
-  return { data, tool, widget, think, notice, restart, basis, mood, context, sources, route, app, cloud, artifact, call, panel };
+  return { data, tool, widget, think, notice, restart, asides, basis, mood, context, sources, route, app, cloud, artifact, call, panel };
 }
 
 /**
@@ -236,7 +248,7 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       const block = buffer.slice(0, split);
       buffer = buffer.slice(split + 2);
 
-      const { data, tool, widget, think, notice, restart, basis, mood, context, sources, route, app, cloud, artifact, call, panel } = parseSseEvent(block);
+      const { data, tool, widget, think, notice, restart, asides, basis, mood, context, sources, route, app, cloud, artifact, call, panel } = parseSseEvent(block);
       if (tool) yield { type: "tool", name: tool };
       if (sources) yield { type: "sources", ...sources };
       if (call) yield { type: "call", ...call };
@@ -249,6 +261,7 @@ export async function* streamTurn(messages, signal, conversationId = null, canva
       if (notice) yield { type: "notice", text: notice };
       if (panel) yield { type: "panel", ...panel };
       if (restart) yield { type: "restart", reason: restart };
+      if (asides?.length) yield { type: "asides", notes: asides };
       if (basis) yield { type: "basis", basis };
       if (mood) yield { type: "mood", mood };
       if (context) yield { type: "context", ...context };

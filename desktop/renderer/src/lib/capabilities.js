@@ -32,6 +32,46 @@ export async function setDesktopControl(enabled) {
 
 export const enableDesktopControl = () => setDesktopControl(true);
 
+/**
+ * Whether a person's Send works on the computer Enio runs on: the switch
+ * on the This computer page and on a message's card. Nothing is sent by
+ * it; a message still waits for its own Send. The agent turns it on for
+ * its own key only, so from a paired phone this answers with the reason,
+ * which is thrown as it came for the caller to show.
+ *
+ * Every card that is waiting on the switch hears `enio:sending-changed`
+ * and looks again, so a switch pressed in Settings is seen under a reply.
+ */
+/** Whether Send works here now, and whether the variable decides it. Null
+ *  when the agent could not say, which is drawn as nothing. */
+export async function getSending() {
+  try {
+    const token = await agentToken();
+    const res = await fetch(`${agentBase()}/sending`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return { enabled: data.enabled === true, fromEnv: data.fromEnv === true };
+  } catch {
+    return null;
+  }
+}
+
+export async function setSending(enabled) {
+  const token = await agentToken();
+  const res = await fetch(`${agentBase()}/sending`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ enabled: enabled === true }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error?.message ?? `the sending switch returned ${res.status}`);
+  window.dispatchEvent(new CustomEvent("enio:sending-changed", { detail: { enabled: data.enabled === true } }));
+  return data;
+}
+
 export async function fetchCapabilities() {
   try {
     const token = await agentToken();

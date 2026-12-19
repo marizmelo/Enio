@@ -838,6 +838,7 @@ export function App() {
       // Provenance and the face's label, as the server restored them. The
       // basis chip used to vanish on reopen for want of this line.
       basis: m.basis ?? null,
+      asides: Array.isArray(m.asides) ? m.asides : [],
       mood: m.mood ?? null,
       // The plan a reply offered, so its card is still a way in.
       widgets: Array.isArray(m.flow?.nodes) ? [{ type: "flow", ...m.flow }] : [],
@@ -1167,6 +1168,8 @@ export function App() {
       // moment to wake, and the model takes longer than that to answer.
       if (speakRepliesRef.current) primeSpeech(15000);
       const notices = [];
+      // The model's own closing notes, taken off the reply by the agent.
+      let asides = [];
       let withdrawn = null;
       let basis = null;
       // The harness's label for the reply's mood; the face wears it.
@@ -1239,6 +1242,17 @@ export function App() {
             if (!notices.includes(event.text)) notices.push(event.text);
           } else if (event.type === "panel") {
             openPanel(event.panel, event.view);
+          } else if (event.type === "asides") {
+            // Off what was drawn, where they were drawn: a reply that
+            // streamed carried them, one that was held never did. And not
+            // read aloud, where they had not been yet.
+            asides = event.notes;
+            for (const note of event.notes) {
+              const at = assistant.lastIndexOf(note);
+              if (at >= 0) assistant = assistant.slice(0, at).trimEnd();
+              const waiting = unspoken.lastIndexOf(note);
+              if (waiting >= 0) unspoken = unspoken.slice(0, waiting);
+            }
           } else if (event.type === "basis") {
             basis = event.basis;
             direct({ type: "basis", basis: event.basis });
@@ -1306,6 +1320,7 @@ export function App() {
               sources: sources.map((s) => ({ ...s })),
               thinking,
               notices: [...notices],
+              asides: [...asides],
               withdrawn,
               basis,
               mood,

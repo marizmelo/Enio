@@ -3,6 +3,7 @@ import { toolOutputChars } from "../model-settings.js";
 import type { BuiltinTool } from "../types.js";
 import { isBlockedHost, renderPage, playwrightAvailable } from "./browser.js";
 import { markupText, nodeText } from "./page-text.js";
+import { daysNews } from "../followup.js";
 export { isBlockedHost };
 
 /**
@@ -96,13 +97,90 @@ async function tavilySearch(query: string, count: number): Promise<SearchHit[]> 
   }));
 }
 
-export type SearchProvider = "searxng" | "brave" | "tavily" | "duckduckgo";
+export type SearchProvider = "searxng" | "brave" | "tavily" | "browser" | "duckduckgo";
 
 export function activeProvider(): SearchProvider {
   if (config.searxngUrl) return "searxng";
   if (config.braveApiKey) return "brave";
   if (config.tavilyApiKey) return "tavily";
+  // With nothing configured: the agent's own browser where it is
+  // installed, and the plain page where it is not.
+  if (config.searchBrowser && playwrightAvailable()) return "browser";
   return "duckduckgo";
+}
+
+/**
+ * A search made in the agent's own browser.
+ *
+ * The owner asked for it the day DuckDuckGo's plain page turned their
+ * computer away: that endpoint is for clients that cannot run scripts, and
+ * a dozen searches in a minute were answered with a puzzle for a person.
+ * A search page loaded in a browser is what the engine expects to serve.
+ * Three were tried in the agent's Chromium that day, one search each:
+ * Bing answered with results, Google with a CAPTCHA, DuckDuckGo's own
+ * site with none. So it is Bing. Nothing here answers a CAPTCHA or hides
+ * what the browser is: a page that asks for a person is a search that was
+ * turned away, said as that (SEARCH_TURNED_AWAY), and the plain page is
+ * tried in its place.
+ *
+ * Through renderPage, which is stateless: no cookie is kept and the
+ * agent's logins are not sent, so a search is nobody's session. It costs
+ * some seconds where the plain page cost a fifth of one.
+ */
+const BING = "https://www.bing.com/search";
+const BING_ASKS_FOR_A_PERSON = /id=["']b_captcha|class=["'][^"']*\bcaptcha\b|verify (?:that )?you(?:'| a)re (?:a )?human|one last step/i;
+
+/** Bing wraps a result's address: "…/ck/a?…&u=a1<base64url>&…". */
+export function unwrapBing(href: string): string {
+  try {
+    const url = new URL(href, BING);
+    if (!/(^|\.)bing\.com$/.test(url.hostname) || !url.pathname.startsWith("/ck/")) return url.href;
+    const u = url.searchParams.get("u") ?? "";
+    if (!u.startsWith("a1")) return "";
+    const decoded = Buffer.from(u.slice(2).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+    if (!/^https?:\/\//.test(decoded)) return "";
+    // Bing's own mark on some addresses, which names the session that
+    // searched: not part of where the result is.
+    const clean = new URL(decoded);
+    clean.searchParams.delete("msockid");
+    return clean.href;
+  } catch {
+    return "";
+  }
+}
+
+/** Exported for tests, as the DuckDuckGo parse is: the page's shape is the
+ *  fragile half. Adverts are rows of their own class and are never read. */
+export async function parseBing(html: string, count: number): Promise<SearchHit[]> {
+  const { parseHTML } = await import("linkedom");
+  const { document } = parseHTML(html);
+  const hits: SearchHit[] = [];
+  const seen = new Set<string>();
+  for (const row of Array.from(document.querySelectorAll("li.b_algo")) as any[]) {
+    if (hits.length >= count) break;
+    const link = row.querySelector("h2 a[href]");
+    if (!link) continue;
+    const url = unwrapBing(String(link.getAttribute("href") ?? ""));
+    if (!/^https?:\/\//.test(url) || /(^|\.)bing\.com$/.test(hostOf(url)) || seen.has(url)) continue;
+    seen.add(url);
+    const snippet = row.querySelector(".b_caption p, p.b_lineclamp2, p.b_lineclamp3, p.b_lineclamp4, p");
+    hits.push({
+      title: String(link.textContent ?? "").replace(/\s+/g, " ").trim(),
+      url,
+      snippet: String(snippet?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    });
+  }
+  return hits;
+}
+
+async function browserSearch(query: string, count: number): Promise<SearchHit[]> {
+  const { html } = await renderPage(`${BING}?${new URLSearchParams({ q: query })}`, {
+    waitFor: "li.b_algo, li.b_no, #b_captcha",
+    timeoutMs: 20_000,
+  });
+  const hits = await parseBing(html, count);
+  if (hits.length === 0 && BING_ASKS_FOR_A_PERSON.test(html)) throw new Error(SEARCH_TURNED_AWAY);
+  return hits;
 }
 
 /**
@@ -121,7 +199,30 @@ const DDG_LITE = "https://lite.duckduckgo.com/lite/";
 const RESULT_LINK = /<a[^>]+href=["']([^"']+)["'][^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/i;
 const RESULT_SNIPPET = /<td[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/i;
 
+/**
+ * DuckDuckGo turning searches away: the page it serves then is a puzzle
+ * for a person ("Select all squares containing a duck"), with HTTP 202 and
+ * no results. Parsed as a page of results it was "No results for …", which
+ * is false, and the model read it as there being nothing to find: asked
+ * for the day's news, it searched five more times in eight seconds, each
+ * one a reason to be turned away longer, and answered that the date was
+ * "outside the scope of available data". So it is told apart and said, and
+ * for a few minutes after one no search is sent at all.
+ */
+export const SEARCH_TURNED_AWAY =
+  "The search engine is turning this computer's searches away for now (it is asking for a human check, which happens after several searches in a short time). " +
+  "Nothing was searched, so this says nothing about what is on the web. It usually lifts within minutes to an hour. " +
+  "Do not search again in this turn: say that the search could not be made, and answer nothing from memory as if it had been.";
+export const turnedAway = (status: number, html: string): boolean => status === 202 || /anomaly-modal|complete the following challenge/i.test(html);
+const HOLD_OFF_MS = 3 * 60_000;
+let turnedAwayUntil = 0;
+/** For tests: the hold is one variable for the process. */
+export const forgetTurnedAway = (): void => {
+  turnedAwayUntil = 0;
+};
+
 async function duckduckgoSearch(query: string, count: number): Promise<SearchHit[]> {
+  if (Date.now() < turnedAwayUntil) throw new Error(SEARCH_TURNED_AWAY);
   const res = await fetch(`${DDG_LITE}?${new URLSearchParams({ q: query })}`, {
     headers: {
       // A real browser string. The endpoint serves a different, emptier page
@@ -134,7 +235,12 @@ async function duckduckgoSearch(query: string, count: number): Promise<SearchHit
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`DuckDuckGo returned HTTP ${res.status}`);
-  return parseDuckDuckGo(await res.text(), count);
+  const html = await res.text();
+  if (turnedAway(res.status, html)) {
+    turnedAwayUntil = Date.now() + HOLD_OFF_MS;
+    throw new Error(SEARCH_TURNED_AWAY);
+  }
+  return parseDuckDuckGo(html, count);
 }
 
 /** Exported for tests: the parse is the fragile half, and it should be
@@ -186,6 +292,18 @@ async function runSearch(query: string, count: number): Promise<SearchHit[]> {
     case "searxng": return searxngSearch(query, count);
     case "brave":   return braveSearch(query, count);
     case "tavily":  return tavilySearch(query, count);
+    case "browser": {
+      // Everything degrades: a browser that will not start, a page whose
+      // shape moved, or a search turned away there, and the plain page is
+      // asked instead. What it answers is the answer, a refusal included.
+      try {
+        const hits = await browserSearch(query, count);
+        if (hits.length > 0) return hits;
+      } catch {
+        /* the plain page is next */
+      }
+      return duckduckgoSearch(query, count);
+    }
     default:        return duckduckgoSearch(query, count);
   }
 }
@@ -245,6 +363,169 @@ export async function extractReadable(
   }
   return { title: titleOf(html), text: htmlToText(html), byReadability: false };
 }
+
+/**
+ * Where the lines of a page's text lead: the links whose own words are in
+ * the text the model is shown, each with its address.
+ *
+ * A front page read as text is headlines with nowhere to go. Asked for "a
+ * link to the news", a step wrote an address for each from the outlet's name
+ * and a number, every one a 404, and the check that holds a step to the
+ * links it was given took them out: right, and no help. The address has to
+ * be given for there to be one to copy.
+ *
+ * Narrow, because it rides on every search: a link is listed only when its
+ * words are at least four and stand whole in the text shown (a headline,
+ * not "Home" or "Europe"), with an address short enough to copy right, and
+ * a few at most. An article's page has next to none of those, so the cost
+ * is a front page's.
+ */
+export async function linksNamedIn(
+  html: string,
+  base: string,
+  shown: string,
+  most: number,
+): Promise<Array<{ text: string; href: string }>> {
+  try {
+    const { parseHTML } = await import("linkedom");
+    const { document } = parseHTML(html);
+    const flat = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim();
+    const text = flat(shown);
+    const found: Array<{ text: string; href: string }> = [];
+    const seen = new Set<string>();
+    for (const a of Array.from(document.querySelectorAll("a[href]")) as any[]) {
+      if (found.length >= most) break;
+      // A card is one link round a headline and its summary: the headline
+      // names it.
+      const head = a.querySelector?.("h1,h2,h3,h4,h5,h6,[role=heading]");
+      const label = flat(head ? head.textContent : a.textContent);
+      // Up to a long headline's length: capped at 120, a story whose
+      // headline ran to 150 was shown with no address, and asked for a
+      // link to it the model composed one.
+      if (label.length > 200 || label.split(" ").length < 4 || !text.includes(label)) continue;
+      let href: string;
+      try {
+        href = new URL(String(a.getAttribute("href") ?? ""), base).href;
+      } catch {
+        continue;
+      }
+      if (!/^https?:\/\//.test(href) || href.length > 160) continue;
+      if (seen.has(href) || seen.has(label)) continue;
+      seen.add(href);
+      seen.add(label);
+      found.push({ text: label, href });
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A front page read as what it is: its headlines, each with where it leads
+ * and the line of summary its card carries.
+ *
+ * A front page read as an article is its menus. Asked for the day's news,
+ * the search read three outlets' front pages and handed over "Fox News
+ * Media / Fox Business / Fox Nation …" and five links to video players;
+ * the model then opened all five front pages itself, forty thousand
+ * characters of them, and its reply ran into one word repeated to the
+ * token ceiling. What a front page holds for a reader is a list of
+ * stories, so that is what is taken: a link whose words are a headline
+ * (five words or more, or marked as a heading), that leads to a page of
+ * the same site which is not a section, a player or a profile. In the
+ * page's own order, which is the outlet's ranking.
+ */
+const NOT_A_STORY = /\/(?:videos?|watch|live|live-news|live-tv|tv|shows?|audio|podcasts?|newsletters?|profiles?|authors?|people|by|tags?|topics?|hub|section|category|games?|account|subscribe|login|signin|about|contact|help|terms|privacy|careers|advertis\w*|shop|store|coupons?|deals?|weather|sports-betting|select|underscored|vault|photos?|galleries|gallery|press-?room)(?:\/|$)/i;
+
+export interface Headline {
+  text: string;
+  href: string;
+  /** The card's own line under the headline, when it has one. */
+  dek: string;
+}
+
+export async function headlinesOf(html: string, base: string, most: number): Promise<Headline[]> {
+  try {
+    const { parseHTML } = await import("linkedom");
+    const { document } = parseHTML(html);
+    const flat = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim();
+    // Read with the separators a reader sees: a kicker and its headline are
+    // two boxes, and end to end they were "War updateZelenskyy says".
+    const said = (el: any) => {
+      try {
+        return flat(nodeText(el));
+      } catch {
+        return flat(el?.textContent);
+      }
+    };
+    const site = hostOf(base).replace(/^www\./, "");
+    const found: Headline[] = [];
+    const seen = new Set<string>();
+    for (const a of Array.from(document.querySelectorAll("a[href]")) as any[]) {
+      if (found.length >= most) break;
+      const head = a.querySelector?.("h1,h2,h3,h4,[role=heading]");
+      const inHead = Boolean(a.closest?.("h1,h2,h3,h4,[role=heading]"));
+      const label = said(head ?? a)
+        .replace(/^(?:slide \d+|for subscribers|live updates?|watch|video|analysis|opinion|exclusive|breaking(?: news)?)\s*[:|•-]?\s+/i, "")
+        .replace(/^[•·|-]\s*/, "");
+      const words = label.split(" ").length;
+      if (label.length > 200 || words < (head || inHead ? 4 : 6)) continue;
+      // A picture's credit is a link's words on some front pages.
+      if (/\bgetty\b|photo illustration|illustration by|\bvia (?:ap|reuters|afp)\b|\/ (?:ap|afp|reuters)\b/i.test(label)) continue;
+      let url: URL;
+      try {
+        url = new URL(String(a.getAttribute("href") ?? ""), base);
+      } catch {
+        continue;
+      }
+      if (!/^https?:$/.test(url.protocol)) continue;
+      const host = url.hostname.replace(/^www\./, "");
+      if (host !== site && !host.endsWith(`.${site}`)) continue;
+      // A story's address is deeper or longer than a section's.
+      const parts = url.pathname.split("/").filter(Boolean);
+      const last = parts.at(-1) ?? "";
+      if (parts.length === 0 || (parts.length < 2 && last.length < 24) || NOT_A_STORY.test(url.pathname)) continue;
+      url.hash = "";
+      const href = url.href;
+      if (href.length > 200) continue;
+      const key = label.toLowerCase();
+      if (seen.has(href) || seen.has(key)) continue;
+      seen.add(href);
+      seen.add(key);
+      // The card's line of summary: a paragraph in the nearest small box
+      // round the link. Small, because the next box up is the whole column.
+      let dek = "";
+      const own = String(a.getAttribute("href") ?? "");
+      for (let box = a.parentElement, up = 0; box && up < 4 && !dek; box = box.parentElement, up++) {
+        if (flat(box.textContent).length > 600) break;
+        // A box that links anywhere else is more than this story's card,
+        // and a paragraph in it is as likely the next story's.
+        const others = (Array.from(box.querySelectorAll?.("a[href]") ?? []) as any[]).some((o) => String(o.getAttribute("href") ?? "") !== own);
+        if (others) break;
+        for (const p of Array.from(box.querySelectorAll?.("p") ?? []) as any[]) {
+          const line = said(p);
+          if (line.length >= 40 && line.length <= 320 && !line.includes(label) && !label.includes(line)) {
+            dek = line;
+            break;
+          }
+        }
+      }
+      found.push({ text: label, href, dek });
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+/** The list as it stands under a page's text. Not numbered and not shaped
+ *  like a search result: sources.ts reads those lines as results. */
+export const addressesUnder = (links: Array<{ text: string; href: string }>): string =>
+  links.length === 0
+    ? ""
+    : `\nAddresses for the lines above (a link in your reply is one of these, copied):\n` +
+      links.map((l) => `- ${l.text}\n  ${l.href}`).join("\n");
 
 function titleOf(html: string): string {
   return stripTags(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "");
@@ -317,7 +598,9 @@ const searchTool: BuiltinTool = {
         .map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}\n   ${h.snippet.slice(0, 300)}`)
         .join("\n\n");
 
-      const read = await readTopResults(hits);
+      // The day's news is read as front pages; anything else, or front
+      // pages that gave too little, as pages.
+      const read = (daysNews(query) !== null ? await readFrontPages(hits) : "") || (await readTopResults(hits));
       return read ? `${list}\n\n${read}` : list;
     } catch (err) {
       return `Search failed: ${(err as Error).message}`;
@@ -347,6 +630,60 @@ const searchTool: BuiltinTool = {
  */
 const READ_TOP = 3;
 const READ_CHARS = 1500;
+/** Addresses under one page read by a search; a page fetched by name, twice
+ *  that. */
+const READ_LINKS = 6;
+
+/**
+ * The day's news: the top results are outlets' front pages, and each is
+ * read as its headlines (headlinesOf). Up to FRONT_PAGES of them, the
+ * first that give a few stories each; an outlet that turns a plain request
+ * away (some answer 401 or 403) is passed over for the next. With too few
+ * stories in all, nothing is returned and the results are read as pages,
+ * as for any other search.
+ */
+const FRONT_PAGES = 4;
+const FRONT_HEADLINES = 5;
+export const FRONT_PAGES_HEAD =
+  "Today's stories, read off these outlets' front pages: each has its headline, its address, and where the page gave one a line about it. " +
+  "Answer from this list; these pages do not need to be opened again. A story in your reply is one of these, with its address copied exactly.";
+
+export function frontPagesText(pages: Array<{ title: string; url: string; headlines: Headline[] }>): string {
+  return (
+    `${FRONT_PAGES_HEAD}\n\n` +
+    pages
+      .map(
+        (p) =>
+          `--- ${p.title ? `${p.title} — ` : ""}${p.url}\n` +
+          p.headlines.map((h) => `- ${h.text}\n  ${h.href}${h.dek ? `\n  About it: ${h.dek.slice(0, 200)}` : ""}`).join("\n"),
+      )
+      .join("\n\n")
+  );
+}
+
+async function readFrontPages(hits: SearchHit[]): Promise<string> {
+  const read = await Promise.all(
+    hits.slice(0, FRONT_PAGES + 2).map(async (hit) => {
+      const target = parseTarget(hit.url);
+      if (typeof target === "string") return null;
+      try {
+        const res = await fetch(target, {
+          headers: { "User-Agent": "enio/0.1 (+local)" },
+          signal: AbortSignal.timeout(10_000),
+          redirect: "follow",
+        });
+        if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) return null;
+        const headlines = await headlinesOf(await res.text(), target.href, FRONT_HEADLINES);
+        return headlines.length >= 3 ? { title: hit.title.split(/\s+[|:–-]\s+/)[0]!.slice(0, 60), url: hit.url, headlines } : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const pages = read.filter((p): p is NonNullable<typeof p> => p !== null).slice(0, FRONT_PAGES);
+  if (pages.reduce((n, p) => n + p.headlines.length, 0) < 5) return "";
+  return frontPagesText(pages);
+}
 
 async function readTopResults(hits: SearchHit[]): Promise<string> {
   const pages = await Promise.all(hits.slice(0, READ_TOP).map((hit) => readArticle(hit)));
@@ -369,12 +706,14 @@ async function readArticle(hit: SearchHit): Promise<string | null> {
     if (!res.ok) return null;
     if (!(res.headers.get("content-type") ?? "").includes("html")) return null;
 
-    const { text } = await extractReadable(await res.text(), target.href);
+    const html = await res.text();
+    const { text } = await extractReadable(html, target.href);
     const trimmed = text.trim();
     // Under a paragraph means the extractor found navigation, not an article.
     if (trimmed.length < 200) return null;
     const clipped = trimmed.slice(0, READ_CHARS);
-    return `--- ${hit.url}\n${clipped}${trimmed.length > READ_CHARS ? "\n…" : ""}`;
+    const leads = addressesUnder(await linksNamedIn(html, target.href, clipped, READ_LINKS));
+    return `--- ${hit.url}\n${clipped}${trimmed.length > READ_CHARS ? "\n…" : ""}${leads}`;
   } catch {
     return null;
   }
@@ -412,7 +751,8 @@ const fetchTool: BuiltinTool = {
           `its content with JavaScript. Try web_fetch_rendered.]\n\n${text}`
         );
       }
-      return clip(`${title ? title + "\n" : ""}${target.href}\n\n${text}`);
+      const page = clip(`${title ? title + "\n" : ""}${target.href}\n\n${text}`);
+      return page + addressesUnder(await linksNamedIn(body, target.href, page, READ_LINKS * 2));
     } catch (err) {
       return `Fetch failed: ${(err as Error).message}`;
     }

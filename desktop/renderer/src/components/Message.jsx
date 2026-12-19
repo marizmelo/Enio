@@ -45,6 +45,10 @@ export function Message({
   // window's own copy: a conversation opened again has none.
   seen = null,
   notices = [],
+  // The closing notes the model put under its own answer, taken off the
+  // reply by the agent. Offered shut: they are about the reply, and one
+  // that mattered is a press away.
+  asides = [],
   // A guard withdrew the reply mid-stream and re-answered. Rendered ABOVE
   // the bubble, unlike notices (footers about attachment quality), because
   // it is a retraction: it has to be read before the answer, not after.
@@ -396,6 +400,19 @@ export function Message({
           and what would read it better. Kept out of the prompt on purpose --
           telling the model its eyesight is limited makes it announce the
           limitation rather than answer. */}
+      {!isUser && asides.length > 0 && (
+        <details className="w-full max-w-[85%] text-xs text-muted-foreground" data-testid="reply-asides">
+          <summary className="cursor-pointer select-none">
+            {asides.length === 1 ? "Enio's note on this reply" : `Enio's notes on this reply (${asides.length})`}
+          </summary>
+          <ul className="mt-1 flex list-none flex-col gap-1 border-l pl-3">
+            {asides.map((note, i) => (
+              <li key={i} className="whitespace-pre-wrap">{String(note).replace(/^[\s>*_]+|[\s*_]+$/g, "")}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {notices.length > 0 && (
         <div className="flex w-full max-w-[85%] flex-col gap-1">
           {notices.map((n, i) => (

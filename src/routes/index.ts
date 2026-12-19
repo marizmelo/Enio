@@ -27,6 +27,7 @@ import { handle as data } from "./data-routes.js";
 import { handle as alarms } from "./alarms-routes.js";
 import { handle as screen } from "./screen-routes.js";
 import { handle as camera } from "./camera-routes.js";
+import { handle as sending } from "./sending-routes.js";
 import type { Registry } from "../tools/index.js";
 
 /**
@@ -54,4 +55,4 @@ export interface RouteContext {
 
 type FeatureRoute = (req: IncomingMessage, res: ServerResponse, url: URL, ctx?: RouteContext) => Promise<boolean>;
 
-export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, computerStep, apps, assets, files, devices, outbox, plans, teach, learn, lessons, automationAuthor, data, alarms, screen, camera];
+export const FEATURE_ROUTES: FeatureRoute[] = [meetings, library, memory, handoffs, notes, tasks, skills, cloud, accounts, personality, avatar, avatarFaces, computerApps, computerStep, apps, assets, files, devices, outbox, plans, teach, learn, lessons, automationAuthor, data, alarms, screen, camera, sending];

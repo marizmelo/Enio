@@ -146,20 +146,28 @@ Pages that return 404 are refused rather than read. A browser renders an error
 page exactly as happily as an article, so without checking the status the model
 reads "Page Not Found" as content and reasons from it.
 
-**Search works out of the box.** With nothing configured, `web_search` uses
-DuckDuckGo's HTML-only endpoint — the page it serves to clients that cannot run
-JavaScript. Plain HTML over a plain fetch, no browser, no key, no container.
-Sponsored rows are dropped before the model sees them: an advert handed to a
-model as a result is an advert it will summarise as a recommendation.
+**Search works out of the box.** With nothing configured and the browser
+add-on installed, `web_search` makes the search in Enio's own browser, on
+Bing: a search page loaded the way a browser loads it, with no cookie kept and
+none of Enio's logins sent. Without the browser, or when that search fails, it
+uses DuckDuckGo's HTML-only endpoint — the page it serves to clients that
+cannot run JavaScript. Plain HTML over a plain fetch, no key, no container.
+Adverts are dropped before the model sees them: an advert handed to a model as
+a result is an advert it will summarise as a recommendation.
 
-That is last in the order, not first. Anything configured wins:
+Those two are last in the order, not first. Anything configured wins:
 
 | Order | Provider | Set |
 |---|---|---|
 | 1 | SearXNG | `SEARXNG_URL` |
 | 2 | Brave | `BRAVE_API_KEY` |
 | 3 | Tavily | `TAVILY_API_KEY` |
-| 4 | DuckDuckGo | nothing — the default |
+| 4 | Enio's browser (Bing) | nothing — the default where the browser is installed; `ENIO_SEARCH_BROWSER=0` turns it off |
+| 5 | DuckDuckGo | nothing — the default without the browser, and what is tried when the browser's search fails |
+
+A search in the browser takes a few seconds where the plain page takes a
+fraction of one. Enio answers no "are you a person" check on either: a search
+that meets one is said to have been turned away.
 
 ```sh
 docker run -d --name searxng -p 8888:8080 searxng/searxng
@@ -169,6 +177,21 @@ export SEARXNG_URL=http://localhost:8888
 SearXNG is still the one to run if you search a lot. It aggregates ~70 engines
 behind one local API and absorbs the maintenance burden of engines changing
 their markup — which is exactly the burden the DuckDuckGo path carries itself.
+
+**DuckDuckGo's plain page turns a computer away after several searches in a
+short time.** It answers with a check for a person and no results, usually for
+some minutes to an hour. Enio says so in place of "no results", sends no search
+there for three minutes after one, and the reply says the search could not be
+made. If it happens to you often (a scheduled automation that searches, several
+searches in one conversation), install the browser add-on or set one of the
+three providers above.
+
+**The news of the day.** A request for today's news that names no subject
+("the important news for the day", "today's headlines") is searched for as
+"top news today", which returns the outlets' own front pages, and each front
+page is read as its stories: the headline, its address, and the line the page
+puts under it. Name a subject ("today's news about Tesla") and your words are
+what is searched, with the pages read as pages.
 
 **Why have the fragile one at all?** Because the alternative was worse. With no
 key and no Docker, `web_search` used to be withheld entirely, which left the

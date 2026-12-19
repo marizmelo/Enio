@@ -44,6 +44,14 @@ const blankStep = (nodeId) => ({
   tookBack: "",
   /** Messages it left waiting, as their cards are drawn. */
   messages: [],
+  /** The cloud model that answered it, as the agent named it, or "". */
+  by: "",
+  /** What the run did with the message it wrote, in the agent's sentence,
+   *  when the step is set to send or to tell; "" otherwise. */
+  mail: "",
+  /** Not run in this run: what an earlier run left of it, which the steps
+   *  that did run started from. */
+  carried: false,
   /** The tool it is in now, and every tool it has reached, in order. */
   tool: "",
   tools: [],
@@ -52,9 +60,49 @@ const blankStep = (nodeId) => ({
   ms: 0,
 });
 
-/** A run that has just been started from the window. */
-export function newRun(at) {
-  return { id: null, startedAt: at, finishedAt: null, status: "running", startedBy: "window", live: true, error: "", steps: [] };
+/**
+ * A run that has just been started from the window. `from` is the step it
+ * starts at when that is not the first, and `planned` how many steps it
+ * will run then: fewer than the automation has.
+ */
+export function newRun(at, from = null, planned = 0) {
+  return { id: null, startedAt: at, finishedAt: null, status: "running", startedBy: "window", live: true, error: "", steps: [], from, planned };
+}
+
+/**
+ * Whether a run can start at one step of the canvas, as "" or the reason
+ * it cannot. The agent decides (startingAt in pipelines.ts) and reads the
+ * earlier run from its own record; this is the same rule asked early, so
+ * the button says why before it is pressed.
+ *
+ * The step and everything after it run. Each step that feeds one of those
+ * from outside has to have finished in the run that is shown, because its
+ * output there is what they start from.
+ */
+export function cannotStartAt(nodeId, edges, run) {
+  const links = Array.isArray(edges) ? edges : [];
+  const only = stepsFrom(nodeId, links);
+  const feeds = links.filter((e) => only.has(e.to) && !only.has(e.from)).map((e) => e.from);
+  if (feeds.length === 0) return "";
+  if (!run || !run.id) return "Run the whole automation once first: the steps before this one have no output yet.";
+  if (run.live) return "A run is under way.";
+  const done = new Set(run.steps.filter((s) => s.status === "finished").map((s) => s.nodeId));
+  return feeds.every((id) => done.has(id)) ? "" : "A step before this one did not finish in the run shown. Run the whole automation, or start from that step.";
+}
+
+/** A step and every step downstream of it, by id. */
+export function stepsFrom(nodeId, edges) {
+  const only = new Set([nodeId]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const e of Array.isArray(edges) ? edges : []) {
+      if (only.has(e.from) && !only.has(e.to)) {
+        only.add(e.to);
+        grew = true;
+      }
+    }
+  }
+  return only;
 }
 
 const filesOf = (artifacts) => [...new Set((Array.isArray(artifacts) ? artifacts : []).map((a) => a?.path).filter((p) => typeof p === "string" && p))];
@@ -76,7 +124,7 @@ function withStep(run, nodeId, change) {
  */
 export function runReducer(run, event, at = 0) {
   if (!run || !event || typeof event.type !== "string") return run;
-  if (event.type === "run_started") return { ...run, id: event.runId ?? run.id };
+  if (event.type === "run_started") return { ...run, id: event.runId ?? run.id, from: typeof event.from === "string" ? event.from : (run.from ?? null) };
   if (event.type === "run_finished") {
     return {
       ...run,
@@ -94,6 +142,16 @@ export function runReducer(run, event, at = 0) {
   if (typeof event.nodeId !== "string") return run;
   const id = event.nodeId;
   if (event.type === "node_started") return withStep(run, id, () => blankStep(id));
+  if (event.type === "node_carried") {
+    return withStep(run, id, () => ({
+      ...blankStep(id),
+      status: "finished",
+      reply: String(event.reply ?? ""),
+      files: filesOf(event.artifacts),
+      by: typeof event.by === "string" ? event.by : "",
+      carried: true,
+    }));
+  }
   if (event.type === "node_tool") {
     return withStep(run, id, (s) => ({ tool: String(event.tool ?? ""), tools: event.tool ? [...s.tools, String(event.tool)] : s.tools }));
   }
@@ -109,6 +167,8 @@ export function runReducer(run, event, at = 0) {
       tool: "",
       content: "",
       ms: event.ms > 0 ? event.ms : 0,
+      by: typeof event.by === "string" ? event.by : "",
+      mail: typeof event.mail === "string" ? event.mail : "",
     }));
   }
   if (event.type === "node_failed") {
@@ -139,6 +199,8 @@ export function runFromRecord(record) {
     startedBy: record.startedBy ?? null,
     live: false,
     error: "",
+    from: typeof record.from === "string" ? record.from : null,
+    planned: 0,
     steps: results
       .filter((r) => r && typeof r.nodeId === "string")
       .map((r) => ({
@@ -150,6 +212,9 @@ export function runFromRecord(record) {
         wrote: r.wrote ?? null,
         messages: cardsOf(r.messages),
         ms: r.ms > 0 ? r.ms : 0,
+        by: typeof r.by === "string" ? r.by : "",
+        mail: typeof r.mail === "string" ? r.mail : "",
+        carried: r.carried === true,
       })),
   };
 }
@@ -169,18 +234,21 @@ function withStepIfThere(run, nodeId, change) {
  * run in flight; a past run counts the steps it recorded, because the
  * automation may have gained or lost steps since.
  */
-export function runSummary(run, total = 0) {
+export function runSummary(run, total = 0, fromTitle = "") {
   if (!run) return "";
-  const finished = run.steps.filter((s) => s.status === "finished").length;
-  const of = run.live ? Math.max(total, run.steps.length) : run.steps.length;
+  // A step kept from an earlier run was not run in this one, and is not
+  // counted as if it had been.
+  const ran = run.steps.filter((s) => !s.carried);
+  const finished = ran.filter((s) => s.status === "finished").length;
+  const of = run.live ? Math.max(run.from ? run.planned || 0 : total, ran.length) : ran.length;
   const steps = `${finished} of ${of} step${of === 1 ? "" : "s"} finished`;
   if (run.status === "running") {
     if (!run.live) return "This run did not record how it ended.";
-    const now = run.steps.length;
+    const now = ran.length;
     return now === 0 ? "Starting…" : `Running step ${now} of ${of}…`;
   }
-  if (run.steps.length === 0) return run.error ? "It did not start." : "Nothing ran.";
-  if (run.status === "succeeded") return `Ran: ${steps}.`;
+  if (ran.length === 0) return run.error ? "It did not start." : "Nothing ran.";
+  if (run.status === "succeeded") return run.from ? `Ran from ${fromTitle ? `"${fromTitle}"` : "a later step"}: ${steps}.` : `Ran: ${steps}.`;
   if (run.status === "cancelled") return `Stopped by you: ${steps}.`;
   return `Did not finish: ${steps}.`;
 }
@@ -199,4 +267,56 @@ export function skippedText(step) {
  *  to be sent. The panel opens itself for these. */
 export function leftWaiting(run) {
   return Boolean(run) && run.steps.some((s) => s.messages.some((m) => (m.status ?? "pending") === "pending"));
+}
+
+/* ------------------------------------------------ addresses in a reply */
+
+/**
+ * What a finished step said, as the panel prints it. A step that left a
+ * message waiting said the message over again, as the text it was written
+ * in ("From: …", then the body with its ** marks), above the card that
+ * shows it drawn; the owner read that as markdown about to be sent. So of
+ * such a step only its first paragraph is printed, which is the agent's
+ * own line that a message was written and not sent, and the card under it
+ * is the message.
+ */
+export function saidShown(step) {
+  const reply = String(step?.reply ?? "").trim();
+  if (!reply || !Array.isArray(step?.messages) || step.messages.length === 0) return reply;
+  return reply.split(/\n[ \t]*\n/)[0].trim();
+}
+
+/**
+ * A step's reply cut into plain text and the web addresses in it, so the
+ * panel can draw each address as something to press.
+ *
+ * The reply is still plain text: nothing of markdown is read, and no link
+ * of the window's own (a panel, a terminal button) is made, because those
+ * have their handlers in a conversation. An address is the one thing a
+ * person cannot use as text: the owner's run listed five and none could
+ * be opened. What is pressed is what is read, the address itself, never
+ * words with another address behind them. http and https only.
+ */
+export function withAddresses(text) {
+  const all = String(text ?? "");
+  const parts = [];
+  let at = 0;
+  for (const found of all.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+    let address = found[0];
+    // What a sentence or markdown put after it is not part of it: a full
+    // stop, an asterisk, a closing bracket that nothing in it opened.
+    for (;;) {
+      const cut = address.replace(/[.,;:!?*_'"]+$/, "");
+      const closes = /[)\]]$/.test(cut) && !cut.includes(cut.endsWith(")") ? "(" : "[");
+      const next = closes ? cut.slice(0, -1) : cut;
+      if (next === address) break;
+      address = next;
+    }
+    if (!/^https?:\/\/[^/?#\s]/i.test(address)) continue;
+    if (found.index > at) parts.push({ text: all.slice(at, found.index) });
+    parts.push({ text: address, href: address });
+    at = found.index + address.length;
+  }
+  if (at < all.length) parts.push({ text: all.slice(at) });
+  return parts;
 }

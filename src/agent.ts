@@ -1,8 +1,10 @@
 import { relative } from "node:path";
 import { config } from "./config.js";
+import { TURN_SENDING_ON, sendingOn } from "./sending.js";
 import { complete } from "./model.js";
 import { answeredBy, chatRound, type ChatEntry } from "./cloud-chat.js";
 import { buildMemoryBlock, logMessage, retractLastAssistantMessage, saveFoldSummary } from "./memory/store.js";
+import { closingAsides } from "./asides.js";
 import { lastSpecialist, lastTurnsCalled, recordTurn, writesBySession, type StepRecord } from "./memory/traces.js";
 import { exemplarBlock, preferenceBlock } from "./memory/learning.js";
 import { aboutEnioFor, aboutHimAsked, joinAboutEnio } from "./memory/about-enio.js";
@@ -518,6 +520,12 @@ export interface TurnHandlers {
    *  do not implement this — the tool's text has already been delivered. */
   onWidget?(widget: Widget): void;
   onNotice?(text: string): void;
+  /** The closing notes the model put under its own answer, taken off the
+   *  reply and kept beside it (asides.ts). A client that drew the reply as
+   *  it arrived takes these paragraphs off what it shows and offers them
+   *  apart; one that only reads the final reply can ignore this, since
+   *  `reply` is already without them. */
+  onAsides?(notes: string[]): void;
   /** The reply so far is being withdrawn and re-streamed. A client that
    *  renders live text should clear what it has shown; one that only reads
    *  the final reply can ignore this, since `reply` is already the corrected
@@ -597,6 +605,27 @@ export interface TurnOverrides {
    *  a message a step writes is filed there, where a card can send it.
    *  Harness-set. */
   draftSession?: string;
+  /** A step of an automation: nothing of what memory holds is put in front
+   *  of it. The executor sets it for every step it runs; the one step that
+   *  reads memory asks no model (MEMORY_STEP). Harness-set, and read only
+   *  for an assembled turn. */
+  withoutMemory?: boolean;
+  /** The body of the message this step writes: what flowed into the step,
+   *  word for word (pipelines.ts, saysOnlyWhere). Written over whatever
+   *  body the model's send_email call carried, as an app-open is marked:
+   *  the step said only where to send, so what is sent is what the step
+   *  before it said. The model still picks the subject, and the address
+   *  is checked as in any step. Harness-set, and read only for an
+   *  assembled turn. */
+  carry?: string;
+  /** The subject of the message this step writes, when a person set one
+   *  on the step: written over the model's own, as the body is above.
+   *  Harness-set, and read only for an assembled turn. */
+  subject?: string;
+  /** Kept with a message this step writes, as how it came to say what it
+   *  says (DraftOrigin.notes): shown on its card, sent to nobody.
+   *  Harness-set by the executor, and read only for an assembled turn. */
+  draftNotes?: string[];
   /** Said to the model on the step's message, and kept out of the
    *  transcript and the trace: what a step is told when the executor runs
    *  it a second time (stepAgain in pipelines.ts). In the message itself
@@ -665,6 +694,13 @@ export interface TurnOverrides {
  * nothing added. Said after the role, because at this size the later line
  * wins, and it names the instruction it replaces.
  */
+/**
+ * What the executor writes between a step's own words and what flowed in
+ * from the steps before it (pipelines.ts). The harness's words, so they
+ * are not searched for: see the researcher's seed.
+ */
+export const FROM_EARLIER_STEPS = "\n\nResults from the previous steps:\n\n";
+
 const STEP_RULES =
   "This turn is one step of an automation the user set up, and nobody is reading along. " +
   "A question, an offer or a request to confirm will never be answered, so do not end on one. " +
@@ -684,6 +720,8 @@ export interface TurnResult {
   handoffFile?: string;
   /** The mood label the turn settled on, when it labelled one. */
   mood?: Mood;
+  /** The model's own closing notes, taken off `reply` (asides.ts). */
+  asides?: string[];
 }
 
 /**
@@ -1793,6 +1831,10 @@ const wroteDocument = (name: string | null | undefined): boolean =>
   toolMakes(name ?? "") === "document";
 
 export function looksDegenerate(text: string): boolean {
+  // One word said over and over. The sentence count below cannot see it:
+  // "Backlash Over EPA's EPA EPA EPA EPA …" ran to the token ceiling, three
+  // minutes of it, as a single sentence, and went out as the reply.
+  if (/(?:^|\s)(\S{1,30})(?:\s+\1){14,}(?=\s|$)/.test(text)) return true;
   const sentences = text
     .split(/(?<=[.!?])\s+/)
     .map((line) => line.trim())
@@ -2259,7 +2301,7 @@ const againOrRepeat = (text: string): boolean => asksAgain(text) || asksRepeat(t
  *  other harness step is a note written, a plan proposed, a message left
  *  waiting, a file saved. A name missing here reads as work, which is the
  *  safe way to be wrong: the retry is then left to the model, as before. */
-const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected", "in_app", "answered_by", "lesson_shown", "skill_attached", "camera_seen"]);
+const BOOKKEEPING_STEPS = new Set(["router", "basis", "mood", "personality", "skill_invoked", "seed_query", "tool_name_corrected", "in_app", "answered_by", "lesson_shown", "skill_attached", "camera_seen", "asides"]);
 
 /**
  * The request a typed "try again" is about, and where it sits in the
@@ -3121,9 +3163,9 @@ async function runTurnInner(
           ? `It is ready and waiting for you, to ${waitingNow.to.join(", ")}. `
           : `It is ready and waiting for you: ${allWaiting.length} messages, ${allWaiting.map((d) => `to ${d.to.join(", ")}`).join("; ")}. `) +
         `I cannot send ${allWaiting.length === 1 ? "it" : "them"} for you: ` +
-        (config.emailSend
+        (sendingOn()
           ? `use Send on ${allWaiting.length === 1 ? "the message" : "each message"} (in the terminal, /send), or tell me what to change.`
-          : "sending is switched off on this machine (ENIO_EMAIL_SEND=1 turns it on). It is saved as a draft; tell me what to change, or discard it.");
+          : `sending is switched off on this machine. ${TURN_SENDING_ON}. It is saved as a draft; tell me what to change, or discard it.`);
       handlers.onContent?.(reply);
       logMessage(sessionId, "user", userInput);
       logMessage(sessionId, "assistant", reply);
@@ -3160,7 +3202,17 @@ async function runTurnInner(
   // a constant, because Maple's 2,000 tokens and a 12k window cannot spend
   // the same amount on a table of contents. Four percent, capped: on Maple
   // ~80 tokens, and never more than ~200 on anything larger.
-  const coverage = coverageBlock(Math.min(800, Math.floor(contextBudget() * 0.04) * 4));
+  // A step of an automation is shown nothing of memory: neither the map of
+  // what it covers nor a fact found. First for the two kinds of step that
+  // answer from material, then, on the owner's word the same day, for all.
+  // The owner's daily briefing was a Web search step whose search came back
+  // with that morning's front page; in front of it stood seven facts they
+  // had kept weeks before (a cup final, a court case), found by nearness
+  // to the word "news". The step searched for those, and led with the cup
+  // final as the news of the day. A kept fact is not a finding, and a model
+  // this size does not hold the two apart once both are on the message.
+  const bare = overrides.assembled === true && overrides.withoutMemory === true;
+  const coverage = bare ? "" : coverageBlock(Math.min(800, Math.floor(contextBudget() * 0.04) * 4));
   // How the person wants replies shaped: derived from preferences,
   // exemplars and the graph, or set by hand. Read once here so the block
   // the prompt carries and the step the trace records are the same text.
@@ -3281,11 +3333,13 @@ async function runTurnInner(
     // memory beat the open resume project for exactly that query. Specific
     // questions still dominate the ranking; the project terms only settle
     // ties in its favor.
-    buildMemoryBlock(
-      activeProject()
-        ? `${userInput} (project: ${activeProject()!.name} ${activeProject()!.description})`
-        : userInput,
-    ),
+    bare
+      ? Promise.resolve("")
+      : buildMemoryBlock(
+          activeProject()
+            ? `${userInput} (project: ${activeProject()!.name} ${activeProject()!.description})`
+            : userInput,
+        ),
     exemplarBlock(userInput),
     readAttachments(overrides.files ?? [], attachmentNotes, overrides.canvasPath ?? null),
     // What the person wrote about Enio (memory/about-enio.ts), looked up
@@ -3980,6 +4034,21 @@ async function runTurnInner(
         return false;
       }
     };
+    // A step that says only where to send carries what flowed into it
+    // (TurnOverrides.carry): the body the model wrote is a rewrite nobody
+    // asked for, and the first one dropped every title and link the step
+    // before had found. The trace keeps the model's call as it made it; the
+    // tool's own result under it shows the message as written.
+    const carrying = (call: ToolCall): ToolCall => {
+      if (!overrides.assembled || (!overrides.carry && !overrides.subject)) return call;
+      try {
+        const args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+        const over = { ...(overrides.carry ? { body: overrides.carry } : {}), ...(overrides.subject ? { subject: overrides.subject } : {}) };
+        return { ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, ...over }) } };
+      } catch {
+        return call; // refused for its JSON a line later
+      }
+    };
     for (const call of calls) {
       const toolStartedAt = Date.now();
       const quotedSend = quotedSendTo(call);
@@ -4101,7 +4170,13 @@ async function runTurnInner(
             // an automation: the person ran that, and a plan proposed
             // inside a run has no card to be approved on. A plan is marked
             // too, with whether it is nothing but such opens.
-            sendName === "open_app" && !overrides.assembled ? markAsked(call) : sendName === "propose_plan" ? markPlanOpens(call) : call,
+            sendName === "open_app" && !overrides.assembled
+              ? markAsked(call)
+              : sendName === "propose_plan"
+                ? markPlanOpens(call)
+                : sendName === "send_email"
+                  ? carrying(call)
+                  : call,
             registry,
             handlers,
             allowedToolNames,
@@ -4118,6 +4193,17 @@ async function runTurnInner(
           kind: overrides.assembled ? "automation" : "chat",
           key: overrides.stepKey ?? "",
           request: userInput.slice(0, 300),
+          // How it came to say what it says, kept with the message and
+          // sent to nobody (DraftOrigin.notes). A step's are the
+          // executor's; in a conversation, who wrote it and for what.
+          notes: (overrides.assembled
+            ? (overrides.draftNotes ?? [])
+            : [
+                `${cloudBy ? `${cloudBy.name}${cloudBy.model ? ` (${cloudBy.model})` : ""}` : "Enio's own model"} wrote this message in a conversation, asked: "${userInput.replace(/\s+/g, " ").trim().slice(0, 200)}"`,
+              ]
+          )
+            .slice(0, 12)
+            .map((n) => n.slice(0, 600)),
         });
         const draft = getDraft(widget.id);
         // The model made the same call twice in one round, or revised
@@ -4380,17 +4466,26 @@ async function runTurnInner(
     !alreadyKnown &&
     !(overrides.skills && overrides.skills.length > 0)
   ) {
-    // Mentions are already stripped upstream (parseMentions runs before
-    // runTurn), so the input is the plain question. A first question is
-    // searched as typed. One with a thread behind it is completed from that
+    // In a conversation the mention is stripped upstream (parseMentions
+    // runs before runTurn); a step of an automation arrives as its template
+    // wrote it, "@researcher Search the web for …", and searched whole that
+    // found pages about searching. seedQuery takes the address and the
+    // instruction to search off either way (searchWords in followup.ts).
+    // A first question is otherwise searched as typed. One with a thread
+    // behind it is completed from that
     // thread first, because "what happened to Flamengo?" asked after a
     // question about the cup searched for the club in general and the model
     // answered from pages about something else (followup.ts). The trace says
     // when that happened, so a search that differs from the question never
     // looks like the model's own idea.
-    const seeded = await seedQuery(userInput, history);
+    // The executor's own heading over what flowed into a step is not part
+    // of the question either. What flowed in stays: it is as often what
+    // the step is about ("find reviews of these").
+    const seeded = await seedQuery(overrides.assembled ? userInput.replace(FROM_EARLIER_STEPS, " ") : userInput, history);
     const query = seeded.query;
-    if (seeded.via === "thread") {
+    // Whenever the search is not the question as typed: completed from the
+    // thread, or the day's news searched for as that (daysNews).
+    if (seeded.via !== "words") {
       steps.push({
         seq: steps.length,
         kind: "harness",
@@ -6044,6 +6139,30 @@ async function runTurnInner(
 
   }
 
+  // The notes the model put under its own answer ("Note: the above is
+  // derived directly from the provided sources") are about the reply and
+  // not part of it: taken off here, once the reply is settled, and kept
+  // beside it (asides.ts). Enio's own model only, and never a reply the
+  // harness wrote. The stored message and the thread are the reply
+  // without them, so the next turn is not shown the shape to copy; where
+  // the stored message is not this reply, nothing is touched.
+  let asides: string[] = [];
+  if (!harnessFinal && !cloudBy && reply.trim()) {
+    const aside = closingAsides(reply);
+    if (aside.notes.length > 0 && retractLastAssistantMessage(sessionId, reply)) {
+      const last = history[history.length - 1];
+      if (last?.role === "assistant" && last.content === reply) history[history.length - 1] = { ...last, content: aside.reply };
+      logMessage(sessionId, "assistant", aside.reply);
+      reply = aside.reply;
+      asides = aside.notes;
+      steps.push({ seq: steps.length, kind: "harness", name: "asides", args: JSON.stringify({ notes: asides }), output: asides.join("\n\n"), error: null, durationMs: 0 });
+    }
+  }
+  // Told before a held reply goes out and after a streamed one has: a
+  // client that drew the notes takes them off, one that has not yet drawn
+  // anything has nothing to take off.
+  if (asides.length > 0 && !held) handlers.onAsides?.(asides);
+
   // A held reply goes out now, as one piece: `reply` is the settled text --
   // the verified original, the correction, or the floor -- and it is what
   // the log and the transcript hold, so the bubble and the record agree.
@@ -6054,6 +6173,7 @@ async function runTurnInner(
       await moods.label(reply);
       handlers.onContent?.(reply);
     }
+    if (asides.length > 0) handlers.onAsides?.(asides);
   }
 
   // The grounding check, on turns that read source material. Sources are
@@ -6370,6 +6490,7 @@ async function runTurnInner(
     specialist: answeredAs,
     question: userInput,
     ...(handoffFile ? { handoffFile } : {}),
+    ...(asides.length > 0 ? { asides } : {}),
   };
 }
 

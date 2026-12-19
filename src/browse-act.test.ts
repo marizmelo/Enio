@@ -95,6 +95,58 @@ describe("a password field is not a control", () => {
     assert.match(out, /This page has a password field\. Passwords are never typed here/);
   });
 
+  test("a front page: its stories are the links, each with its address, a card named by its headline", { skip }, async () => {
+    // The shape of a news front page: menus first in the document, the
+    // stories in <main> as cards (one link round a headline, a summary and
+    // a time), and a lone small <article> that is a widget.
+    const menu = Array.from({ length: 45 }, (_, i) => `<a href="/section/${i}">Section ${i}</a>`).join("");
+    const summary = "Concern has been growing across the continent over moves against the countries backing its neighbour. ";
+    await serve(
+      "pw-front",
+      "news.example",
+      `<nav>${menu}</nav>
+       <article><p>Prices: 3.68% this year</p></article>
+       <main>
+         <a href="/news/articles/abc123"><h2>Ships attacked in northern waters</h2><p>${summary}</p><span>57 mins ago</span></a>
+         <a href="/news/articles/def456">Suspect identified in car bomb</a>
+         <a href="/go?${"t=1&".repeat(60)}">A link whose address is all tracking</a>
+       </main>`,
+    );
+    const out = String(await tool!.run({ url: "https://news.example/" }));
+    // The page is read as its stories, not as the widget.
+    assert.match(out, /Ships attacked in northern waters/);
+    assert.match(out, /Suspect identified in car bomb/);
+    const list = out.slice(out.indexOf("\nLinks — follow"));
+    assert.match(list, /A link in your reply is an address copied from this list\./);
+    // The stories come before the forty links of menu that precede them in
+    // the document, and each says where it goes.
+    assert.match(list, /\n1\. Ships attacked in northern waters\n   https:\/\/news\.example\/news\/articles\/abc123\n/);
+    assert.match(list, /\n2\. Suspect identified in car bomb\n   https:\/\/news\.example\/news\/articles\/def456\n/);
+    // An address too long to copy right is left off; its number still follows it.
+    assert.match(list, /\n3\. A link whose address is all tracking\n4\. Section 0\n   https:\/\/news\.example\/section\/0\n/);
+    assert.doesNotMatch(list, /t=1&t=1/);
+    // Still a closed list of forty, and the number still follows a link.
+    assert.match(list, /\n40\. /);
+    assert.doesNotMatch(list, /\n41\. /);
+    const page = await serve("pw-front", "news.example", "<main><h1>The story</h1><p>Its text.</p></main>");
+    void page;
+    assert.match(String(await tool!.run({ link: 1 })), /https:\/\/news\.example\/news\/articles\/abc123\n\nThe story/);
+  });
+
+  test("one article that is most of the page is still read as the article", { skip }, async () => {
+    await serve(
+      "pw-article",
+      "paper.example",
+      `<nav><a href="/a">Menu A</a></nav>
+       <main><article><h1>Ragdoll</h1><p>${"The Ragdoll is a breed of cat. ".repeat(20)}</p><a href="/wiki/Cat">cat</a></article>
+       <aside><p>Related: other breeds</p></aside></main>`,
+    );
+    const out = String(await tool!.run({ url: "https://paper.example/" }));
+    assert.match(out, /The Ragdoll is a breed of cat\./);
+    assert.doesNotMatch(out.slice(0, out.indexOf("\nLinks — follow")), /Related: other breeds/);
+    assert.match(out, /\n1\. cat\n   https:\/\/paper\.example\/wiki\/Cat\n2\. Menu A\n/);
+  });
+
   test("a field that says it is for a password is left out, whatever its type", { skip }, async () => {
     // What "show password" leaves behind: type text, the purpose unchanged.
     await serve(

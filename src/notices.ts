@@ -48,6 +48,12 @@ export const NOTICES: readonly Notice[] = [
     when: "An alarm or timer of Enio's own came due. One that came due while Enio was not running, or the computer was asleep, is said once as missed.",
     says: "Alarm or Timer, with its label and its time, written by the harness from the row. The person set the time; no model chose it.",
   },
+  {
+    id: "step-message",
+    from: "src/step-send.ts",
+    when: "An automation ran on its schedule and a mail step of it left a message waiting: a step the person set to tell them, or set to send without asking when the run could not send it.",
+    says: "The automation's name, who the message is to, and where to send it from, or why it was not sent. Written by the harness; the person chose the setting on the step.",
+  },
 ];
 
 /** Where the function itself lives. macOS only; nothing happens elsewhere. */

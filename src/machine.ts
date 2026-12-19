@@ -5,6 +5,7 @@ import { connectedAccountById, listAccounts, connectedMailAccount, type Account 
 import { appsStatus, type AppsStatus } from "./computer-apps.js";
 import { autoRunEnabled } from "./automation.js";
 import { config } from "./config.js";
+import { sendingOn, sendingSetByEnv } from "./sending.js";
 import { smtpConfigured } from "./outbox.js";
 import { packStatus, type PackStatus } from "./packs.js";
 import { detectPlatform, platformLabel, type PlatformId } from "./platform.js";
@@ -93,6 +94,10 @@ export interface MachineProfile {
   /** ENIO_DESKTOP is set for this run and wins over the switch. */
   desktopFromEnv: boolean;
   autoRun: boolean;
+  /** Whether a person's Send works here (sending.ts), and whether
+   *  ENIO_EMAIL_SEND is set for this run and wins over the switch. */
+  sending: boolean;
+  sendingFromEnv: boolean;
   jobs: JobStatus[];
 }
 
@@ -137,6 +142,7 @@ export interface MachineFacts {
   autoRun: boolean;
   browserAct: boolean;
   emailSend: boolean;
+  sendingFromEnv?: boolean;
   routing: boolean;
   imap: boolean;
   smtp: boolean;
@@ -225,7 +231,8 @@ export function gatherFacts(registry: Registry, probe: MachineProbe = defaultMac
     desktopFromEnv: desktopSetByEnv(),
     autoRun: autoRunEnabled(),
     browserAct: config.browserAct,
-    emailSend: config.emailSend,
+    emailSend: sendingOn(),
+    sendingFromEnv: sendingSetByEnv(),
     routing: config.routingEnabled,
     imap: mailConfigured(),
     smtp: smtpConfigured(),
@@ -619,6 +626,8 @@ export function machineProfile(f: MachineFacts): MachineProfile {
     desktopControl: f.desktopControl,
     desktopFromEnv: f.desktopFromEnv,
     autoRun: f.autoRun,
+    sending: f.emailSend,
+    sendingFromEnv: f.sendingFromEnv === true,
     jobs: jobs.filter((j) => j.homes.length > 0 || j.id === "editor"),
   };
 }

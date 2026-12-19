@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import { activeProject } from "../project.js";
-import { cosine, fromBlob, ftsAvailable, getDb, toBlob } from "./db.js";
+import { cosine, fromBlob, ftsAvailable, getDb, RUN_SESSION, toBlob } from "./db.js";
 import { embed, embedBatch } from "./embed.js";
 import { chunkTranscript, extractTriples, summarize } from "./extract.js";
 import type { Triple } from "./schema.js";
@@ -22,6 +22,7 @@ const now = () => Date.now();
  * newest thing written, it was what the app reopened at launch instead of
  * the conversation that asked for the run.
  */
+export { RUN_SESSION };
 export function startSession(parent: string | null = null): string {
   const id = randomUUID();
   // Stamped at creation from whichever project is open, so resuming a
@@ -355,7 +356,7 @@ export function withTheirGroups(found: ScoredFact[]): ScoredFact[] {
   return out;
 }
 
-export async function searchFacts(query: string, limit = 8): Promise<ScoredFact[]> {
+export async function searchFacts(query: string, limit = 8, asked = false): Promise<ScoredFact[]> {
   const db = getDb();
   const rows = db
     .prepare(`SELECT id, text, embedding, pinned, origin, created_at, group_id FROM facts WHERE valid_to IS NULL`)
@@ -379,9 +380,12 @@ export async function searchFacts(query: string, limit = 8): Promise<ScoredFact[
   });
 
   // Pinned facts bypass ranking entirely — they're identity, not retrieval.
-  const pinned = scored.filter((f) => f.pinned);
+  // Not when memory was asked for something (a Search memory step): there
+  // a pinned fact is found by what it says, like any other, or a search
+  // for the lease hands on "prefers short answers".
+  const pinned = asked ? [] : scored.filter((f) => f.pinned);
   const rest = scored
-    .filter((f) => !f.pinned && f.score > threshold)
+    .filter((f) => (asked || !f.pinned) && f.score > threshold)
     .sort((a, b) => b.score - a.score)
     .slice(0, Math.max(0, limit - pinned.length));
 
@@ -684,6 +688,27 @@ function provenanceNote(f: ScoredFact): string {
     ? new Date(f.createdAt).toLocaleDateString("en-US", { month: "short", year: "numeric" })
     : "";
   return ` (source: ${where}${when ? `, ${when}` : ""})`;
+}
+
+/**
+ * What memory holds for the words of a Search memory step, written out
+ * by the harness for the step after it (pipelines.ts).
+ *
+ * The facts a person kept, each with what it was saved beside, and the
+ * conversations that were about it. Not the graph: it is derived by a
+ * small model and found by nearness to anything ("Intuit uses
+ * QuickBooks" came up for a question about the news), and what this
+ * hands on is mailed or written up by the next step as it stands.
+ */
+export async function memoryFor(query: string): Promise<{ facts: string[]; conversations: string[] }> {
+  const [found, conversations] = await Promise.all([searchFacts(query, 8, true), searchSummaries(query, 3)]);
+  let facts = found;
+  try {
+    facts = withTheirGroups(found);
+  } catch {
+    facts = found;
+  }
+  return { facts: facts.map((f) => f.text), conversations };
 }
 
 export async function buildMemoryBlock(query: string): Promise<string> {
@@ -1000,6 +1025,8 @@ export interface StoredMessage {
   cloud?: { provider: string; name: string; model: string };
   /** Where the answer's substance came from, as the harness recorded it. */
   basis?: "web" | "files" | "memory" | "conversation" | "model";
+  /** The model's own closing notes, taken off the reply (asides.ts). */
+  asides?: string[];
   /** The mood label the harness gave the reply, for a client with a face. */
   mood?: "neutral" | "happy" | "sorry" | "unsure";
   /** Files this reply created, recovered from its tools' own output — the
@@ -1095,6 +1122,16 @@ export function conversationMessages(sessionId: string): StoredMessage[] {
         }
       } catch {
         /* an unreadable basis leaves the reply unlabelled, never mislabelled */
+      }
+    }
+    // The notes taken off the reply: offered under it live, so offered
+    // under it when the conversation is opened again.
+    if (step.kind === "harness" && step.name === "asides") {
+      try {
+        const notes = (JSON.parse(step.args || "{}") as { notes?: unknown }).notes;
+        if (Array.isArray(notes)) target.asides = notes.filter((n): n is string => typeof n === "string" && n.trim() !== "");
+      } catch {
+        /* unreadable notes are no notes */
       }
     }
     // The app the turn was in: the live reply was labelled with it, so a

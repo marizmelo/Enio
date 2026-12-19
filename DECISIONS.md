@@ -15118,3 +15118,328 @@ none.
 **Not seen.** Any real provider's two requests. The check on the real
 model for anything but the volume sentence.
 
+## A Summarize step may be answered by a cloud model, on a schedule too (19 December 2026)
+
+The owner's automation was Web search into Prompt, and the Prompt step, on
+the 4B, added links and descriptions nobody had given it. Two things came
+of that. The step is called Summarize, because that is what it is for: the
+owner's words were that it should "just transform the information", show it
+another way or combine inputs, and make up nothing. And it has a Model
+setting, Enio's own model or a provider that holds a key, which takes over
+what the "Ask a cloud AI" step was reached for in an automation.
+
+Asked whether a run nobody is at may send, the owner said "Scheduled runs
+too". Until then CLAUDE.md said a send is never a step of an automation and
+never something a schedule starts. So this is a reversal made on purpose,
+and it is held narrow: the one kind of step that has no tools, set by a
+person on that step, never in an app's automation, one text and one
+request, no fallback either way, and said on the canvas and in the run.
+
+Considered and not done:
+
+- **Press-only sends, with scheduled runs falling back to Enio's model.** A
+  step that is answered by one model on Tuesday's press and another on
+  Wednesday's schedule is the quiet switch the cloud-chat rule refuses.
+- **A cloud model for any step.** A step that acts or reads would put a
+  provider in front of tools; that is cloud chat, which is a person's
+  message and never a run.
+- **Keeping "Ask a cloud AI" on the editor's list.** It writes a hand-off
+  file with Enio's own model and sends nothing, which is not what somebody
+  adding it to an automation expects. It stays a conversation tile.
+- **Cutting what a Summarize step was not given**, as links are cut. The
+  checks for names, numbers and dates can be wrong about a transformation,
+  so they name and leave in. The condition for cutting is a measurement on
+  real summaries, and this install has one recorded.
+- **Other local models in the Model menu.** One model server runs at a
+  time; a step that switches it would stop the conversation's model.
+
+Open: whether the 4B's Summarize is worth using at all for a list with
+descriptions, given that what it invents there is prose no check can read.
+
+## Sending is a switch, and a run can start at one step (19 December 2026)
+
+Two things the owner asked for while running a Schedule, Web search, Email
+automation in the editor.
+
+**Sending.** Send was held to `ENIO_EMAIL_SEND=1` and a restart, which the
+owner met as a sentence on the message card under a run. It is now a
+switch kept in the machine state dir, as desktop control is, with the
+variable still deciding when it is set. It sends nothing; it is what makes
+a person's Send work.
+
+Considered and not done:
+
+- **Turning it on and sending in one press from the card.** The press
+  would then be a send of a message read under a label that said
+  something else. Two presses, and the second names who it goes to.
+- **Letting a paired phone turn it on.** The phone can already press Send
+  while sending is on, and the remote access page says so. Making it so
+  from the phone is the step that page promises is the computer's. It can
+  turn it off.
+- **On by default once an account is connected.** Connecting an account
+  says where mail comes from and goes to; it does not say a button that
+  sends should work. Off stays the default for anything that sends.
+- **Per-automation or per-account switches.** One question, one switch.
+  The condition for more is somebody wanting Send to work for one account
+  and not another, which nobody has asked for.
+- **Dropping the variable.** A headless install has no window, and the
+  benches set it. It wins while set, and every switch says so.
+
+**A run from one step.** The step pointed at and everything after it run;
+the steps before keep what they said in the run shown.
+
+Considered and not done:
+
+- **Sending the earlier steps' outputs with the request.** The window has
+  them, and it would have needed no run id. A result holds the paths of
+  files the next step reads, and text that becomes a step's input; taken
+  from a request it is whatever the caller says an earlier step said. The
+  agent reads its own record.
+- **Running one step alone.** What was asked for is "from": a change to a
+  step is judged by what the steps after it do with it. One step alone is
+  the same press on the last step.
+- **Counting such a run as the automation having worked.** Every step
+  would have finished somewhere, and never together. A schedule waits for
+  a whole run.
+- **Noticing that a step before the start was edited since its run.** The
+  honest version compares each carried step's words with the words it had
+  when it ran, which the run does not keep. Left, and said in the docs as
+  "what they said in the run shown".
+- **Reusing the message or the row a step wrote last time.** A step that
+  writes writes again; the earlier message stays waiting and is the
+  person's to discard.
+
+Open: whether a start from a step should refuse when the automation was
+changed above it, once a run keeps what each step was asked.
+
+## A message is sent drawn, one form for every provider (19 December 2026)
+
+The owner's briefing arrived in Gmail as plain text with `**` round every
+title, and they asked for Enio to identify the provider and format the body
+for it, suggesting MJML. A send now carries the stored text and that text
+drawn as HTML (`src/mail-html.ts`).
+
+Considered and not done:
+
+- **MJML.** It compiles a layout language to the nested tables that
+  columns, buttons and hero images need to survive Outlook. A message from
+  a person has none of those. What it has (paragraphs, bold, lists, links)
+  is drawn by every client from plain tags with inline styles. MJML would
+  be the agent's largest dependency for output it does not need, and its
+  input would still have to be made from the model's markdown.
+- **A form per provider.** There is nothing to branch on at this size of
+  markup: the same tags are right for Gmail, Outlook and Apple Mail. The
+  provider that matters is the one sending, and only for the route: a
+  script has to be told the HTML, a sign-in and SMTP are handed it.
+- **A markdown library.** One would draw tables and raw HTML too, and raw
+  HTML in a body is the thing that must never be let through; it would
+  need a sanitizer behind it. The converter here knows eight constructs
+  and escapes everything first.
+- **Asking the model to write HTML.** The body is what the person reads
+  and edits on the card. HTML there is unreadable, and a model's HTML is a
+  model's markup in somebody's inbox.
+- **Leaving the text form as typed.** That was the first build, on the
+  reasoning that the stored row is what was approved. The owner's script
+  sends text only, and the message arrived with `**` round every label
+  next to links Gmail had made by itself. Their word: pick one or the
+  other by what the send can carry. So the text form has its marks taken
+  off, the stored row stays as written, and where HTML can go both forms
+  go and the client picks.
+- **Putting Enio's notes in the message.** The notes under a step ("a link
+  was left out…") flowed into a carried body. They are about the run, so
+  they are kept on the message's card and out of every form that is sent.
+- **Bumping the script's version**, so an older deployment is known before
+  the send. A bump refuses every reconnect until the redeploy, for a
+  message that still goes. The script says in its answer whether it sent
+  the drawn form, and the card says so after.
+
+- **Telling the model to write no closing note.** Nine researcher answers
+  in eleven ended on "Note: the above is derived directly from the
+  provided sources". A line in the role would be read by every agent on
+  every turn, none of it measured, and a line there has not held on the 4B
+  before. The note is taken off by the harness instead and kept beside the
+  reply (`asides.ts`), by the label the model itself puts on it.
+- **Judging which notes matter.** Some do ("some links were not
+  accessible"). Which is a judgement; the label is a fact. All of them go
+  under the reply, shut, a press away.
+
+Open: nobody has looked at a drawn message in a real client. And the card
+shows the text, not the drawing; a preview there is the next thing if the
+two ever read differently enough to matter.
+
+The same day, the addresses of a page's headlines were given to the model
+(CLAUDE.md, "link left out"). Considered and not done there: letting the
+harness put an address on a headline the reply names, by matching words.
+The reply rewords the headline, so the match is a near one, and a near
+match that sends a person somewhere is the saved-script lesson again.
+
+## The day's news is read off front pages, and search is the browser's (19 December 2026)
+
+The owner's morning briefing arrived as a paragraph about what the results
+lacked, two links and three "(no link provided)". Their words: too much
+overhead, too many missing links, "it should comfortably find 5 news". And
+then, while the fix was being replayed: "use playwright browser search
+instead of duckduckgo". What was built, and what each replaced:
+
+- **The query.** A request for the day's news with no subject is searched
+  for as "top news today" (`daysNews`, a closed vocabulary). The step's
+  whole instruction as the query returned services that make briefings.
+- **The reading.** For that search each top result is an outlet's front
+  page, read as its stories: headline, address, the line under it
+  (`headlinesOf`, `readFrontPages`). Read as articles, three front pages
+  were menus and links to video players; the model then opened five front
+  pages itself and its reply ran into one word repeated for three minutes.
+  Replayed on a second copy of the 4B with the engine's answer stood in
+  and the pages real, twice: five stories, five links that are on the
+  list, no browsing, in 79 and 252 seconds. Both runs are one request, so
+  that is one sample.
+- **The search.** With no provider configured, a search is made in the
+  agent's own browser (`browserSearch`), on Bing, through the stateless
+  render: no cookie kept, no login sent. DuckDuckGo's plain page is what is
+  tried when that fails, and the default without the browser.
+- **A search turned away** is said to be that and never "no results", and
+  the plain page is not asked again for three minutes.
+- **One word over and over** is a loop (`looksDegenerate`).
+
+Considered and declined:
+
+- **Google, or DuckDuckGo's own site, in the browser.** One search each in
+  the agent's Chromium, the same hour: Google answered with a CAPTCHA,
+  DuckDuckGo's site with a page and no results, Bing with results. That is
+  one try on one day from one address; it is why Bing, and it is all that
+  is known.
+- **Answering the check, or hiding what the browser is.** A stealth plugin,
+  a solved puzzle, a rotated address. The safety rules here say a bot check
+  is not something Enio gets past, and an engine that asks for a person has
+  been told the truth. The search is said to have been turned away.
+- **The search in the session browser**, the one that keeps cookies and
+  the person's logins. A search would then be made as whoever is signed in
+  there, and every result page fetched with their cookies.
+  `renderPage` stays off the state file for that reason.
+- **Reading every site's front page as headlines.** "Ragdoll breeders in
+  Sacramento" returns breeders' home pages, where the page's text is the
+  answer. Only the search for the day's news reads this way.
+- **Withholding the web tools once the stories are listed.** Built in the
+  head and not in the code: with the list in front of it the model opened
+  nothing, both runs. If it starts to, this is the next move, since a line
+  in a result does not hold it.
+- **The description written by the harness from the line under the
+  headline.** The model's first answer in both replays added detail the
+  page did not have ("sparking a community-wide debate over school
+  safety") and was withdrawn by the check for names with no evidence; the
+  second kept to the list. Composing the item in the harness would end
+  that, and would also end the person's choice of layout, which is what
+  their step's instruction is.
+- **A news API.** A key, a provider and a bill, for what five front pages
+  say for nothing.
+
+Open. The first answer is withdrawn every time, so a briefing costs two
+answers. Front pages are told from stories by the shape of an address,
+which a site can break; outlets that refuse a plain request (AP and
+Reuters did) are passed over. How long Bing serves an automated browser
+from one address is not known. And the replays' second round took 32
+seconds once and 213 the other time, with nothing in the trace to say why.
+
+## A mail step may send what it wrote, where a person set it to (19 December 2026)
+
+Until now nothing but a person's press on a message reached a mail
+transport: not a tool, a step or a schedule. The owner scheduled a morning
+briefing to themselves and asked whether it would arrive. It would have
+been written every morning and sent on none. Offered two ways out, they
+asked for both as a setting on the step, and that is what was built
+(CLAUDE.md, "A mail step sends, or tells, only where a person set that on
+the step"). The rule that a model never sends is unchanged: the harness
+sends, after the turn, what the step wrote.
+
+Considered and declined:
+
+- **A switch for the whole automation, or for all of Enio.** "Automations
+  send their mail." One press would then vouch for every mail step ever
+  added, by a described change or a draft included. The setting is on the
+  step, where the address is.
+- **Sending to whoever the message is addressed to.** The step's existing
+  check lets a message be written to an address the step before it
+  produced, which is right while a person reads the card. With nobody
+  reading, a page that step fetched would be choosing who gets mail. So
+  only an address in the step's own words, and a recipient worked out by a
+  run (a list, a row's address) is not built.
+- **Holding the send when the step's reply was flagged** (a link left
+  out, something stated that it was not given). Each of those checks can
+  be wrong about a transformation, which is why they name and do not cut;
+  a held send on a check that is often wrong is a briefing that often does
+  not arrive, with the reason a line nobody reads. What is carried word
+  for word is the step before's reply with those marks taken off, as
+  before.
+- **A vouching run first**, as a schedule wants one run that worked. The
+  person sets this on the step and can press Run to see it send; a rule
+  that the first run only pretends would be a second meaning of Run.
+- **A notification from every run.** Pressed in the editor or asked for in
+  a conversation, the card is in front of the person. Only a schedule's run
+  tells.
+- **The model deciding to notify.** Asked for in the window once before
+  ("send me a notification"), and still declined: the step's setting is a
+  person's, and the words are the harness's.
+
+Open: nobody has seen a real send from a run or a notification from a
+scheduled one. And whether a daily message written by the 4B and read by
+nobody first stays worth receiving is the owner's to find out.
+
+## A step that only says where to send is written by the harness (19 December 2026)
+
+The first run of the owner's briefing with the step set to send failed
+after 86 seconds: "The step ended and no message was written". The mail
+step's whole instruction was "send to" their address. Its turn searched
+the mailbox, read the briefing sent an hour earlier, and wrote
+`send_email( to="…", subject="…", body="…" )` as text. The same message
+asked for a subject like "Morning brief" and whether the step had one to
+set; the model's had been "Urgent: New Developments in National Security
+and Public Safety".
+
+Considered: reading that text as the call it was meant to be. Declined. A
+call written as a sentence is read back for the plan tool only, because a
+plan ends on a card; this one, with the step set to send, ends in mail,
+and its body would have been the model's again (the harness writes over
+it, but a recovery that makes a send for the model is the wrong habit to
+start). Considered: a second asking with a correction. That is another 80
+seconds for a step with nothing to decide.
+
+Built: where a mail step says only where, something flowed in, and an
+address is written on the step, the executor writes the message itself
+and the step's turn is not run. To the step's addresses, the body what
+flowed in, the subject the step's own **Subject**, or with none the
+automation's name and the day. The Subject is a person's field on any
+mail step, and written over the model's where a model writes the body.
+
+What it costs: that step has no turn, so no trace of it and no place for
+a model to notice anything about what it is sending. Which is the point:
+the step said where, and nothing else.
+
+The owner then said the subject is required. It is asked where a person
+saves, and where the editor runs a canvas, for a step that writes a
+message. Considered: asking it in front of every run. Declined: the
+owner's own briefing was saved before the box existed and runs at nine
+every morning, and a draft run from a conversation's card has no box. A
+rule that arrives after an automation was saved does not stop it; those
+two keep the automation's name and the day until somebody opens them.
+
+## A run of an automation is not a conversation in History (19 December 2026)
+
+A run asked for in a conversation works in a session whose parent is that
+conversation, which keeps it out of History. A run from the editor, a
+schedule or a terminal had a session with no parent, so History listed
+one line a run, titled with the first step's words. The owner: "running
+automation generating chat conversation, it should not".
+
+Built: such a session's parent is a mark, `RUN_SESSION`, and History
+lists sessions with no parent, as it did. Nothing else reads a parent.
+The sessions of earlier runs are marked when the database opens: a run
+stores no session, so they are told by having begun within 50 ms of a
+run's row (on the owner's install, all within 2 ms), and only for runs
+from before the mark existed.
+
+What it costs: History was the second place a waiting message's card
+could be found. The run panel under the step is now the only one in the
+window; `enio outbox` in a terminal is the other. Not changed: a
+scheduled prompt that is not an automation, the heartbeat and a meeting
+still open a listed session each.
+

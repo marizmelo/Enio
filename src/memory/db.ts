@@ -30,6 +30,19 @@ export function getDb(): Database.Database {
 
 /** FTS5 is absent from some SQLite builds (notably node:sqlite on macOS). We use
  *  better-sqlite3, which bundles it, but verify rather than assume. */
+/**
+ * What stands as the parent of a session that is a run's working room and
+ * nobody's conversation: an automation run from the editor, a schedule or
+ * a terminal. A run asked for in a conversation has that conversation as
+ * its parent; this is the same mark for a run with no conversation behind
+ * it, which was listed in History as a conversation the person never had,
+ * one line a run ("running automation generating chat conversation, it
+ * should not"). It is no session's id, and nothing looks a parent up.
+ */
+export const RUN_SESSION = "automation-run";
+/** Runs before this moment made their sessions unmarked (below). */
+const RUNS_UNMARKED_BEFORE = Date.UTC(2026, 11, 21);
+
 export let ftsAvailable = false;
 export let libraryFtsAvailable = false;
 
@@ -405,6 +418,27 @@ function migrate(d: Database.Database): void {
   // Who started a run (RUN_STARTERS in pipelines.ts): the list of past
   // runs says which ones nobody was at. Null for a run from before this.
   addColumn(d, "pipeline_runs", "started_by", "TEXT");
+  // The step a run was started at, when it was not the first (startingAt
+  // in pipelines.ts). Such a run is part of one: the steps before it were
+  // not run, so it does not count as the automation having worked.
+  addColumn(d, "pipeline_runs", "from_node", "TEXT");
+  // The runs made before a run marked its own session (RUN_SESSION) left
+  // theirs listed in History. A run stores no session, so those are told
+  // by when they began: a run opens its session in the same breath as it
+  // writes its row, and on the owner's install all eighteen began within
+  // two milliseconds of their run. Only for runs before the mark existed,
+  // so that nothing begun later is ever read this way.
+  try {
+    d.prepare(
+      `UPDATE sessions SET parent_id = ?
+        WHERE parent_id IS NULL
+          AND EXISTS (SELECT 1 FROM pipeline_runs r
+                       WHERE r.started_at < ?
+                         AND sessions.started_at BETWEEN r.started_at AND r.started_at + 50)`,
+    ).run(RUN_SESSION, RUNS_UNMARKED_BEFORE);
+  } catch {
+    /* History lists them, as it did */
+  }
 
   // Lessons a person made from a cloud model's turn (lesson-store.ts). The
   // row is the request and the calls as the trace held them, so nothing here

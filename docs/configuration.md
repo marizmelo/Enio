@@ -84,7 +84,7 @@ and old variables still work.
 | `ENIO_SMTP_HOST` / `_PORT` / `_USER` / `_PASS` | unset, except the port, which is `587` |
 | `ENIO_EMAIL_FROM` | the sending address |
 | `ENIO_EMAIL_ALLOWED_TO` | recipient allowlist; addresses or `@domain` |
-| `ENIO_EMAIL_SEND` | unset — the Send button is off until set to `1`. Enio never sends by itself either way: it writes the message and [you send it](accounts.md) |
+| `ENIO_EMAIL_SEND` | unset — whether Send works then follows the switch under **Settings → Sending mail** (off on a new install). Set to `1` or `0` it decides for that run and the switch changes nothing. Enio never sends by itself either way: it writes the message and [you send it](accounts.md) |
 
 ## Vision, voice and web
 
@@ -102,7 +102,8 @@ and old variables still work.
 | `ENIO_TTS` / `_MODEL` / `_VOICE` | speech |
 | `ENIO_AVATAR` | a GLB to use as the app's face, when it is not the default or the one you installed with `enio avatar use` (see [Avatar](avatar.md)) |
 | `ENIO_LOCATION` | unset — where you are, for the weather; guessed from this computer's time zone when unset |
-| `SEARXNG_URL` | unset — falls back to DuckDuckGo |
+| `SEARXNG_URL` | unset — with no provider set, search goes through Enio's own browser where it is installed, and DuckDuckGo's plain page otherwise |
+| `ENIO_SEARCH_BROWSER` | on — `0` keeps search out of Enio's browser, so DuckDuckGo's plain page is the default (see [Browsing](browsing.md)) |
 | `BRAVE_API_KEY` / `TAVILY_API_KEY` | unset — search through Brave or Tavily, tried in that order after SearXNG (see [Browsing](browsing.md)) |
 | `ENIO_BROWSER_ACT` | unset — set `1` to let the browser click and type on pages (see [Browsing](browsing.md)) |
 | `ENIO_BROWSER_PERSIST` | on — the browser's cookies and logins are kept between runs; `0` starts it fresh every run |

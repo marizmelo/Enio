@@ -66,8 +66,10 @@ import {
   adoptRun,
   composePipeline,
   revisePipeline,
+  subjectMissing,
   validatePipeline,
   APP_SCOPE,
+  MODEL_STEP,
   automationOwner,
   exportPipelineSkill,
   extractArtifacts,
@@ -77,12 +79,14 @@ import {
   listPipelines,
   runsShown,
   pipelineIsRunning,
+  runFromOf,
   runPipeline,
   savePipeline,
   stopPipeline,
   suggestPipelines,
   type PipelineEdge,
   type PipelineNode,
+  type RunFrom,
 } from "./pipelines.js";
 import { addServer, readMcpConfig, removeServer, setServerDisabled } from "./mcp-config.js";
 import { scanLibrary } from "./library.js";
@@ -607,6 +611,9 @@ export async function handle(
         outputs: a.outputs,
         availability: abilityAvailability(a, registry, ctx.servers),
         launcherHidden: a.launcherHidden ?? false,
+        paletteHidden: a.paletteHidden ?? false,
+        // The one step whose model a person may pick (PipelineNode.model).
+        picksModel: a.id === MODEL_STEP,
         // Whether an app's own automation may hold this step (the two
         // kinds of automation, pipelines.ts): said here so the window
         // keeps no list of its own.
@@ -1351,7 +1358,7 @@ export async function handle(
     // a name. The ephemeral id exists only so the run can be stopped and,
     // if the user saves afterwards, adopted. Every executor guard (running
     // set, recursion flag, node gates) applies exactly as for a saved run.
-    let draft: { nodes: PipelineNode[]; edges: PipelineEdge[]; sessionId?: unknown; flowId?: unknown; request?: unknown };
+    let draft: { nodes: PipelineNode[]; edges: PipelineEdge[]; sessionId?: unknown; flowId?: unknown; request?: unknown; from?: unknown };
     try {
       draft = JSON.parse((await readBody(req)) || "{}");
     } catch {
@@ -1375,6 +1382,11 @@ export async function handle(
     let finished: { status: "succeeded" | "failed" | "cancelled"; runId: string } | null = null;
     const runStartedAt = Date.now();
     try {
+      // From the editor, a message's subject is the person's to give
+      // (subjectMissing). A draft run from a conversation's card has no
+      // box to type one in, and keeps the harness's own.
+      const unnamed = conversation ? null : subjectMissing(nodes);
+      if (unnamed) throw new Error(unnamed);
       await runPipeline(
         {
           id: randomUUID(),
@@ -1409,6 +1421,9 @@ export async function handle(
         },
         conversation,
         conversation ? "conversation" : "window",
+        // Starting at one step is the editor's: a run asked for in a
+        // conversation is the plan that was shown, whole.
+        conversation ? null : runFromOf(draft.from),
       );
     } catch (err) {
       res.write(
@@ -1551,10 +1566,18 @@ export async function handle(
         "Cache-Control": "no-cache",
         Connection: "keep-alive",
       });
+      // A body is sent only to start at one step (startingAt in
+      // pipelines.ts); anything else in it, or no body, is the whole run.
+      let from: RunFrom | null = null;
+      try {
+        from = runFromOf((JSON.parse((await readBody(req)) || "{}") as { from?: unknown }).from);
+      } catch {
+        from = null;
+      }
       try {
         await runPipeline(pipeline, registry, (event) => {
           res.write(`data: ${JSON.stringify(event)}\n\n`);
-        }, null, "window");
+        }, null, "window", from);
       } catch (err) {
         res.write(
           `data: ${JSON.stringify({ type: "run_finished", status: "failed", error: (err as Error).message })}\n\n`,
@@ -2042,6 +2065,16 @@ export async function handle(
           // comment ends at one.
           onNotice: (text) =>
             res.write(`: notice ${text.replace(/\r?\n/g, " ")}\n\n`),
+          // The model's own closing notes, taken off the reply: the client
+          // takes them off what it drew and offers them apart. What a
+          // stopped turn is stored as follows, so it is what was shown.
+          onAsides: (notes) => {
+            for (const note of notes) {
+              const at = shown.lastIndexOf(note);
+              if (at >= 0) shown = shown.slice(0, at).trimEnd();
+            }
+            res.write(`: asides ${JSON.stringify(notes)}\n\n`);
+          },
           // The reply so far is withdrawn: the client clears its bubble and
           // shows the reason at the top of what streams next.
           onRestart: (reason) => {

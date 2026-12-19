@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
  * browser against a scratch agent.
  */
 const LIB = "../desktop/renderer/src/lib/run-view.js";
-const { STARTED_BY, leftWaiting, newRun, runFromRecord, runReducer, runSummary, runWord, skippedText, startedByText, tookBack, tookText } = await import(LIB);
+const { STARTED_BY, cannotStartAt, leftWaiting, newRun, runFromRecord, runReducer, runSummary, runWord, skippedText, startedByText, stepsFrom, tookBack, tookText } = await import(LIB);
 
-type Step = { nodeId: string; status: string; reply: string; error: string; files: string[]; wrote: unknown; tookBack: string; messages: Array<{ id: string; status?: string }>; tool: string; tools: string[]; content: string; ms: number };
+type Step = { nodeId: string; status: string; reply: string; error: string; carried?: boolean; files: string[]; wrote: unknown; tookBack: string; messages: Array<{ id: string; status?: string }>; tool: string; tools: string[]; content: string; ms: number };
 type Run = { id: string | null; status: string; live: boolean; startedBy: string | null; finishedAt: number | null; error: string; steps: Step[] };
 const play = (events: Record<string, unknown>[], from: Run = newRun(100)): Run => events.reduce<Run>((r, e) => runReducer(r, e, 200), from);
 
@@ -155,5 +155,134 @@ describe("a run, as the editor shows it", () => {
     assert.equal(tookText(13450), "13.4 s");
     assert.equal(tookText(22), "22 ms");
     assert.equal(tookText(0), "");
+  });
+});
+
+// A step's reply is plain text, and an address in it could not be opened.
+describe("a run started at one step", () => {
+  const edges = [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "x", to: "c" }];
+
+  test("the step and everything after it run, and nothing else", () => {
+    assert.deepEqual([...stepsFrom("b", edges)].sort(), ["b", "c"]);
+    assert.deepEqual([...stepsFrom("a", edges)].sort(), ["a", "b", "c"]);
+    assert.deepEqual([...stepsFrom("c", edges)], ["c"]);
+    assert.deepEqual([...stepsFrom("b", null)], ["b"]);
+  });
+
+  test("it can start where every step that feeds it finished in the run shown, and says why when it cannot", () => {
+    const done = (ids: string[], more: Record<string, unknown> = {}) =>
+      ({ ...runFromRecord({ id: "r1", status: "succeeded", nodeResults: ids.map((nodeId) => ({ nodeId, status: "finished", reply: "ok" })) }), ...more }) as Run;
+    // A first step with nothing feeding what follows it needs no earlier run.
+    assert.equal(cannotStartAt("a", [{ from: "a", to: "b" }], null), "");
+    // With two first steps, starting at one leaves the other not run, and
+    // the step they both feed needs what it said.
+    assert.match(cannotStartAt("a", edges, null), /Run the whole automation once first/);
+    assert.equal(cannotStartAt("a", edges, done(["x"])), "");
+    // b runs b and c; c is also fed by x, which is not run.
+    assert.match(cannotStartAt("b", edges, null), /Run the whole automation once first/);
+    assert.match(cannotStartAt("b", edges, newRun(1)), /Run the whole automation once first/);
+    assert.equal(cannotStartAt("b", edges, done(["a", "x"])), "");
+    assert.match(cannotStartAt("b", edges, done(["a"])), /did not finish in the run shown/);
+    assert.match(cannotStartAt("c", edges, done(["x"])), /did not finish in the run shown/);
+    assert.equal(cannotStartAt("c", edges, done(["b", "x"])), "");
+    // A step that failed there feeds nothing.
+    const failed = runFromRecord({ id: "r2", status: "failed", nodeResults: [{ nodeId: "a", status: "failed", error: "no" }] }) as Run;
+    assert.match(cannotStartAt("b", [{ from: "a", to: "b" }], failed), /did not finish/);
+    assert.match(cannotStartAt("b", edges, done(["a", "x"], { live: true })), /under way/);
+  });
+
+  test("a step kept from the earlier run is listed and not counted as run", () => {
+    const run = play(
+      [
+        { type: "run_started", runId: "r2", pipelineId: "p1", from: "b" },
+        { type: "node_carried", nodeId: "a", reply: "Found three.", artifacts: [{ type: "file", path: "/w/a.md" }], by: "Claude API" },
+        { type: "node_started", nodeId: "b" },
+      ],
+      newRun(100, "b", 2),
+    ) as Run & { from: string | null; steps: Array<Step & { carried: boolean; by: string }> };
+    assert.equal(run.from, "b");
+    assert.deepEqual(run.steps.map((s) => [s.nodeId, s.status, s.carried]), [["a", "finished", true], ["b", "running", false]]);
+    assert.equal(run.steps[0]!.reply, "Found three.");
+    assert.deepEqual(run.steps[0]!.files, ["/w/a.md"]);
+    assert.equal(run.steps[0]!.by, "Claude API");
+    // Two steps run, whatever the automation holds; the kept one is not one of them.
+    assert.equal(runSummary(run, 5), "Running step 1 of 2…");
+    const ended = play(
+      [
+        { type: "node_finished", nodeId: "b", reply: "Three, listed.", artifacts: [] },
+        { type: "node_started", nodeId: "c" },
+        { type: "node_finished", nodeId: "c", reply: "Sent.", artifacts: [] },
+        { type: "run_finished", status: "succeeded", runId: "r2" },
+      ],
+      run,
+    );
+    assert.equal(runSummary(ended, 5, "Summarize"), 'Ran from "Summarize": 2 of 2 steps finished.');
+    assert.equal(runSummary(ended, 5), "Ran from a later step: 2 of 2 steps finished.");
+
+    // The same run read back from the row the executor wrote.
+    const read = runFromRecord({
+      id: "r2",
+      status: "succeeded",
+      from: "b",
+      nodeResults: [
+        { nodeId: "a", status: "finished", reply: "Found three.", carried: true },
+        { nodeId: "b", status: "finished", reply: "Three, listed." },
+      ],
+    }) as Run & { from: string | null; steps: Array<Step & { carried: boolean }> };
+    assert.equal(read.from, "b");
+    assert.deepEqual(read.steps.map((s) => s.carried), [true, false]);
+    assert.equal(runSummary(read, 0, "Summarize"), 'Ran from "Summarize": 1 of 1 step finished.');
+    // A whole run is said as it was.
+    assert.equal(runSummary(runFromRecord({ id: "r3", status: "succeeded", nodeResults: [{ nodeId: "a", status: "finished", reply: "x" }] }), 1), "Ran: 1 of 1 step finished.");
+  });
+});
+
+describe("the web addresses in a step's reply", () => {
+  test("a step that left a message prints its first line, and the card is the message", async () => {
+    // The step's reply says the message over again as the text it was
+    // written in, ** marks and all, above the card that shows it drawn.
+    const { saidShown } = await import(LIB);
+    const reply = "I wrote this message. It has not been sent.\n\nFrom: enio@example.com\nTo: ana@example.net\nSubject: News\n\n1. **Title**: Ships attacked\n\nIt is waiting in the outbox for you to send.";
+    assert.equal(saidShown({ reply, messages: [{ id: "m1" }] }), "I wrote this message. It has not been sent.");
+    // A step that left none prints all it said.
+    assert.equal(saidShown({ reply, messages: [] }), reply);
+    assert.equal(saidShown({ reply: "  Five stories found.\n\n- One  ", messages: [] }), "Five stories found.\n\n- One");
+    assert.equal(saidShown({ reply: "", messages: [{ id: "m1" }] }), "");
+    assert.equal(saidShown({}), "");
+  });
+
+  test("each is cut out whole, and the text round it is as it was", async () => {
+    const { withAddresses } = await import(LIB);
+    const reply = "1. Adopt a Pet\n   - URL: https://www.adoptapet.com/s/adopt-a-ragdoll/california/sacramento\n2. Done.";
+    const parts = withAddresses(reply);
+    assert.deepEqual(parts, [
+      { text: "1. Adopt a Pet\n   - URL: " },
+      { text: "https://www.adoptapet.com/s/adopt-a-ragdoll/california/sacramento", href: "https://www.adoptapet.com/s/adopt-a-ragdoll/california/sacramento" },
+      { text: "\n2. Done." },
+    ]);
+    // Nothing is added or lost: the parts are the reply.
+    assert.equal(parts.map((p: { text: string }) => p.text).join(""), reply);
+  });
+
+  test("what a sentence or markdown put after an address is not part of it", async () => {
+    const { withAddresses } = await import(LIB);
+    const hrefs = (text: string) => withAddresses(text).filter((p: { href?: string }) => p.href).map((p: { href: string }) => p.href);
+    assert.deepEqual(hrefs("See https://a.org/b."), ["https://a.org/b"]);
+    assert.deepEqual(hrefs("(see https://a.org/b)"), ["https://a.org/b"]);
+    assert.deepEqual(hrefs("**https://a.org/b**"), ["https://a.org/b"]);
+    assert.deepEqual(hrefs("[A](https://a.org/b), then"), ["https://a.org/b"]);
+    // A bracket the address opened is its own.
+    assert.deepEqual(hrefs("https://en.wikipedia.org/wiki/Ragdoll_(cat)"), ["https://en.wikipedia.org/wiki/Ragdoll_(cat)"]);
+    // Two inside one sign-in link are one address.
+    assert.deepEqual(hrefs("<https://x.org/in?continue=https://y.org/z>"), ["https://x.org/in?continue=https://y.org/z"]);
+  });
+
+  test("what is pressed is what is read, and only a web address is", async () => {
+    const { withAddresses } = await import(LIB);
+    for (const part of withAddresses("a https://a.org b http://b.org/c?d=1 c")) if (part.href) assert.equal(part.href, part.text);
+    for (const plain of ["", "No link here.", "javascript:alert(1)", "file:///etc/passwd", "enio://panel/settings", "fluffbuddies.org", "https://", "(link left out)"]) {
+      assert.deepEqual(withAddresses(plain), plain ? [{ text: plain }] : [], plain);
+    }
+    assert.deepEqual(withAddresses(null), []);
   });
 });

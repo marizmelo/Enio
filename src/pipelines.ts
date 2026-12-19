@@ -13,6 +13,7 @@ import {
   APP_VIEW,
   COMPUTER_STEP,
   IN_APP_STEPS,
+  MEMORY_STEP,
   abilitySkill,
   composableAbilityIds,
   getAbility,
@@ -20,7 +21,10 @@ import {
   type PortType,
   type StepWork,
 } from "./abilities.js";
-import { asksToAct, requestsCompose, runTurn } from "./agent.js";
+import { asksToAct, FROM_EARLIER_STEPS, requestsCompose, runTurn } from "./agent.js";
+import { heldToGivenLinks, LINK_LEFT_OUT, notInMaterial } from "./grounding.js";
+import { noteWords } from "./asides.js";
+import { askForStep, isStepModel } from "./step-cloud.js";
 import { listPendingPlans, settlePlan, type PlanStep } from "./plans.js";
 import { computerAppIssue, computerScriptsIssue, runTriedScripts } from "./computer-step.js";
 import { pickApp, tellsApp } from "./app-pick.js";
@@ -28,11 +32,14 @@ import { appById } from "./apps/manifest.js";
 import { deleteNamedRow, discardStepForms, saveStepForm, type Wrote } from "./apps/step-write.js";
 import { nothingToWrite, viewAccount } from "./tools/records.js";
 import { appsThatRun, ownerOf } from "./apps/owner.js";
-import { STEP_ACCOUNT, setConversationAccount, stepAccount, type Grant } from "./accounts.js";
+import { STEP_ACCOUNT, setActiveAccount, setConversationAccount, setPinnedAccount, stepAccount, type Grant } from "./accounts.js";
 import { config, projectRoot } from "./config.js";
-import { draftView, getDraft, listDrafts, type Draft } from "./outbox.js";
+import { draftView, getDraft, listDrafts, placeDraft, writeDraft, type Draft } from "./outbox.js";
+import { addressesOnStep, isStepSend, settleStepMessages, type StepSend } from "./step-send.js";
+import { writtenReply } from "./tools/email.js";
 import { getDb } from "./memory/db.js";
-import { startSession } from "./memory/store.js";
+import { memoryFor, RUN_SESSION, startSession } from "./memory/store.js";
+import { neutralizeControlTokens } from "./sanitize.js";
 import { contextBudget } from "./model-settings.js";
 import { complete, repairJson } from "./model.js";
 import { loadSkills, skillsDir } from "./skills.js";
@@ -101,6 +108,33 @@ export interface PipelineNode {
    */
   view?: string;
   /**
+   * Which model does a Summarize step: unset for Enio's own, whichever is
+   * in use when the step runs, or a cloud provider's id (step-cloud.ts).
+   * Set by the person, on the step, from the providers that hold a key;
+   * the composer's schema has no such field, and a run with nobody at it
+   * sends too, which is the owner's decision and why nothing but a
+   * person's own choice may put it here.
+   */
+  model?: string;
+  /**
+   * What becomes of the message a mail step writes: unset, it waits for a
+   * person's Send, as every step's did; "notify" also tells the person
+   * when a run nobody is at left one waiting; "send" has the run send it,
+   * to an address written on the step and nowhere else (step-send.ts).
+   * Set by the person, on the step: the composer's schema has no such
+   * field and no model's draft carries it.
+   */
+  send?: StepSend;
+  /**
+   * The subject of the message a mail step writes, in the person's own
+   * words, on the step. Unset, a message the harness writes for a step
+   * that only says where to send is named for its automation and the day
+   * (stepSubject), and a message a model writes has the model's subject,
+   * as before. Set, it is the subject whoever writes the body. Never a
+   * model's to set: the composer's schema has no such field.
+   */
+  subject?: string;
+  /**
    * The app on this computer a "Use a computer app" step is in, by the
    * name `open -a` takes (computer-step.ts). Picked by the person from
    * what is installed; the composer's schema has no such field.
@@ -143,6 +177,11 @@ const STEP_APP = /^[a-z][a-z0-9_]{0,63}$/;
  */
 export const APP_SCOPE: readonly string[] = ["prompt", ...IN_APP_STEPS];
 
+/** The one step whose model a person may pick (PipelineNode.model). It has
+ *  no tools and no work of its own: what it does is write, from what it
+ *  was handed. */
+export const MODEL_STEP = "prompt";
+
 /**
  * Tools a plain instruction is not given inside an app's automation: the
  * ones the generalist holds that reach past the app, to another
@@ -179,6 +218,11 @@ export function scopeIssue(owner: Owner | null, nodes: PipelineNode[]): string |
         `This automation belongs to ${owner.name}, so its steps stay in ${owner.name} and the data shared with it. ` +
         `"${ability.title}" reaches outside that. Make an automation under Automations for it: one of those can use ${owner.name} as a step.`
       );
+    }
+    // A step answered by a cloud model sends what flowed into it, which
+    // in an app's automation is the app's rows.
+    if (node.model !== undefined) {
+      return `This automation belongs to ${owner.name}, so its steps stay in ${owner.name} and the data shared with it. A step answered by a cloud model sends what it is given off this computer. Set the step back to Enio's model.`;
     }
     if (IN_APP_STEPS.includes(ability.id) && node.app !== undefined && node.app !== owner.id) {
       return `This automation belongs to ${owner.name}, so a step of it is in ${owner.name}, not in another app.`;
@@ -283,6 +327,21 @@ export interface NodeResult {
   messages?: string[];
   /** How long the node took, in milliseconds. */
   ms?: number;
+  /** The cloud model that answered this node, as it was named then, when
+   *  one did (step-cloud.ts). Kept with the run, so a run from last week
+   *  still says what left the computer after the step's setting changed. */
+  by?: string;
+  /** What the run did with the message this node wrote, when its step is
+   *  set to send or to tell (step-send.ts): the harness's sentence, kept
+   *  with the run so it still says whether a press sent the message. */
+  mail?: string;
+  /** The closing notes the step's model put under its own reply, taken
+   *  off it (asides.ts): kept with the run, and with a message the step
+   *  after it writes. */
+  asides?: string[];
+  /** Not run in this run: its result is the one an earlier run left, kept
+   *  so the steps after it had something to start from (startingAt). */
+  carried?: boolean;
 }
 
 /** Who started a run. Kept with the run so the list of past runs can say
@@ -294,16 +353,20 @@ export type RunStarter = (typeof RUN_STARTERS)[number];
 export type RunEvent =
   // First out of the gate: tells the client which id to stop and which run
   // to adopt if this was a draft the user saves afterwards.
-  | { type: "run_started"; runId: string; pipelineId: string }
+  // `from` is the step the run starts at, when that is not the first.
+  | { type: "run_started"; runId: string; pipelineId: string; from?: string }
   | { type: "node_started"; nodeId: string }
   | { type: "node_content"; nodeId: string; content: string }
   | { type: "node_tool"; nodeId: string; tool: string }
   // `messages` is what the step left waiting to be sent, as the cards
   // that send them are drawn (draftView). A failed step carries them too:
   // a message written before the step failed is still waiting.
-  | { type: "node_finished"; nodeId: string; artifacts: Artifact[]; reply: string; wrote?: Wrote; messages?: DraftCard[]; ms?: number }
+  | { type: "node_finished"; nodeId: string; artifacts: Artifact[]; reply: string; wrote?: Wrote; messages?: DraftCard[]; ms?: number; by?: string; mail?: string }
   | { type: "node_failed"; nodeId: string; error: string; messages?: DraftCard[]; ms?: number }
   | { type: "node_skipped"; nodeId: string; reason?: string }
+  // A step this run did not run: what an earlier run left of it, which is
+  // what flows into the steps that do run (a run started at a later step).
+  | { type: "node_carried"; nodeId: string; artifacts: Artifact[]; reply: string; by?: string }
   | { type: "run_finished"; status: "succeeded" | "failed" | "cancelled"; runId: string };
 
 /* ------------------------------------------------------------- validation */
@@ -350,6 +413,30 @@ export function validatePipeline(
     }
     if (node.view !== undefined && ability.id !== APP_VIEW) {
       return { ok: false, reason: `Step ${node.id} is set to a view, and a "${ability.title}" step shows none.` };
+    }
+    // And for the model a step is set to: one of the providers, on the
+    // one step that has the setting. Whether it holds a key is asked at
+    // the run.
+    if (node.model !== undefined && !isStepModel(node.model)) {
+      return { ok: false, reason: `Step ${node.id} has a model setting that is not one of the choices.` };
+    }
+    if (node.model !== undefined && ability.id !== MODEL_STEP) {
+      return { ok: false, reason: `Step ${node.id} is set to a cloud model, and a "${ability.title}" step is not one that can be.` };
+    }
+    // And for what becomes of a step's message: one of the choices, on a
+    // step that writes mail. Whether it may send is asked at the run.
+    if (node.send !== undefined && !isStepSend(node.send)) {
+      return { ok: false, reason: `Step ${node.id} has a sending setting that is not one of the choices.` };
+    }
+    if (node.send !== undefined && ability.specialist !== "mail") {
+      return { ok: false, reason: `Step ${node.id} is set to send or to tell you about a message, and a "${ability.title}" step writes none.` };
+    }
+    // And for a message's subject: one line, on a step that writes mail.
+    if (node.subject !== undefined && (typeof node.subject !== "string" || /[\r\n]/.test(node.subject) || node.subject.length > SUBJECT_CHARS)) {
+      return { ok: false, reason: `Step ${node.id} has a subject that is not one line of ${SUBJECT_CHARS} characters at most.` };
+    }
+    if (node.subject !== undefined && ability.specialist !== "mail") {
+      return { ok: false, reason: `Step ${node.id} has a subject, and a "${ability.title}" step writes no message.` };
     }
     // And for an app on this computer and its scripts: the shape here,
     // whether they were tried when the step runs. Anywhere but on that
@@ -456,6 +543,8 @@ export function savePipeline(input: {
   if (!name) throw new Error("A pipeline needs a name.");
   const valid = validatePipeline(input.nodes, input.edges);
   if (!valid.ok) throw new Error(valid.reason);
+  const unnamed = subjectMissing(input.nodes);
+  if (unnamed) throw new Error(unnamed);
 
   const db = getDb();
   const graph = JSON.stringify({ nodes: input.nodes, edges: input.edges });
@@ -528,6 +617,8 @@ export interface PipelineRunRecord {
   /** Who started it (RUN_STARTERS), or null for a run from before that
    *  was kept. */
   startedBy: RunStarter | null;
+  /** The step it was started at, when that was not the first. */
+  from: string | null;
   nodeResults: NodeResult[];
 }
 
@@ -542,7 +633,7 @@ export type DraftCard = ReturnType<typeof draftView>;
 export function listRuns(pipelineId: string, limit = 10): PipelineRunRecord[] {
   const rows = getDb()
     .prepare(
-      `SELECT id, started_at AS startedAt, finished_at AS finishedAt, status, started_by AS startedBy, node_results
+      `SELECT id, started_at AS startedAt, finished_at AS finishedAt, status, started_by AS startedBy, from_node AS fromNode, node_results
        FROM pipeline_runs WHERE pipeline_id = ? ORDER BY started_at DESC LIMIT ?`,
     )
     .all(pipelineId, limit) as Array<Record<string, unknown> & { node_results: string }>;
@@ -559,6 +650,7 @@ export function listRuns(pipelineId: string, limit = 10): PipelineRunRecord[] {
       finishedAt: (r.finishedAt as number) ?? null,
       status: r.status as string,
       startedBy: (RUN_STARTERS as readonly string[]).includes(r.startedBy as string) ? (r.startedBy as RunStarter) : null,
+      from: typeof r.fromNode === "string" ? r.fromNode : null,
       nodeResults,
     };
   });
@@ -705,7 +797,11 @@ function userExamplesDir(): string {
  *  imitated verbatim forever. */
 export function hasSuccessfulRun(pipelineId: string): boolean {
   const row = getDb()
-    .prepare(`SELECT 1 FROM pipeline_runs WHERE pipeline_id = ? AND status = 'succeeded' LIMIT 1`)
+    // A run started at a later step is not the automation having worked:
+    // the steps before it were not run, and may have been changed since
+    // the run their results came from. What vouches for an automation (a
+    // schedule, run_pipeline, an example for the composer) is a whole run.
+    .prepare(`SELECT 1 FROM pipeline_runs WHERE pipeline_id = ? AND status = 'succeeded' AND from_node IS NULL LIMIT 1`)
     .get(pipelineId);
   return row !== undefined;
 }
@@ -751,7 +847,9 @@ export function loadPipelineExamples(): PipelineExample[] {
       // Without the account a step is set to: these become the composer's
       // examples, and an id shown there is an id it can copy.
       // Nor the app a step is in, for the same reason.
-      nodes: pipeline.nodes.map(({ account: _account, app: _app, view: _view, ...node }) => node),
+      // Nor the model a step is set to: shown there, a provider is
+      // something a draft could carry onto a step nobody set.
+      nodes: pipeline.nodes.map(({ account: _account, app: _app, view: _view, model: _model, send: _send, subject: _subject, ...node }) => node),
       edges: pipeline.edges,
     });
   }
@@ -1134,6 +1232,9 @@ export function applyChanges(
         delete next.account;
         delete next.app;
         delete next.view;
+        delete next.model;
+        delete next.send;
+        delete next.subject;
         delete next.computerApp;
         delete next.scripts;
       }
@@ -1273,6 +1374,220 @@ export function expandPromptTokens(prompt: string): string {
 
 /* -------------------------------------------------------------- step work */
 
+/** Every agent a step's template may address. */
+/**
+ * What a step's reply ends on when links were taken out of it. The
+ * harness's sentence, under the reply: it flows on with it, so the step
+ * after is told as the person is. Nobody reads a step as it is written,
+ * and its reply is what gets mailed, saved or notified.
+ */
+export const linksLeftOut = (n: number): string =>
+  n === 1
+    ? "[A link was left out of this reply. Nothing this step was given holds it, so it was a guess.]"
+    : `[${n} links were left out of this reply. Nothing this step was given holds them, so they were guesses.]`;
+
+/**
+ * What a Summarize step's reply ends on when it states something the
+ * step was not given (notInMaterial in grounding.ts). Named and left in:
+ * the check can be wrong about a total added up or a name spelt another
+ * way, and it flows on, so the step after and the person are told alike.
+ */
+export const notGivenLine = (items: string[]): string => {
+  const shown = items.slice(0, 8).join(", ");
+  const more = items.length > 8 ? `, and ${items.length - 8} more` : "";
+  return items.length === 1
+    ? `[Not in anything this step was given: ${shown}. It was left in and may be made up, so check it before relying on this.]`
+    : `[Not in anything this step was given: ${shown}${more}. They were left in and may be made up, so check them before relying on this.]`;
+};
+
+/**
+ * What a Search memory step looks for: its own words, without the words
+ * that only say to look. A closed list of openings; anything else is
+ * looked for whole.
+ */
+export function memoryQuery(said: string): string {
+  return said
+    .trim()
+    .replace(/^(?:please\s+)?(?:search|look|check)\s+(?:in\s+|through\s+)?(?:my\s+|your\s+|the\s+|enio['’]?s\s+)?memory\s+for(?:\s+|$)/i, "")
+    .replace(/^(?:please\s+)?(?:recall|find\s+in\s+memory)(?:\s+|$)/i, "")
+    .replace(/^what\s+do\s+(?:i|you|we)\s+(?:know|remember)\s+about(?:\s+|$)/i, "")
+    .replace(/[\s.?!]+$/, "")
+    .trim();
+}
+
+/** What a Search memory step hands on: the harness's writing-out of what
+ *  was found, said to be from memory so the step after does not take a
+ *  kept fact for a finding. */
+export function memoryAccount(query: string, found: { facts: string[]; conversations: string[] }): string {
+  if (found.facts.length === 0 && found.conversations.length === 0) return `Nothing in memory matches "${query}".`;
+  const parts = [`From Enio's memory, for "${query}". These were kept earlier and are not new findings.`];
+  if (found.facts.length > 0) parts.push(`Kept facts:\n${found.facts.map((f) => `- ${f}`).join("\n")}`);
+  if (found.conversations.length > 0) parts.push(`Earlier conversations:\n${found.conversations.map((c) => `- ${c}`).join("\n")}`);
+  return parts.join("\n\n");
+}
+
+/** A reply with the harness's lines about it under it. */
+const withLines = (reply: string, lines: string[]): string => (lines.length > 0 ? `${reply.trimEnd()}\n\n${lines.join("\n\n")}` : reply);
+
+/**
+ * A step's reply without the notes the harness put under it (linksLeftOut,
+ * notGivenLine). Those are for whoever reads the run and for the step
+ * after; in a message somebody else receives they are Enio talking about
+ * its own checks, and the owner's first carried briefing ended on one. Read
+ * back by the shapes the two functions above write, at the end only, so a
+ * change to either's wording is a change here; a test holds them together.
+ */
+const HARNESS_NOTE =
+  /\n\n\[((?:A link was left out of this reply\.|\d+ links were left out of this reply\.|Not in anything this step was given:)[^\n]*)\]\s*$/;
+/** A reply and the notes that stood under it, in the order they stood. */
+export function splitNotes(reply: string): { reply: string; notes: string[] } {
+  let rest = reply;
+  const notes: string[] = [];
+  for (let found = HARNESS_NOTE.exec(rest); found; found = HARNESS_NOTE.exec(rest)) {
+    notes.unshift(found[1]!);
+    rest = rest.slice(0, found.index);
+  }
+  return { reply: rest, notes };
+}
+export const withoutNotes = (reply: string): string => splitNotes(reply).reply;
+
+/**
+ * A reply without the marks the harness left where it took a link out
+ * (LINK_LEFT_OUT). In a run the mark says where a link was; in a message
+ * for somebody else it is Enio's note again. A line that was only a label
+ * for the link ("Link: (link left out)") goes with it; any other line
+ * keeps its words. What was left out is still said, beside the message
+ * (messageNotes).
+ */
+export function withoutLinkMarks(reply: string): string {
+  if (!reply.includes(LINK_LEFT_OUT)) return reply;
+  return reply
+    .split("\n")
+    .flatMap((line) => {
+      if (!line.includes(LINK_LEFT_OUT)) return [line];
+      const rest = line.replaceAll(LINK_LEFT_OUT, "").replace(/\[\s*\]|\(\s*\)/g, "");
+      // Only a label is left: a list mark, a word or two, a colon.
+      const words = rest.replace(/[*_`>#:\-•\s]+/g, " ").trim().split(" ").filter(Boolean);
+      return words.length <= 2 && /:\s*[*_]*\s*$/.test(rest.trimEnd()) ? [] : words.length === 0 ? [] : [rest.replace(/[ \t]+$/, "")];
+    })
+    .join("\n");
+}
+
+/**
+ * What is kept with a message a mail step wrote, as how it came to say what
+ * it says: whether the body is the step before's own words or the model's
+ * account of them, and what the harness had noted under what flowed in.
+ * The owner asked for the notes to stay out of the message and stay with
+ * Enio: "when opening how this message got generated those details would
+ * be there". Every sentence is the harness's.
+ */
+export const CARRIED_NOTE = "The body is what the step before this one said, word for word. Enio's model wrote the subject.";
+export const WRITTEN_NOTE = "Enio's model wrote this message from the step's instruction and what the step before it said.";
+/** For a message no model touched (a step that only says where to send). */
+export const CARRIED_WHOLE_NOTE =
+  "No model wrote this message: the body is what the step before this one said, word for word, it goes to the address written on the step, and the subject is the one set on the step, or the automation's name and the day.";
+export function messageNotes(incoming: string[], carried: boolean, asides: string[] = [], whole = false): string[] {
+  if (incoming.length === 0) return [];
+  return [
+    whole ? CARRIED_WHOLE_NOTE : carried ? CARRIED_NOTE : WRITTEN_NOTE,
+    ...incoming.flatMap((t) => splitNotes(t).notes.map((n) => `Under the step before: ${n}`)),
+    // The model's own, and said to be: the one line here a model wrote.
+    ...asides.map((n) => `The step before added, and it was left out of the message: "${noteWords(n)}"`),
+  ];
+}
+
+/** The longest subject a step may be set to. */
+export const SUBJECT_CHARS = 200;
+
+/**
+ * The subject of a message the harness writes for a step: the one set on
+ * the step, or the automation's name and the day.
+ *
+ * The owner's briefing went out under "Urgent: New Developments in
+ * National Security and Public Safety", a subject a model made up from
+ * one story, and they asked for "Morning brief or something like that"
+ * and whether the step had a subject to set. It has now. With none set
+ * the name is the automation's own, which the person chose, and the day
+ * is said because a mail client threads a daily message of one subject
+ * into a single conversation.
+ */
+export function stepSubject(set: string | undefined, automation: string, now = new Date()): string {
+  const own = (set ?? "").replace(/\s+/g, " ").trim();
+  if (own) return own.slice(0, SUBJECT_CHARS);
+  const name = automation.replace(/\s+/g, " ").trim();
+  const day = now.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  // A canvas never saved is called "(draft)", which is no name.
+  const named = name && !/^\(.*\)$/.test(name) ? name.charAt(0).toUpperCase() + name.slice(1) : "From Enio";
+  return `${named}, ${day}`.slice(0, SUBJECT_CHARS);
+}
+
+/**
+ * The step that writes a message and has no subject, as the sentence that
+ * refuses it, or null.
+ *
+ * The owner's word, the hour the Subject box was built: "subject is
+ * required". So an automation is not saved, and a canvas is not run from
+ * the editor, with a step that writes a message and no subject on it:
+ * what a message is called is the person's to say, not a model's and not
+ * a default nobody chose. Which steps write one is the executor's own
+ * reading (stepWork): a Send email step always, an Email step when its
+ * words ask for a message, so an Email step that only reads the mailbox
+ * is asked for nothing.
+ *
+ * Asked where a person saves or runs from the editor, and not in
+ * validatePipeline, which also stands in front of every run: an
+ * automation saved before this, and a draft run from a conversation's
+ * card, have nobody to type one, and still get the subject stepSubject
+ * gives. Nothing saved stops running because a rule arrived after it.
+ */
+export function subjectMissing(nodes: PipelineNode[]): string | null {
+  for (const node of nodes) {
+    const ability = getAbility(node.abilityId);
+    if (!ability || ability.specialist !== "mail") continue;
+    if ((node.subject ?? "").trim()) continue;
+    const owesMessage = stepWork(ability, stepWords(node.prompt, ability)).some((w) => w.tools.length === 1 && w.tools[0] === "send_email");
+    if (owesMessage) {
+      return `The "${ability.title}" step writes a message and has no subject. Give it one: the Subject box on the step, or --subject in a terminal.`;
+    }
+  }
+  return null;
+}
+
+const ADDRESSABLE = new Set(ABILITIES.map((a) => a.specialist));
+
+/**
+ * A step's prompt as what it asks, with the template's address taken off.
+ *
+ * The editor fills a step in from its template, and most templates open by
+ * naming the agent: "@planner ___", "@coder ___", "/ask-bigger-model
+ * @coder ___". In a conversation that is parsed off before the turn. A
+ * step's prompt reached everything whole, and every reading here is of how
+ * the step opens: "@planner Add lunch on Friday" was not an addition, so a
+ * step that only read the calendar was finished; "@coder Explain why the
+ * test fails" kept the tools that write; "@operator Open Safari" had
+ * open_app withheld; "@mail Write Ana a note" owed no message. The Web
+ * search step searched for "@researcher" (followup.ts). The bench that
+ * measured the steps typed them without the address, which is why it never
+ * showed.
+ *
+ * Only an agent's name and the step's own skill, and only at the start:
+ * the agent and the skill are the ability's, handed to the turn by name,
+ * so the words say nothing the turn is not told. Anything else that opens
+ * with "@" or "/" is the person's and stays. The stored prompt is as
+ * typed.
+ */
+export function stepWords(prompt: string, ability: Ability): string {
+  let rest = prompt.trimStart();
+  for (;;) {
+    const lead = /^([@/])([\w-]+)[,:]?\s+/.exec(rest);
+    if (!lead) break;
+    const known = lead[1] === "@" ? ADDRESSABLE.has(lead[2]!) : lead[2] === ability.skill;
+    if (!known) break;
+    rest = rest.slice(lead[0].length);
+  }
+  return rest.trim() ? rest : prompt;
+}
+
 const POLITE = "^\\s*(?:please\\s+)?(?:(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?)?";
 
 /**
@@ -1331,6 +1646,38 @@ export function asksForChange(text: string): boolean {
 /** A step that asks for an app to be opened, by how it opens. */
 export function asksToOpen(text: string): boolean {
   return new RegExp(POLITE + "(?:open|launch|start|bring\\s+up|pull\\s+up|switch\\s+to|show\\s+me)\\b", "i").test(text);
+}
+
+const MAIL_ADDRESS = "[^\\s@<>,;:\"()\\[\\]]+@[^\\s@<>,;:\"()\\[\\]]+\\.[a-z0-9-]+";
+const SENT_THING =
+  "(?:results?|summary|summaries|briefing|news|output|report|list|text|digest|findings|answer|update|above)";
+
+/**
+ * A mail step that says where to send and nothing about what: "send to
+ * ana@example.net", "email this to …", "Send an email to …", or the
+ * address alone. What such a step sends is what flowed into it, and the
+ * harness carries that as the body word for word (TurnOverrides.carry).
+ *
+ * Left to the model, the body was its own account of what it was handed:
+ * a search step's five stories, each with a title, a description and a
+ * link, went out as five sentences with no title and no link. Nobody
+ * asked for a rewrite; the step said where.
+ *
+ * Closed and narrow, because a match takes the body out of the model's
+ * hands: the whole of the step is the verb, at most a word for what was
+ * handed over ("it", "the summary"), and addresses. One word of what to
+ * write ("a short note", "the three best", "with the subject …") and it
+ * is the model's as before, so a miss costs nothing.
+ */
+export function saysOnlyWhere(text: string): boolean {
+  return new RegExp(
+    "^\\s*(?:please\\s+)?(?:(?:send|e-?mail|mail|forward)\\s+)?" +
+      `(?:(?:it|this|that|these|those|them|everything|all\\s+of\\s+(?:it|this|that)|(?:the|this|that)\\s+(?:${SENT_THING}\\s+)?${SENT_THING}|an?\\s+(?:e-?mail|message))\\s+)?` +
+      "(?:(?:over|on|along)\\s+)?(?:to\\s+)?" +
+      `${MAIL_ADDRESS}(?:\\s*(?:,|and|&)\\s*${MAIL_ADDRESS})*` +
+      "\\s*[.!]?\\s*$",
+    "i",
+  ).test(text);
 }
 
 /** The work a step of this ability has to do, given what its words ask. */
@@ -1440,6 +1787,98 @@ export function withoutOffer(reply: string): string {
   return kept || reply;
 }
 
+/** Where a run starts, when it is not at the beginning: a step, and the
+ *  earlier run whose results stand in for the steps before it. */
+export type RunFrom = { nodeId: string; runId?: string };
+
+/** A caller's `from`, held to its shape: a step's id and a run's. */
+export function runFromOf(value: unknown): RunFrom | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { nodeId, runId } = value as Record<string, unknown>;
+  if (typeof nodeId !== "string" || nodeId.length === 0 || nodeId.length > 100) return null;
+  if (runId !== undefined && runId !== null && !(typeof runId === "string" && /^[0-9a-f-]{8,64}$/i.test(runId))) return null;
+  return typeof runId === "string" ? { nodeId, runId } : { nodeId };
+}
+
+/**
+ * A run that starts at one step: which steps run, and what the steps
+ * before them left.
+ *
+ * The owner asked to run an automation from the step they were pointing
+ * at: a search that took a minute and came back right should not be made
+ * again to try a change to the step after it. The step named and every
+ * step downstream of it run. The others do not, and where one of them
+ * feeds a step that runs, its result is the one the named earlier run
+ * recorded for it, read here from the agent's own record of that run and
+ * never from the request: a result holds the paths of files a step reads.
+ *
+ * Refused before anything runs when a step that feeds one of these has no
+ * finished result in that run: a step whose input never arrived writes
+ * from nothing, which is what the run loop refuses a step after a failed
+ * one for. Steps that are neither run nor carried are left out of the run
+ * altogether: they are not failures of it.
+ */
+export function startingAt(
+  pipeline: Pipeline,
+  from: RunFrom,
+): { ok: true; only: Set<string>; carried: Map<string, NodeResult> } | { ok: false; reason: string } {
+  if (!pipeline.nodes.some((n) => n.id === from.nodeId)) return { ok: false, reason: "The step to start from is not in this automation." };
+  const only = new Set<string>([from.nodeId]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const e of pipeline.edges) {
+      if (only.has(e.from) && !only.has(e.to)) {
+        only.add(e.to);
+        grew = true;
+      }
+    }
+  }
+  const feeds = [...new Set(pipeline.edges.filter((e) => only.has(e.to) && !only.has(e.from)).map((e) => e.from))];
+  const carried = new Map<string, NodeResult>();
+  if (from.runId) {
+    const row = getDb().prepare(`SELECT pipeline_id AS pipelineId, status, node_results AS results FROM pipeline_runs WHERE id = ?`).get(from.runId) as
+      | { pipelineId: string; status: string; results: string }
+      | undefined;
+    if (!row) return { ok: false, reason: "The earlier run this would start from is not kept. Run the whole automation once." };
+    if (row.status === "running") return { ok: false, reason: "The earlier run has not ended yet." };
+    // A saved automation starts from a run of its own. A canvas that was
+    // never saved has a new id at every run, so there the run is whichever
+    // one the canvas showed.
+    if (row.pipelineId !== pipeline.id && getPipeline(pipeline.id)) return { ok: false, reason: "That run was another automation's. Run this one once." };
+    let old: unknown = [];
+    try {
+      old = JSON.parse(row.results);
+    } catch {
+      old = [];
+    }
+    for (const r of Array.isArray(old) ? old : []) {
+      if (!r || typeof r !== "object") continue;
+      const was = r as Partial<NodeResult>;
+      if (typeof was.nodeId !== "string" || only.has(was.nodeId) || was.status !== "finished" || typeof was.reply !== "string") continue;
+      if (!pipeline.nodes.some((n) => n.id === was.nodeId)) continue;
+      carried.set(was.nodeId, {
+        nodeId: was.nodeId,
+        status: "finished",
+        reply: was.reply,
+        artifacts: Array.isArray(was.artifacts) ? was.artifacts.filter((a) => a && typeof a === "object" && typeof (a as Artifact).type === "string") : [],
+        sources: Array.isArray(was.sources) ? was.sources.filter((s): s is string => typeof s === "string") : [],
+        ...(typeof was.by === "string" ? { by: was.by } : {}),
+        carried: true,
+      });
+    }
+  }
+  const missing = feeds.find((id) => !carried.has(id));
+  if (missing) {
+    const node = pipeline.nodes.find((n) => n.id === missing)!;
+    const title = getAbility(node.abilityId)?.title ?? "A step";
+    return {
+      ok: false,
+      reason: `The "${title}" step before this one has no output from the last run to start from. Run the whole automation once, or start from that step.`,
+    };
+  }
+  return { ok: true, only, carried };
+}
+
 /** A plan written inside a run, said as the step's failure. */
 const PLAN_IN_STEP =
   "This step wrote a plan for this computer, and a plan runs only after you approve it. " +
@@ -1458,9 +1897,14 @@ export async function runPipeline(
   /** Who started it, said by the caller: the executor cannot tell a press
    *  in the window from a schedule. */
   by: RunStarter | null = null,
+  /** Start at one step, with what an earlier run left of the steps before
+   *  it (startingAt). Null runs the whole automation. */
+  from: RunFrom | null = null,
 ): Promise<{ runId: string; status: "succeeded" | "failed" | "cancelled" }> {
   const valid = validatePipeline(pipeline.nodes, pipeline.edges);
   if (!valid.ok) throw new Error(valid.reason);
+  const start = from ? startingAt(pipeline, from) : null;
+  if (start && !start.ok) throw new Error(start.reason);
   // Whose it is decides what its steps may reach, and is asked now, not
   // read off what was true when it was saved (the two kinds, above).
   const owner = automationOwner(pipeline.id);
@@ -1473,13 +1917,16 @@ export async function runPipeline(
   const runId = randomUUID();
   const db = getDb();
   db.prepare(
-    `INSERT INTO pipeline_runs (id, pipeline_id, started_at, status, started_by) VALUES (?, ?, ?, 'running', ?)`,
-  ).run(runId, pipeline.id, Date.now(), by && RUN_STARTERS.includes(by) ? by : null);
-  emit({ type: "run_started", runId, pipelineId: pipeline.id });
+    `INSERT INTO pipeline_runs (id, pipeline_id, started_at, status, started_by, from_node) VALUES (?, ?, ?, 'running', ?, ?)`,
+  ).run(runId, pipeline.id, Date.now(), by && RUN_STARTERS.includes(by) ? by : null, start?.ok ? from!.nodeId : null);
+  emit({ type: "run_started", runId, pipelineId: pipeline.id, ...(start?.ok ? { from: from!.nodeId } : {}) });
 
   // One session for the whole run: every node's turn lands in the ordinary
   // trace tables, so a pipeline is inspectable exactly like a conversation.
-  const sessionId = startSession(parentSession);
+  // It is the run's working room and nobody's conversation, so it is marked
+  // as one whoever started it: History lists what a person said to Enio,
+  // and a run from the editor or a schedule was a line there every time.
+  const sessionId = startSession(parentSession ?? RUN_SESSION);
   setMemorySession(sessionId);
   setPlanSession(sessionId);
   setBrowseSession(sessionId);
@@ -1523,7 +1970,7 @@ export async function runPipeline(
   };
 
   /** What one step came to. */
-  type Ran = { reply: string; artifacts: Artifact[]; sources: string[]; wrote?: Wrote };
+  type Ran = { reply: string; artifacts: Artifact[]; sources: string[]; wrote?: Wrote; by?: string; asides?: string[] };
 
   /**
    * One step, run: its turn, the judging of its work, and the row it wrote
@@ -1542,12 +1989,16 @@ export async function runPipeline(
     incomingText: string[],
     incomingFiles: string[],
     upstreamSources: string[],
+    incomingAsides: string[] = [],
   ): Promise<Ran> => {
     const nodeId = emitAs;
+    // What the step asks, without the template's "@agent" (stepWords):
+    // what the model is given and what every reading below reads.
+    const said = stepWords(node.prompt, ability);
     const input =
-      expandPromptTokens(node.prompt) +
+      expandPromptTokens(said) +
       (incomingText.length > 0
-        ? `\n\nResults from the previous steps:\n\n${incomingText.join("\n\n---\n\n")}`
+        ? `${FROM_EARLIER_STEPS}${incomingText.join("\n\n---\n\n")}`
         : "");
     const artifacts: Artifact[] = [];
     const sources: string[] = [];
@@ -1562,6 +2013,40 @@ export async function runPipeline(
       // hand such a step to a model's turn instead.
       if (ability.id === COMPUTER_STEP) {
         const reply = await runTriedScripts(node.computerApp, node.scripts, { stopped: () => stopRequested.has(pipeline.id) });
+        artifacts.push({ type: "text", text: reply });
+        return { reply, artifacts, sources };
+      }
+      // A Summarize step set to a cloud model: one request to that
+      // provider and no turn of Enio's own model (step-cloud.ts). Asked
+      // here again, whatever the save let through: ownership is a file
+      // and can arrive after the save, and so can a field nobody set.
+      if (node.model !== undefined) {
+        if (ability.id !== MODEL_STEP) throw new Error(`A "${ability.title}" step cannot be answered by a cloud model. Set it back to Enio's model.`);
+        if (owner) throw new Error(`This automation belongs to ${owner.name}, so a step of it is not sent to a cloud model. Set the step back to Enio's model.`);
+        const asked = await askForStep(node.model, expandPromptTokens(said), incomingText, () => stopRequested.has(pipeline.id));
+        if (!asked.ok) throw new Error(asked.why);
+        // Held to the links it was given, as any step's reply is: what it
+        // was given is what it was sent.
+        const held = heldToGivenLinks(asked.reply, [asked.sent, ...upstreamSources]);
+        // And read for what the material never held. Against the step's
+        // words and what flowed in, not the instructions it was sent
+        // with: those are the harness's and name nothing of the person's.
+        const stray = incomingText.length > 0 ? notInMaterial(held.reply, [said, ...incomingText, ...upstreamSources]) : [];
+        const reply = withLines(held.left.length > 0 ? held.reply : asked.reply, [
+          ...(held.left.length > 0 ? [linksLeftOut(held.left.length)] : []),
+          ...(stray.length > 0 ? [notGivenLine(stray)] : []),
+        ]);
+        emit({ type: "node_content", nodeId, content: reply });
+        artifacts.push({ type: "text", text: reply });
+        return { reply, artifacts, sources, by: asked.by };
+      }
+      // The step that reads memory: the harness looks, for the step's own
+      // words, and writes out what it found. What flowed in names nothing
+      // to look for, as it names no row to delete.
+      if (ability.id === MEMORY_STEP) {
+        const query = memoryQuery(expandPromptTokens(said));
+        if (!query) throw new Error("This step does not say what to look for in memory. Write it on the step.");
+        const reply = neutralizeControlTokens(memoryAccount(query, await memoryFor(query)));
         artifacts.push({ type: "text", text: reply });
         return { reply, artifacts, sources };
       }
@@ -1580,9 +2065,11 @@ export async function runPipeline(
       }
       // What this step has to call to have done its work, and what it
       // is not handed, both read off its own words before it runs.
-      const work = stepWork(ability, node.prompt);
+      const work = stepWork(ability, said);
       // A copy: the list is the ability's own, and is added to below.
-      const withheld = [...stepWithheld(ability, node.prompt)];
+      // The tool that searches memory goes with the memory: left in a
+      // step's hands, a Web search step looked up kept facts by itself.
+      const withheld = [...stepWithheld(ability, said), "recall"];
       // A plain instruction in an app's automation reaches nothing past
       // the app (OUTSIDE_AN_APP).
       if (owner && !IN_APP_STEPS.includes(ability.id)) withheld.push(...OUTSIDE_AN_APP);
@@ -1590,11 +2077,53 @@ export async function runPipeline(
       // and its own words, which are what a form it fills in is held to
       // (TurnOverrides.step).
       let stepApp: string | undefined;
-      const stepSaid = expandPromptTokens(node.prompt);
+      const stepSaid = expandPromptTokens(said);
       const stepHeard = incomingText.join("\n\n");
+      // A mail step that says only where to send: the message is what
+      // flowed in, as it flowed in (saysOnlyWhere), without the harness's
+      // own notes: they are about the run, and the message is for whoever
+      // it is sent to.
+      const carried = ((): string | undefined => {
+        if (ability.specialist !== "mail" || !saysOnlyWhere(stepSaid)) return undefined;
+        const body = incomingText.map((t) => withoutLinkMarks(withoutNotes(t)).trim()).filter(Boolean).join("\n\n");
+        return body || undefined;
+      })();
+      // And then nothing is left for a model to decide: who it goes to is
+      // written on the step, what it says flowed in, and its subject is
+      // the step's or the automation's name. So the harness writes the
+      // message and no model is asked. Asked, the 4B took 86 seconds on
+      // the owner's briefing, searched the mailbox for "new", read the
+      // message it had sent an hour before, and wrote its call out as
+      // `send_email( to="…", subject="…", body="…" )`, which is no call:
+      // "The step ended and no message was written". The subject it had
+      // settled on was "Urgent: New Developments in National Security and
+      // Public Safety". Only with an address on the step: with none, who
+      // it goes to is still a reading, and the turn is asked as before.
+      const stepTo = carried !== undefined ? addressesOnStep(stepSaid) : [];
+      if (carried !== undefined && stepTo.length > 0) {
+        // The step's own account, or nothing, as a turn of it would have
+        // set; and no account left over from the turn of the step before.
+        setActiveAccount(null);
+        setPinnedAccount(account ?? null);
+        try {
+          const written = writeDraft({ to: stepTo.join(", "), subject: stepSubject(node.subject, pipeline.name), body: carried });
+          if (!written.ok) throw new Error(`No message was written. ${written.reason}`);
+          placeDraft(written.draft.id, parentSession ?? sessionId, {
+            kind: "automation",
+            key: stepKey,
+            request: stepSaid.slice(0, 300),
+            notes: messageNotes(incomingText, true, incomingAsides, true).slice(0, 12).map((n) => n.slice(0, 600)),
+          });
+          const draft = getDraft(written.draft.id) ?? written.draft;
+          if (draft.file) artifacts.push(...extractArtifacts("send_email", `Written, not sent.\nSaved to ${draft.file}`));
+          return { reply: writtenReply(draft, false, !parentSession), artifacts, sources };
+        } finally {
+          setPinnedAccount(null);
+        }
+      }
       // Told or asked is the step's kind where the person picked one, and
       // read off its words only for the step that leaves it to them.
-      const stepTold = ability.id === APP_ADD || ability.id === APP_CHANGE || (ability.id === APP_STEP && stepTellsApp(node.prompt));
+      const stepTold = ability.id === APP_ADD || ability.id === APP_CHANGE || (ability.id === APP_STEP && stepTellsApp(said));
       if (IN_APP_STEPS.includes(ability.id)) {
         // The keeper and its tools exist only with an app that keeps
         // something and with routing on (tools/records.ts).
@@ -1645,8 +2174,16 @@ export async function runPipeline(
         {
           specialist: ability.specialist,
           assembled: true,
+          // No step is shown what memory holds (MEMORY_STEP in abilities.ts
+          // is the one that reads it, and asks no model).
+          withoutMemory: true,
           app: stepApp,
           step: stepApp ? { said: stepSaid, heard: stepHeard, told: stepTold } : undefined,
+          carry: carried,
+          // The subject a person set on the step, over the model's own.
+          subject: ability.specialist === "mail" && node.subject?.trim() ? stepSubject(node.subject, pipeline.name) : undefined,
+          // The notes go with the message, on its card, and not in it.
+          draftNotes: ability.specialist === "mail" ? messageNotes(incomingText, carried !== undefined, incomingAsides) : undefined,
           account,
           stepKey,
           // A run started from a conversation leaves the messages its
@@ -1696,6 +2233,28 @@ export async function runPipeline(
         );
       }
       let reply = work.length > 0 ? withoutOffer(result.reply) : result.reply;
+      // A link the step was never given is taken out (grounding.ts). What
+      // it was given is its own words, what flowed in, and everything its
+      // turn was shown or called with: the model's own text is the one
+      // thing left out, since a link is not given by having been written.
+      const given = [
+        input,
+        ...upstreamSources,
+        ...sources,
+        ...result.messages.map((m) =>
+          m.role === "assistant" ? (m.tool_calls ?? []).map((c) => c.function.arguments).join("\n") : (m.content ?? ""),
+        ),
+      ];
+      const held = heldToGivenLinks(reply, given);
+      // A Summarize step that was handed something says it again another
+      // way, so what it states that nothing it was given holds is named
+      // under it. Not a first step: with nothing flowing in it was asked
+      // to write, and what it writes is its own.
+      const stray = ability.id === MODEL_STEP && incomingText.length > 0 ? notInMaterial(held.reply, given) : [];
+      reply = withLines(held.left.length > 0 ? held.reply : reply, [
+        ...(held.left.length > 0 ? [linksLeftOut(held.left.length)] : []),
+        ...(stray.length > 0 ? [notGivenLine(stray)] : []),
+      ]);
       // A step that told an app something: the form its turn filled in
       // is saved here, by the harness, or the step fails and says why
       // (apps/step-write.ts). The reply is the account assembled from
@@ -1722,7 +2281,7 @@ export async function runPipeline(
         }
       }
       artifacts.push({ type: "text", text: reply });
-      return { reply, artifacts, sources, ...(wrote ? { wrote } : {}) };
+      return { reply, artifacts, sources, ...(wrote ? { wrote } : {}), ...(result.asides?.length ? { asides: result.asides } : {}) };
     } finally {
       // Whatever way the step ended, no form of its is left waiting: one
       // under a run's session is in no window, and nobody could settle it.
@@ -1754,7 +2313,7 @@ export async function runPipeline(
     // remembers carries its page: the researcher cannot remember and the
     // librarian cannot browse, and the harness is the only honest carrier
     // between them.
-    return { text, files, sources: upstream.flatMap((id) => from(id)?.sources ?? []) };
+    return { text, files, sources: upstream.flatMap((id) => from(id)?.sources ?? []), asides: upstream.flatMap((id) => from(id)?.asides ?? []) };
   };
 
   /**
@@ -1798,7 +2357,7 @@ export async function runPipeline(
       const kind = getAbility(step.abilityId)!;
       const into = flowedIn(own.edges.filter((e) => e.to === id).map((e) => e.from), (from) => ran.get(from));
       try {
-        last = await runNode(step, kind, them, nodeId, `${nodeId}:${id}`, into.text, into.files, into.sources);
+        last = await runNode(step, kind, them, nodeId, `${nodeId}:${id}`, into.text, into.files, into.sources, into.asides);
       } catch (err) {
         throw new Error(`${theirs.name} did not finish. ${(err as Error).message}`);
       }
@@ -1813,6 +2372,17 @@ export async function runPipeline(
     for (const nodeId of valid.order) {
       const node = pipeline.nodes.find((n) => n.id === nodeId)!;
       const ability = getAbility(node.abilityId)!;
+
+      // A run started at a later step: this one is not run. What an
+      // earlier run left of it stands in, where there is any.
+      if (start?.ok && !start.only.has(nodeId)) {
+        const kept = start.carried.get(nodeId);
+        if (kept) {
+          results.set(nodeId, kept);
+          emit({ type: "node_carried", nodeId, artifacts: kept.artifacts, reply: kept.reply, ...(kept.by ? { by: kept.by } : {}) });
+        }
+        continue;
+      }
 
       // A requested stop skips everything from here on; the results map keeps
       // what already finished, so a stopped run is honest about how far it got.
@@ -1852,12 +2422,26 @@ export async function runPipeline(
         const ran =
           ability.id === APP_RUN
             ? await runWhatAppDoes(node, nodeId)
-            : await runNode(node, ability, owner, nodeId, nodeId, into.text, into.files, into.sources);
+            : await runNode(node, ability, owner, nodeId, nodeId, into.text, into.files, into.sources, into.asides);
         const waiting = waitingFrom(nodeId, began);
+        // A mail step a person set to send, or to tell them: settled here,
+        // after the turn that wrote the message has ended, by the harness
+        // (step-send.ts). The message stays the step's, sent or not, so
+        // the run still shows its card.
+        const settled =
+          node.send !== undefined && ability.specialist === "mail" && waiting.length > 0
+            ? await settleStepMessages({ send: node.send, prompt: node.prompt, waiting, unattended: by === "schedule", automation: pipeline.name })
+            : null;
+        const mail = settled?.said ? { mail: settled.said } : {};
+        // Sent: the reply is the harness's account of the message as it
+        // went, since the turn's own says it was not sent. Not sent: the
+        // turn's reply stands, with why under it.
+        const reply = settled?.reply ?? (settled?.said ? `${ran.reply}\n\n[${settled.said}]` : ran.reply);
+        const cards = waiting.map((d) => getDraft(d.id) ?? d);
         const ms = Date.now() - began;
         const left = waiting.length > 0 ? { messages: waiting.map((d) => d.id) } : {};
-        results.set(nodeId, { nodeId, status: "finished", reply: ran.reply, artifacts: ran.artifacts, sources: ran.sources, ...(ran.wrote ? { wrote: ran.wrote } : {}), ...left, ms });
-        emit({ type: "node_finished", nodeId, artifacts: ran.artifacts, reply: ran.reply, ...(ran.wrote ? { wrote: ran.wrote } : {}), ...(waiting.length > 0 ? { messages: waiting.map(draftView) } : {}), ms });
+        results.set(nodeId, { nodeId, status: "finished", reply, artifacts: ran.artifacts, sources: ran.sources, ...(ran.wrote ? { wrote: ran.wrote } : {}), ...left, ms, ...(ran.by ? { by: ran.by } : {}), ...mail, ...(ran.asides?.length ? { asides: ran.asides } : {}) });
+        emit({ type: "node_finished", nodeId, artifacts: ran.artifacts, reply, ...(ran.wrote ? { wrote: ran.wrote } : {}), ...(waiting.length > 0 ? { messages: cards.map(draftView) } : {}), ms, ...(ran.by ? { by: ran.by } : {}), ...mail });
       } catch (err) {
         const waiting = waitingFrom(nodeId, began);
         const ms = Date.now() - began;

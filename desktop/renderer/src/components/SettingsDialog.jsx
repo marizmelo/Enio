@@ -15,6 +15,7 @@ import { PairedDevice } from "@/components/PairGate";
 import { RemoteAccessPanel } from "@/components/RemoteAccessPanel";
 import { hasBridge } from "@/lib/host";
 import { getApps, invalidateApps, setEditor } from "@/lib/computer-apps";
+import { getSending, setSending } from "@/lib/capabilities";
 
 /**
  * Enio's own setup, as distinct from what the user connects for themselves.
@@ -142,6 +143,8 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
             onView={(v) => setView(v === "add" ? "add-account" : "list")}
             onError={setError}
           />
+
+          {view === "list" && <SendingRow onError={setError} />}
 
           {view === "list" && (
             <section className="space-y-2">
@@ -303,5 +306,61 @@ export function SettingsDialog({ open, onOpenChange, onChanged, initialView = "l
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+
+/**
+ * Whether a person's Send works on this computer, under the account Enio
+ * sends from. It was an environment variable and a restart; the owner met
+ * it as a sentence on a message card and asked for a switch here.
+ *
+ * It sends nothing. A message Enio wrote still waits for its own Send, and
+ * this is what makes that press work. The agent turns it on for its own
+ * key only, so from a paired phone the press answers with the reason,
+ * which is shown as it came. Drawn as nothing until the agent has said
+ * how it stands: a switch drawn off and then flipping on is a false "off".
+ */
+function SendingRow({ onError }) {
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const look = () => getSending().then((s) => alive && setState(s));
+    look();
+    window.addEventListener("enio:sending-changed", look);
+    return () => {
+      alive = false;
+      window.removeEventListener("enio:sending-changed", look);
+    };
+  }, []);
+  if (!state) return null;
+  const flip = async (on) => {
+    setBusy(true);
+    onError?.("");
+    try {
+      await setSending(on);
+    } catch (err) {
+      onError?.(String(err?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-2" data-testid="settings-sending">
+      <h3 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Sending mail</h3>
+      <div className="flex items-start justify-between gap-3 rounded-md border p-3">
+        <label htmlFor="sending-mail" className="min-w-0">
+          <span className="block text-sm font-medium">Let Send work</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            {state.enabled
+              ? "Send works on a message Enio wrote. Each message waits for your Send, except from a mail step of an automation that you set to send without asking."
+              : "Off: a message Enio writes is kept as a draft, and Send does nothing. Turning this on sends nothing."}
+            {state.fromEnv && " ENIO_EMAIL_SEND is set for this run and decides it."}
+          </span>
+        </label>
+        <Switch id="sending-mail" checked={state.enabled} disabled={busy || state.fromEnv} onCheckedChange={flip} />
+      </div>
+    </section>
   );
 }

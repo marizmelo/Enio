@@ -92,6 +92,16 @@ This is worth the space specifically because the model is small. It reads a
 page and writes a paragraph, and in the paragraph a summary and an invention
 look identical.
 
+### Notes Enio adds about its own answer
+
+A model often closes an answer with a line about the answer itself:
+"Note: the above is derived directly from the provided sources." Enio
+takes a closing paragraph like that out of the reply and keeps it under
+it, behind **Enio's note on this reply**, where you can open it. Nothing
+decides whether a note matters; every one is kept. The same notes stay
+out of a message an automation writes from that answer, and are listed on
+the message's card under **How this was written**.
+
 ### Follow-up questions
 
 Every message is answered with the whole conversation behind it. A web

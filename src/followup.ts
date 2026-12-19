@@ -53,8 +53,10 @@ const STAND_INS = new Set(
 export interface SeedQuery {
   /** What to search for. */
   query: string;
-  /** "words" is the user's question as typed; "thread" is it completed from the conversation. */
-  via: "words" | "thread";
+  /** "words" is the user's question as typed; "thread" is it completed from
+   *  the conversation; "news" is the day's news asked for with no subject,
+   *  searched for as that (daysNews). */
+  via: "words" | "thread" | "news";
   /** The terms the thread supplied, for the trace. Empty when via is "words". */
   added: string[];
 }
@@ -139,12 +141,100 @@ const SYSTEM =
   '{"continues": false, "query": "latest news on the eu ai act"}';
 
 /**
+ * A request to search, as the words to search for.
+ *
+ * The seed searched the message as typed, and a step of an automation is
+ * typed from a template: "@researcher Search the web for ___". In a
+ * conversation the mention is taken off before the turn; a step's prompt
+ * reaches it whole. So "@researcher Search the web for ragdoll cats in
+ * sacramento, where can I buy them?" was the query, the engine matched
+ * "search", "web" and "researcher", and the pages were a password
+ * library's source map and a pet-adoption front page. The model answered
+ * from them that Sacramento has no Ragdoll breeders, four runs of four;
+ * the same words without the lead-in return the breeders' own sites, with
+ * the breed misspelt too. Who is addressed and the instruction to search
+ * are not what is searched for.
+ *
+ * A closed list of lead-ins and nothing cleverer: the rest is the
+ * person's words, in their order. A second line is part of the question,
+ * so line ends become spaces. What would leave nothing is left alone.
+ */
+const ADDRESSED = /^(?:\s*@[\w-]+[,:]?)+\s+/;
+const SEARCH_LEAD =
+  /^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:(?:search|look)\s+(?:on\s+)?(?:the\s+)?(?:web|internet|online)(?:\s+(?:for|about))?|search\s+for|look\s+up|google)\s*[:,]?\s+/i;
+
+export function searchWords(asked: string): string {
+  const flat = asked.replace(/\s+/g, " ").trim();
+  const unaddressed = flat.replace(ADDRESSED, "");
+  const words = unaddressed.replace(SEARCH_LEAD, "").trim();
+  // "Search the web for" with nothing after it: the pattern gives its own
+  // "for" back as the words.
+  if (/^(?:for|about)?$/i.test(words)) return unaddressed.trim() || flat;
+  return words;
+}
+
+/**
+ * The day's news, asked for with no subject: what to search for, or null.
+ *
+ * The owner's step was "Create a briefing with the important news for the
+ * day from the most trusted news outlets (top 5). create a summary -title
+ * -short description - link to the news", and that sentence was the query.
+ * A search engine reads it as a search for briefings: one run's results
+ * were four services that make news briefings and one front page, with
+ * three stories between them, and the message that went out was mostly an
+ * account of what the results lacked. Taking the instruction's opening off
+ * is no better: "the important news for the day from the most trusted news
+ * outlets" returned five articles ranking outlets by trust. What such a
+ * request wants read is front pages, and the words that find those are
+ * known: asked of the same engine, NEWS_QUERY returned five outlets' own
+ * front pages.
+ *
+ * So a request for the news of the day is searched for as that. Read by a
+ * closed vocabulary and nothing cleverer: the request names the news and
+ * the day, and every other word in it is one of the words such a request
+ * is made of (which outlets, how many, how to lay it out). One word from
+ * outside ("Tesla", "sports", "Sacramento") is a subject, and the request
+ * is searched as typed, as before. A miss costs nothing.
+ */
+export const NEWS_QUERY = "top news today";
+const NEWS_WORD = /^(?:news|headlines?)$/;
+const DAY_WORD = /^(?:today|todays|day|daily|morning|latest|current|now)$/;
+const NEWS_REQUEST_WORDS = new Set(
+  (
+    "news headline headlines story stories briefing brief briefings summary summaries summarise summarize digest roundup rundown update updates overview recap list " +
+    "today todays day daily morning latest current now this the for of from with in on at to by as a an and or " +
+    "important top main big biggest major key breaking most best " +
+    "trusted reliable reputable credible respected outlet outlets source sources site sites website websites publication publications paper papers newspapers media " +
+    "me my i us you we it its them each every one item items per " +
+    "give get find fetch show tell send search look create make write put prepare compile build gather collect read " +
+    "please can could would will web internet online up " +
+    "what whats is are was happening going there any some " +
+    "title titles short brief description descriptions link links url urls address addresses line lines sentence sentences bullet bullets point points include including format " +
+    "five ten three four six seven eight nine two"
+  ).split(" "),
+);
+
+export function daysNews(asked: string): string | null {
+  const words = searchWords(asked)
+    .toLowerCase()
+    .replace(/[’']s\b/g, "s")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0 || words.length > 60) return null;
+  if (!words.some((w) => NEWS_WORD.test(w)) || !words.some((w) => DAY_WORD.test(w))) return null;
+  return words.every((w) => NEWS_REQUEST_WORDS.has(w) || /^\d{1,2}$/.test(w)) ? NEWS_QUERY : null;
+}
+
+/**
  * The query for a seeded search. Never throws and never returns nothing:
  * whatever goes wrong, the user's own words are searched, as they always
  * were.
  */
 export async function seedQuery(userInput: string, history: Message[]): Promise<SeedQuery> {
-  const typed: SeedQuery = { query: userInput.trim().slice(0, QUERY_CHARS), via: "words", added: [] };
+  const news = daysNews(userInput);
+  if (news) return { query: news, via: "news", added: [] };
+  const typed: SeedQuery = { query: searchWords(userInput).slice(0, QUERY_CHARS), via: "words", added: [] };
   const thread = threadBefore(history);
   if (thread.questions.length === 0) return typed;
   try {

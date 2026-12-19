@@ -146,6 +146,15 @@ export const APP_NAMING_STEPS: readonly string[] = [...IN_APP_STEPS, APP_RUN];
  * the scripts themselves.
  */
 export const COMPUTER_STEP = "computer-app";
+/**
+ * The one step that reads what memory holds. No other step of an
+ * automation is shown memory or handed the tool that searches it (the
+ * owner's rule, 19 December 2026, after a daily briefing led with facts
+ * kept weeks before), so a flow that wants something remembered says so
+ * with this step, whose words are what to look for. The harness does the
+ * looking: no model is asked.
+ */
+export const MEMORY_STEP = "search-memory";
 
 /** The steps the harness does itself, with no model asked. */
 export const HARNESS_STEPS: readonly string[] = [APP_VIEW, APP_DELETE, APP_RUN, COMPUTER_STEP];
@@ -187,6 +196,9 @@ export interface Ability {
   /** Not offered to the composer: a step a person picks from the palette
    *  (the app steps, above). */
   composerHidden?: boolean;
+  /** Not on the Automations editor's list of steps to add. A step of this
+   *  kind already on a canvas is drawn and run as before. */
+  paletteHidden?: boolean;
   /** Needs an app that does something by itself (APP_RUN). */
   requiresAppThatRuns?: boolean;
   setup?: AbilitySetup;
@@ -206,8 +218,13 @@ export const ABILITIES: Ability[] = [
     // would just be Chat again) but first-class on the canvas -- it is what
     // lets a flow say "and now do THIS with the results" between two
     // tool-bearing steps.
+    // "Summarize" since December 2026, when the step got a setting for
+    // which model does it (PipelineNode.model). The id and the description
+    // are as they were: the id is in every saved automation, and the
+    // description is the line the composer reads beside it, which nobody
+    // has replayed with other words.
     id: "prompt",
-    title: "Prompt",
+    title: "Summarize",
     category: "think",
     description: "A plain instruction — shape, summarize or decide from what the previous steps produced.",
     icon: "pencil-line",
@@ -491,6 +508,11 @@ export const ABILITIES: Ability[] = [
     inputs: ["text", "document"],
     outputs: ["document"],
     requiredTools: ["write_file"],
+    // Off the editor's list of steps since Summarize can be answered by a
+    // cloud model itself: two steps that both said "a bigger model" were
+    // one too many there. Still a tile in a conversation, still a step of
+    // the automations that hold it, and still what the composer may draft.
+    paletteHidden: true,
   },
   {
     // One tile for the whole capability. Read and Send were separate tiles,
@@ -590,7 +612,7 @@ export const ABILITIES: Ability[] = [
       summary: "Sending mail needs SMTP configured.",
       steps: [
         "Set ENIO_SMTP_HOST, ENIO_SMTP_USER, ENIO_SMTP_PASS and ENIO_EMAIL_FROM.",
-        "Enio writes the message and you send it. Sending works once ENIO_EMAIL_SEND=1 is set.",
+        "Enio writes the message and you send it. Sending works once it is turned on under Settings, This computer.",
       ],
       docs: "docs/configuration.md",
     },
@@ -621,6 +643,24 @@ export const ABILITIES: Ability[] = [
       ],
       docs: "docs/mac-control.md",
     },
+  },
+  {
+    id: MEMORY_STEP,
+    title: "Search memory",
+    category: "remember",
+    description: "Look in what Enio remembers for what the step says, and hand on what is found.",
+    icon: "search",
+    specialist: "librarian",
+    promptTemplate: "@librarian Search memory for ___",
+    suggestions: ["what I said about the offsite", "my sister's birthday", "the facts I kept about the lease"],
+    inputs: ["text"],
+    outputs: ["text"],
+    requiredTools: ["recall"],
+    // Not a tile: in a conversation memory is already beside the message.
+    // Not the composer's: one more near neighbour of "My library" in a
+    // list it was measured on, and nobody has measured it with this in.
+    launcherHidden: true,
+    composerHidden: true,
   },
   {
     id: "remember",

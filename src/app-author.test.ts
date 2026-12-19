@@ -2032,7 +2032,7 @@ describe("nothing but a person's press reaches it", () => {
     assert.ok(imports("apps/author.ts").includes("cloud.ts") && imports("apps/author.ts").includes("apps/drafts.ts"), "and their imports are read");
   });
 
-  test("a send of a file, a draft or a described change to a cloud model is written in five places only", () => {
+  test("a send of a file, a draft, a described change or a step to a cloud model is written in six places only", () => {
     // By the bare word, wherever it stands: in an import, taken off `await import(…)`, in a
     // comment. Read only where it was imported by name or called on the module, a tool could
     // take a sender four other ways and this passed. A file that only talks about one is on the
@@ -2044,13 +2044,19 @@ describe("nothing but a person's press reaches it", () => {
     // what it sends, once, and who may reach it, is held in automation-author.test.ts.
     // The fifth is Learn how (learn.ts): a cloud model asked how a request Enio's own model did
     // nothing for is done, when a press named a provider. Held in learn.test.ts.
-    assert.deepEqual(naming("askProvider"), ["apps/author.ts", "apps/revise-app.ts", "automation-author.ts", "cloud.ts", "handoffs.ts", "learn.ts"]);
+    // The sixth is a Summarize step of an automation that a person set to a provider
+    // (step-cloud.ts). It is the one no press starts, a schedule included, which the owner
+    // decided on purpose; what it sends, that only the person's own setting on that one kind
+    // of step leads to it, and that nothing stands in for a provider that fails, is held in
+    // step-cloud.test.ts.
+    assert.deepEqual(naming("askProvider"), ["apps/author.ts", "apps/revise-app.ts", "automation-author.ts", "cloud.ts", "handoffs.ts", "learn.ts", "step-cloud.ts"]);
     // The other two ways out of cloud.ts: the hand-off's send, and what both go through.
     assert.deepEqual(naming("sendToCloud"), ["cloud.ts", "routes/cloud-routes.ts"]);
     assert.deepEqual(naming("callApi"), ["cloud.ts"]);
 
     // A sender under another name is still in cloud.ts. Of everything a tool, a turn, an
-    // automation or a schedule can reach, two files name that module. The shell takes the
+    // automation or a schedule can reach, three files name that module. One is the step's
+    // send above, which the executor reaches and nothing else does. The shell takes the
     // names of the keys it must run without. And the turn loop reaches it through one file,
     // cloud-chat.ts, which takes the one request a chat turn makes (openChat) and who would
     // answer it: the third send, a conversation answered by a cloud model because a person
@@ -2058,10 +2064,21 @@ describe("nothing but a person's press reaches it", () => {
     // that it is the only new way, and that neither of the two senders below is on it.
     assert.ok(never.length > 10, `${never.length} files`);
     const reached = reachedFrom(never);
-    assert.deepEqual([...reached].filter((file) => imports(file).includes("cloud.ts")).sort(), ["cloud-chat.ts", "tools/shell.ts"]);
+    assert.deepEqual([...reached].filter((file) => imports(file).includes("cloud.ts")).sort(), ["cloud-chat.ts", "step-cloud.ts", "tools/shell.ts"]);
     const takes = (file: string): string[] => [...source(file).matchAll(/^.*cloud\.js.*$/gm)].map((hit) => hit[0].trim()).filter((line) => !line.startsWith("*") && !line.startsWith("//"));
     assert.deepEqual(takes("tools/shell.ts"), ['import { CLOUD_KEY_ENVS } from "../cloud.js";']);
     assert.deepEqual(takes("cloud-chat.ts"), ['import { chatProvider, openChat } from "./cloud.js";']);
+    // The step's send takes the sender and who holds a key, and never who answers chat: a
+    // cloud model turned on for the conversation sets no step.
+    assert.deepEqual(takes("step-cloud.ts"), ['import { apiProviders, askProvider, isApiProvider } from "./cloud.js";']);
+    assert.deepEqual(code.filter((file) => imports(file).includes("step-cloud.ts")), ["pipelines.ts"]);
+    // It sends one thing: the text of its one function, made from the step's words and what
+    // flowed in. The whole argument list is read, as the author's is below.
+    const step = source("step-cloud.ts");
+    assert.deepEqual([...step.matchAll(/askProvider\(([^;]*)\);/g)].map((hit) => hit[1]!.trim()), ["provider.id, sent, control.signal"]);
+    assert.deepEqual([...step.matchAll(/\bsent\s*=(?!=)([^;]*);/g)].map((hit) => hit[1]!.trim()), ["stepText(said, heard)"]);
+    // And the executor hands it a provider from one place, the step's own setting.
+    assert.deepEqual([...source("pipelines.ts").matchAll(/askForStep\(([^,]*),/g)].map((hit) => hit[1]!.trim()), ["node.model"]);
     assert.deepEqual(naming("openChat"), ["cloud-chat.ts", "cloud.ts"]);
     // One file imports that one, and it is the turn loop: no tool, and neither of the
     // modules that run with nobody there.

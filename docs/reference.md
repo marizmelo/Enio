@@ -118,7 +118,7 @@ What flows between steps is one of: `text`, `file`, `document`, `image`, `email_
 
 | Step | Id | Agent | Takes | Gives | Its work is | Notes |
 |---|---|---|---|---|---|---|
-| Prompt | `prompt` | `generalist` | text, document, image | text | its reply | not a launcher tile |
+| Summarize | `prompt` | `generalist` | text, document, image | text | its reply | not a launcher tile |
 | Chat | `chat` | `generalist` | text | text | its reply |  |
 | Ask a cloud AI | `ask-bigger-model` | `coder` | text, document | document | its reply |  |
 
@@ -162,6 +162,7 @@ What flows between steps is one of: `text`, `file`, `document`, `image`, `email_
 
 | Step | Id | Agent | Takes | Gives | Its work is | Notes |
 |---|---|---|---|---|---|---|
+| Search memory | `search-memory` | `librarian` | text | text | its reply | not a launcher tile; picked by a person, never composed |
 | Remember | `remember` | `librarian` | text | text | one of `remember`, `set_preference` |  |
 
 ### Your apps
@@ -187,6 +188,7 @@ A notification is raised by the harness and by nothing else: no tool raises one 
 | `watch` | A watch was checked for the first time, or a later check found something new. | The watch's own report, cut to fit. | `src/heartbeat.ts` |
 | `app-run` | An automation that an app owns ran on its schedule. Not for Run now, and not for an automation no app owns. | What the run's last step replied, or that it did not work, under the app's name. Written by the harness (runNotice in src/apps/owner.ts). | `src/tasks.ts` |
 | `alarm` | An alarm or timer of Enio's own came due. One that came due while Enio was not running, or the computer was asleep, is said once as missed. | Alarm or Timer, with its label and its time, written by the harness from the row. The person set the time; no model chose it. | `src/alarms.ts` |
+| `step-message` | An automation ran on its schedule and a mail step of it left a message waiting: a step the person set to tell them, or set to send without asking when the run could not send it. | The automation's name, who the message is to, and where to send it from, or why it was not sent. Written by the harness; the person chose the setting on the step. | `src/step-send.ts` |
 
 ## Enio's own apps
 
@@ -297,6 +299,7 @@ Every path but `/ping` needs the bearer token, on loopback too. The paths are gr
 | `/projects` | Projects: making, changing, opening, attaching folders. | `src/server.ts` |
 | `/recipes` | Scripts: the built-in ones and the ones a person saved. | `src/server.ts` |
 | `/screen` | Where Enio works: on the person's screen or on a hidden screen of its own, what is on the hidden one, and Bring here. | `src/routes/screen-routes.ts` |
+| `/sending` | Whether a person's Send works on this computer: the switch read, and set. Turning it on takes the main key; a device's key is refused. Nothing is sent from here. | `src/routes/sending-routes.ts` |
 | `/settings` | The desktop control switch. | `src/server.ts` |
 | `/skills` | Skills and their source. | `src/routes/skills-routes.ts` |
 | `/tasks` | Schedules, the machinery under an automation's schedule. | `src/routes/tasks-routes.ts` |

@@ -750,6 +750,11 @@ describe("runaway replies", () => {
     ];
     const loop = Array.from({ length: 12 }, () => cycle.join(" ")).join(" ");
     assert.ok(looksDegenerate(loop), "a cycling repetition loop must be caught");
+    // One word over and over is one long sentence, which the count of
+    // repeated sentences cannot see: this went out as a step's reply.
+    assert.ok(looksDegenerate(`**2.** *Trump Administration Faces Backlash Over EPA's ${"EPA ".repeat(400)}`.trim()), "a word said over and over");
+    assert.ok(!looksDegenerate("no no no no no, that is not what I meant at all"), "a few repeats are speech");
+    assert.ok(!looksDegenerate("| a | b |\n| - | - | - | - | - | - | - | - | - | - | - | - |\n| 1 | 2 |"), "a table's rule is not a loop");
 
     // A false positive discards a real answer, which is worse than printing a
     // bad one, so the ordinary cases matter as much as the failing one.

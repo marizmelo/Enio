@@ -86,8 +86,10 @@ export const suggestPipelines = () =>
 export const stopPipeline = (id) => call(`/pipelines/${id}/stop`, { method: "POST" });
 /** Run a pipeline, invoking onEvent per SSE frame. Resolves when the stream
  *  closes. The caller treats events as the only truth about progress. */
-export function runPipeline(id, onEvent, signal) {
-  return runStream(`/pipelines/${id}/run`, undefined, onEvent, signal);
+export function runPipeline(id, onEvent, signal, from = null) {
+  // A body is sent only to start at one step: `from` is that step and the
+  // run whose results stand in for the steps before it.
+  return runStream(`/pipelines/${id}/run`, from ? JSON.stringify({ from }) : undefined, onEvent, signal);
 }
 /** Run an unsaved graph. Same stream; the run_started event carries the
  *  ephemeral id (for stopping) and runId (for adoption on save). */

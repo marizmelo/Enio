@@ -160,6 +160,31 @@ describing a concept the product had stopped presenting is how documentation
 starts lying. Watches, which were documented alongside tasks, are their own
 thing and kept their own page.
 
+**The Schedule node on the canvas is that property drawn, not a step.**
+The owner looked for a schedule among the steps and found none: it was
+set only from a chip on the list of saved automations. The editor's list
+of steps now opens with **Schedule** (`ScheduleNode` in
+`PipelinesDialog.jsx`, `lib/schedule.js`). Five things not to undo. It is
+the window's: it is held apart from the steps (`schedNode`), is never in
+the graph that is saved, run, reviewed or handed back to a conversation,
+and is no row of `ABILITIES`, so the composer is never offered it and the
+executor never sees it. It writes by the route the chip uses, when the
+automation is saved, so the agent's rule that a schedule waits for a run
+that worked is asked as before and a refusal is said with the automation
+saved all the same. One per automation. An untouched node writes nothing
+(`scheduleOnSave`): a schedule made in the terminal is not replaced by
+the pickers' nearest guess, and one turned off on an app's page is not
+turned on by a save of its steps. And only a node the person took off
+the canvas clears a schedule: a canvas with no node says nothing about
+one. The pickers are the chip's and still never show cron. Driven in the
+bundle in a plain browser against a scratch agent and a stand-in model at
+1280 wide: added, drawn joined to the first step, a run that counted one
+step, saved (the task read back from the agent), opened again with its
+node, removed and updated (no task left). Not seen: the Electron window,
+the editor's own window, a schedule firing, an app's own automation, a
+custom cron opened in it, and the refusal for an automation whose only
+run failed.
+
 `enio automation` replaced what the task CLI could do, in the automation's own
 vocabulary: retiring the old commands had left scheduling reachable only from
 the app and the API, which is wrong for something that runs headless. A
@@ -294,7 +319,8 @@ dimensions. No embeddings → lexical matching. A tool that can only fail is
 limited attention. An attachment must never be able to fail a turn.
 
 **Irreversible actions are opt-in.** No tool sends mail (next entry), and a
-person's Send does nothing until `ENIO_EMAIL_SEND=1`.
+person's Send does nothing until sending is turned on, by a person's switch
+or by `ENIO_EMAIL_SEND=1` (the entry after it).
 IMAP opens with `EXAMINE` so the *server* refuses changes. Anything that can
 change the machine is off until `ENIO_DESKTOP=1`. Clicking and typing on web
 pages is off until `ENIO_BROWSER_ACT=1` — that one gates a *security boundary*,
@@ -325,7 +351,147 @@ taught it to do). What is sent is the stored row at the revision the
 person was shown: edits are saved to it first, and a send names its
 revision. The outcome goes back into the conversation assembled from the
 row, never from a model. Whoever holds the bearer token can send a waiting
-message; `docs/remote-access.md` says so and must keep saying so.
+message; `docs/remote-access.md` says so and must keep saying so. One
+thing reaches `sendDraft` with no press on the message, since 19 December
+2026: a mail step a person set to send without asking (next entry).
+
+**A mail step sends, or tells, only where a person set that on the step.**
+The owner's morning briefing ran on a schedule, wrote its message, and
+the message sat in the outbox with nothing saying so: "it seems I have to
+press send email every time; because it is a scheduled automation, will
+it work?" It would not have. Offered a notification or a send with no
+press, they asked for both as a setting on the step. **When the message
+is written** on an Email or Send email step (`send` on the node,
+`src/step-send.ts`, the window's `lib/step-send.js`): unset, the message
+waits as every step's did; `notify`, it waits and a run on a schedule
+says so in a notification; `send`, the run sends it. Ten things not to
+undo. Only a person sets it: `send` is a field like `account`, the
+composer's schema has none, it is stripped from the examples the composer
+is shown, and a described change that makes the step another kind drops
+it. Only on a step whose agent is the mail agent, asked at the save. The
+send is the harness's, after the step's turn has ended
+(`settleStepMessages`, called by the executor and nothing else): no tool
+sends, and a turn still ends on the message written, so no model reports
+a send. Only to an address written in the step's own stored words
+(`addressesOnStep`), never one that flowed in: the step's own check lets
+a message be written to an address the step before it produced, and a
+page that step read must not choose who gets mail nobody reads first.
+Only one message: two under a step send neither. Only while sending is
+on, by the switch a person made; this file names no `setSending`. And
+`sendDraft` asks what it asks of a press: the allow-list, the account,
+the revision. Never a fallback and never tried twice: what is not sent
+waits for a Send, with the reason under the step (`mail` on the step's
+result, kept with the run), in the step's reply for the step after it,
+and on the message (`noteOnDraft`, which moves no revision). A message a
+run sent says so under "How this was written" (`SENT_BY_RUN`). It is said
+where it is set: the canvas draws "Sends without asking" on the step and
+the panel says who it may go to, read off the box by the same reading the
+agent makes (a test holds the two). And a notification is for a run
+nobody is at (`by === "schedule"`): pressed in the editor or asked for in
+a conversation, the card is in front of the person. The row is
+`step-message` in `notices.ts`. Whoever holds a key that can save an
+automation can save such a step, and it then mails the addresses in it on
+every run; `docs/remote-access.md` says so. `step-send.test.ts` runs the
+executor against a scripted model and a stand-in mail bridge (sent, not
+sent for each reason, the switch untouched), and walks the sources for
+who names `sendDraft` and who imports the file; the address guard was
+taken out once to see two tests fail. Driven in the bundle in a plain
+browser against a scratch agent, a stand-in model and a stand-in mail
+server on loopback, at 1280 wide: the mark on the step, the menu and its
+sentence, a run that sent (the server received the message in both forms,
+the card said Sent, the step's line said the run sent it), and the same
+run with sending off (nothing received, the reason under the step, the
+card waiting with Turn sending on). A sent step's reply is written again
+from the message as it went (`reply` on what `settleStepMessages`
+returns): the turn's own says "It has not been sent", which the first
+drive showed beside "Sent". Not seen: a real send from a run, a scheduled
+run (the tests pass `by` by hand and inject the notifier), the
+notification itself, the Electron window. Not built: a step that
+sends to somebody the run works out (a list, a row's address), Bcc, and a
+notification for a run started from the terminal. Known and left: the
+words that go are a model's, unread, and the checks on a step's reply
+(links it was never given, what it was not handed) name what is wrong
+under the step and do not hold the send.
+
+**Whether Send works is a person's switch, kept on the computer it is
+for.** It was `ENIO_EMAIL_SEND=1` and a restart. The owner met it as a
+sentence on a message card in a run ("Start Enio with ENIO_EMAIL_SEND=1 to
+send") and asked for a way to turn it on from Settings and from the mail
+step. So it is kept as desktop control is (`src/sending.ts`): the variable
+when it is set, and otherwise a switch recorded in the machine state dir
+(`sending.json`). It is pressed in four places: **Settings → Sending
+mail** (and the same line on This computer), **Turn sending on** on a
+waiting message's card, the note on a **Send email** step in the
+Automations editor, and `enio sending on|off` in a terminal. Seven things
+not to undo. The switch sends nothing: a message still waits for its own
+Send at the revision the person read, so turning it on from a card is two
+presses, and the second names who it goes to. Turning it ON is answered to
+Enio's own key only (`routes/sending-routes.ts`; a caller that showed no
+key counts as a device): a paired phone can press Send while it is on, and
+must not be what makes that so. Turning it off is taking a consent back,
+which anybody who can reach Enio may do. While the variable is set it
+decides, and the route refuses in a sentence, in place of a switch that
+says yes and changes nothing; every place that draws the switch says the
+variable decides. It is read at each call and never kept (`sendingOn`),
+because it is pressed while Enio runs. It is machine state, so it is not
+exported and not loaded: a consent is given on the computer it is for. No
+tool, turn, automation or schedule names `setSending`; `sending.test.ts`
+walks the sources for it (the switch's own file, its route, the terminal's
+command). And every waiting card hears the switch (`enio:sending-changed`)
+and looks again, so one pressed in Settings is seen under a reply. Driven
+in the bundle in a plain browser against a scratch agent with made-up SMTP
+settings and a stand-in model that calls the mail tool, at 1280 wide: the
+card under a run's mail step with Send off and **Turn sending on**, the
+press (Send then on, the message still "Not sent"), the switch on both
+Settings pages both ways with the card behind it following, and the note
+on the step before and after. Not seen: a real Send after the switch (the
+transport was made up and Send was not pressed), the refusal on a real
+paired phone (held by a test), the Electron window.
+
+**A message is sent in two forms, and the second is a drawing of the
+first.** The owner's first real briefing arrived in Gmail with its
+asterisks showing, and they asked for the body to be formatted for the
+provider. A send now carries the body as stored and that body drawn as
+HTML (`mailHtml` in `src/mail-html.ts`): paragraphs with their line
+breaks, bold, italic, lists, quotes, links. Six things not to undo. The
+text form is the body with its marks taken off and nothing else changed
+(`mailText`): it was the stored row as typed for one day, and the owner's
+next message, sent by a script that knows no HTML, arrived as "**Title**:"
+beside addresses Gmail had made links of, "a mix of markdown and HTML".
+So neither form shows a mark, a client picks one, and where only text can
+go the text goes clean; the stored row is as written, and a message with
+no marks is sent as it stands. Neither form adds or drops a word (a test
+holds the two to each other). Everything in the body is escaped before a
+tag is written, and a link is a web or mail address or it is not a link.
+One form for every provider, plain tags with their style written on them;
+no template language and no branch by who receives it (DECISIONS.md). It
+is made where the message is sent (`sendDraft`), once, for all three
+routes: SMTP, a sign-in, and the script, which is handed `html` and sends
+it as `htmlBody`. A script deployed before this ignores the argument and
+sends the text, so an older script is never a failed send; it answers no
+`formatted`, and the outcome on the card then says it went as plain text
+and how to deploy the script again (`WENT_PLAIN`). How a message came to
+say what it says is kept with it and sent to nobody (`notes` on its
+origin, `HowWritten` on the card): who wrote it and for what, and for a
+step's message whether the body is the step before's own words and what
+the harness had noted under that step. Every sentence there is the
+harness's. And `SCRIPT_VERSION`
+did not move: no operation was added, and a bump refuses every reconnect
+until the redeploy. A numbered list starts at the number written and a
+blank line between items does not end it: closed there, every item was
+number 1. Not seen: a drawn message in any real mail client. The tests
+read the HTML; nobody has looked at one in Gmail, Outlook or Apple Mail,
+in light or dark, and the owner's own account is a script at an older
+version, so theirs goes as text until it is deployed again. The card shows
+the drawing: it showed the text as written, and the owner, reading
+"**Title**:" on a message not yet sent, said they still saw markdown in
+the email. `draftView` carries `html` (the same `mailHtml` a send
+carries), the sheet opens on it with **Edit the text** a press away
+(going back to reading saves first, since the drawing is of the stored
+row), a card in a run's panel draws it (`showBody`), and the panel prints
+only the first line of a step that left a message (`saidShown`), where it
+had printed the message again as text above its card. Seen in the bundle
+in a plain browser against a scratch agent with made-up SMTP settings.
 
 **No account comes with Enio.** The address Enio sends from is one each
 person makes for their own install (a new Google account, connected under
@@ -355,11 +521,13 @@ exported keys (`tools/shell.ts`), which is a guard against the one-line read,
 not a wall: that tool runs as the person. Do not claim more than that. A hand-off run
 through a key (`startApiRun` in `handoffs.ts`) is the same job as one run
 through the person's own CLI agent: the reviewed file is what leaves, and a
-person pressed the button. There are five other sends, and each has its own
+person pressed the button. There are six other sends, and each has its own
 entry below: a draft of an app or a described change to one, held to the same and to more ("No cloud
 model stands behind Enio's own"), a draft of an automation, held as an
 app's is ("An automation can be drafted by a cloud model the press
-names"), how a request is done, asked under a reply that did nothing
+names"), a Summarize step of an automation that a person set to a
+provider, which is the one send a run makes with no press ("A Summarize
+step is answered by the model set on it"), how a request is done, asked under a reply that did nothing
 ("Learn how is one press under a reply that did nothing"), a picture for a photo face, which asks
 for an image and has a sender of its own ("The pictures a photo face is
 made from can be asked of an image model"), and the conversation itself while a person
@@ -372,8 +540,11 @@ setting stands beside it and starts far less: Learn how's one question,
 asked with no press when Enio is stuck ("Stuck is what the harness can
 tell", below). `cloud.test.ts`
 holds a test that no tool's name looks like a way to the cloud; do not add
-one, and do not make a send a fallback, a step of an automation, or
-something a model, a schedule or a saved key starts. Data leaving the machine
+one, and do not make a send a fallback, or something a model or a saved
+key starts. A step of an automation sends in one case, the Summarize step
+a person set to a provider, and a schedule sends only by running that
+step: both were refused here until 19 December 2026, when the owner chose
+them ("Scheduled runs too"). No other step sends. Data leaving the machine
 is the decision that has to stay loud. Which model answers is the person's
 setting, not a constant here: the default goes stale the day a provider
 ships its next one. A provider is added by one row in `API_TARGETS` with its
@@ -2223,6 +2394,87 @@ driven as far as the text shown and Cancel. Not built: a described change
 to an automation by a cloud model, and a press of Show how that names its
 own provider (the owner's to ask for).
 
+**A Summarize step is answered by the model set on it, and a cloud model
+there is a send every run makes.** The Prompt step is called Summarize
+(its id is still `prompt`, and its description, which the composer reads,
+is as it was), and it has a Model setting: Enio's own model, or a provider
+that holds a key (`model` on the node, `MODEL_STEP` in `pipelines.ts`,
+`src/step-cloud.ts`). The owner asked for Summarize to take over "Ask a
+cloud AI" with a property for which model, and, asked whether a run nobody
+is at may send, answered "Scheduled runs too". That reverses a rule this
+file held, so the send is narrow. Twelve things not to undo. Only a person
+sets it: `model` is a field like `account`, read by nothing a model
+returns (`readComposed` drops it), stripped from the examples the composer
+is shown, and dropped when a described change makes the step another kind.
+Only on the Summarize step, asked at the save and again at the run: a step
+that acts, reads the web or holds mail is never answered off this
+computer. Never in an automation an app owns (`scopeIssue`, and the run
+asks again). A saved key sets no step and neither does a cloud model
+turned on for chat: `step-cloud.ts` takes the sender and the list of who
+holds a key from `cloud.ts` and never the chat setting, and the executor
+hands it a provider from one place, `node.model`. What leaves is the text
+of one function (`stepText`): fixed instructions, the day, the step's
+words, and the text that flowed in. No file, no path, no row, no account,
+no memory, no tool. One request, with a deadline, stopped by the run's
+Stop. No fallback either way: a provider that fails, was cut off or lost
+its key fails the step in a sentence that says Enio's own model was not
+asked instead, and a step on Enio's own model is never sent anywhere. The
+answer is text from outside: defanged where it arrives, held to the links
+the step was given, and read for what the material never held (below). It
+is said: the canvas draws "Sends to" on the step, the step's panel says
+what every run sends, a schedule included, and a run keeps who answered
+(`by` on the step's result, "sent to … (model)" in the run panel). A
+cloud step records no turn, so nothing mines it as Enio's own model's
+work. And `ask-bigger-model` is off the editor's list (`paletteHidden`)
+and nothing else: it is still a conversation tile, a saved automation that
+holds one runs, and the composer is still offered it, which is known and
+left. `app-author.test.ts` lists the send as the sixth place and reads
+what it takes from `cloud.ts`, its one caller and its one argument;
+`step-cloud.test.ts` holds the rest against a stand-in provider. Whoever
+holds the bearer token can save such a step, and it then sends on every
+run; `docs/remote-access.md` says so. Driven in the bundle in a plain
+browser against a scratch agent, a stand-in model and a stand-in provider
+loaded in front of the agent, at 1280 wide: the Model menu, "Sends to
+Claude API" on the node, a run whose second step said "sent to" and whose
+one request held the step's words and the first step's reply, a made-up
+link left out of the answer, and the automation saved with the setting
+kept. Not seen: a real provider, a scheduled run that sends (held by the
+executor's tests only, which do not tell a schedule from a press), the
+Electron window, the editor's own window. Not built: a local model other
+than the one in use as a choice, files sent with the text, and the
+composer told not to draft an "Ask a cloud AI" step.
+
+**A Summarize step transforms, and what it states that it was not given
+is named under its reply.** The owner's rule for the step: it should get
+what was given and show it another way, or combine inputs, and make up
+nothing. On the 4B nothing holds that but checks, so a Summarize step that
+was handed something has its reply read for names, dates, times, numbers,
+addresses of mail and phone numbers that are in nothing it was given
+(`notInMaterial` in `grounding.ts`), and those are listed in a line under
+the reply (`notGivenLine`), which flows on with it. For either model: a
+cloud answer is read against the step's words and what flowed in, not the
+instructions it was sent with. Six things not to undo. Named, never cut: a
+link is copied or wrong, so it is taken out, but each check here can be
+wrong about a transformation (a total added up, a date worked out, a name
+spelt another way), and a sentence cut wrongly costs the answer. Each is
+compared the way it can be rewritten without changing: a date by month and
+day however written, with its year when it gives one; a number by value,
+with or without separators or a currency sign; a phone number by digits.
+Today's date and year are given. A count up to ten and the number a list
+item opens with are not read. Names go through `namesWithoutEvidence` as
+it was measured, a line at a time, with the words a summary is laid out
+with (`LAYOUT_WORDS`) handed to it as known, so "Key Takeaways" is no
+name. Not a first step: with nothing flowing in it was asked to write.
+And only the Summarize step: another step's reply is about work its tools
+did. What it does not do is most of what the owner saw. Run over their
+recorded reply it names nothing: "regularly has Ragdoll kittens", about a
+page that said none were available, is made of ordinary words, and a test
+holds that sentence so nobody reads the check as catching it. A small
+number is also passed by any material that holds the same digits
+anywhere. Not measured on any model: there is one recorded Summarize turn
+on this install, so how often the list is wrong on real summaries is not
+known. Read it on real runs before making it cut anything.
+
 **A cloud model answers the conversation only while a person has it turned
 on, and every gate holds under it.** The owner's ask: use Enio with a
 frontier model, shown everything Enio can do, deciding what to reply and
@@ -2243,7 +2495,9 @@ The turn loop is told; it does not look. A turn is a cloud turn when its
 caller named a provider (`TurnOverrides.cloud`), and two callers do, where a
 person's message arrives. A step of an automation, a scheduled run and the
 heartbeat never do, and the loop reads what it was handed in one line that
-leaves those out whatever they carry. `cloud-chat.test.ts` walks the
+leaves those out whatever they carry. (A Summarize step set to a provider
+is no turn: the executor makes one request with no tools, and the loop is
+not entered.) `cloud-chat.test.ts` walks the
 sources for both. Do not let `runTurn` read the setting itself: every caller
 would then be a cloud turn the day the switch is on, schedules included.
 
@@ -2709,7 +2963,8 @@ the last ten runs of a saved automation with who started each. Eight
 things not to undo. The panel draws what the executor emitted and what it
 stored; it starts no step, and the only writes under it are the ones that
 were already a person's: the card's Send, Edit and Discard on the outbox
-routes, and a row's Undo. No way from a run to `sendDraft` was added. Which
+routes, and a row's Undo. No way from a run to `sendDraft` was added
+by the panel (a step set to send is its own entry, above). Which
 messages a step left waiting is read from the outbox when the step ends
 (`waitingFrom` in `pipelines.ts`: still pending, written by that step or
 by a step of the app it ran, since it began), never collected as the tool
@@ -2725,7 +2980,11 @@ said as nothing, and it is never worked out afterwards. The list is held
 twice, there and in the window's `STARTED_BY`, and `run-view.test.ts`
 holds the two together. A step's reply is drawn as plain text and not as
 a reply in a conversation is: a link or a To terminal button there has
-its handler in the conversation. A step's failure is said once, at the
+its handler in the conversation. One thing in it can be pressed, a web
+address (`withAddresses`, `StepText`): the owner's run listed five and
+none could be opened. What is pressed is the address as written, http or
+https only, opened in the person's browser by the helper every other
+link out uses; nothing of markdown is read. A step's failure is said once, at the
 step: it was also a line over the canvas, which pushed the canvas down.
 The summary line is the window's, from fields (`runSummary`); a failure
 and the reason a step did not run are the agent's sentences, drawn as
@@ -2749,14 +3008,66 @@ a schedule or from a conversation in the menu (the stored value is held
 by a test), and anything under 1000 wide beyond a look: the editor's
 three columns leave the panel a strip there, which is the editor's and
 was so before. Known and left: a run nobody asked for in a conversation
-still has a session of its own, and that session is listed in History
-under its first step's words with the same card in it, so an editor run
-or a scheduled one adds a line there every time; a step's reply still
+has a session of its own, which was listed in History under its first
+step's words until the owner said a run should make no conversation: it
+is marked now (`RUN_SESSION` in `memory/db.ts`, the parent of a run's
+session when no conversation is; the sessions of runs made before are
+marked at the next open, told by beginning within 50 ms of their run's
+row). Its turns are traced as before, and its message's card is under
+its step in the run panel, which is the one place in the window to send
+it from; a step's reply still
 says "In a terminal, `enio outbox` lists it" above the card; a canvas run
 and never saved keeps its run only while the editor is open; a run
 started somewhere else while the editor is open is not shown until the
 automation is opened again; and a scheduled run of an automation no app
 owns still tells nobody.
+
+**A run can start at one step, and what the steps before it said is read
+from the agent's own record.** The owner asked to run an automation from
+the step they were pointing at. A step on the canvas shows a play button
+at its corner when it is pointed at, picked or reached with the keyboard
+(`StepRun` in `PipelinesDialog.jsx`); pressed, that step and every step
+downstream of it run, and the others do not (`startingAt` in
+`pipelines.ts`, `from` on `runPipeline`). Eight things not to undo. What
+flows in from a step that is not run is its result in an earlier run, and
+the agent reads that from `pipeline_runs` by the run's id: the request
+carries a step's id and a run's id and no result, because a result holds
+the paths of files a step reads. Which run is the one the panel shows, so
+"the output shown" is what the steps start from. Refused before anything
+runs when a step that feeds one of these has no finished result there, in
+a sentence that names the step: a step whose input never arrived writes
+from nothing, which is what the run loop skips a step after a failed one
+for. A run of a saved automation starts only from a run of its own. Such a
+run is part of a run and vouches for nothing: `from_node` is kept on the
+row and `hasSuccessfulRun` leaves it out, so it unlocks no schedule, no
+`run_pipeline`, no skill and no example for the composer; the steps before
+it were not run, and may have been changed since the run their results
+came from. The window does the same (no "seen to work" from it, and the
+run a save adopts stays the last whole one). The steps it did not run are
+in its record, marked `carried`, so the next start can stand on it and the
+panel can say "not run again: from an earlier run"; they are not counted
+in "2 of 2 steps finished". Only the editor starts one: a run asked for in
+a conversation is the plan that was shown, whole, and a schedule,
+`run_pipeline` and the terminal pass no step. Every check of a step holds
+as in any run, because the steps that run go through the same loop. And
+the canvas keeps its lines as `source` and `target` where the automation
+says `from` and `to`: the first build handed the canvas's lines to the
+rule that reads the other shape, every step read as a first step, and a
+test on the rule alone passed. Run on the agent against a scripted model
+(a failed whole run, a start at the second step, a start that stands on
+that one, the refusals, the vouching), and driven in the bundle in a plain
+browser against a scratch agent and a stand-in model that says which
+request it is answering, at 1280 wide: the button on a pointed-at step,
+the reason when pressed too early, a whole run, a start at the second step
+(the model's log showed the first step was not asked again and the second
+was handed what the first had said), the panel's two lines, and Save as
+skill still offered after it. Not seen: the Electron window, the editor's
+own window, a real model, a step that reads files a carried step made, an
+automation with two first steps, and the button reached by keyboard. Known
+and left: a step that writes a message writes a new one at each start and
+the earlier one stays waiting; a step in an app that writes a row writes
+another; and an edit to a step before the one started from is not noticed,
+so what flows in is what it said before the edit.
 
 **The terminal in the window is the person's, and nothing of the agent's
 reaches it.** The panel along the bottom of the desktop window is a login
@@ -3467,6 +3778,10 @@ src/
   alarm-ask.ts    an alarm or timer read off the request; the plan step's command
   alarms.ts       Enio's own alarms: the rows, what the conversation is told, the clock that rings one
   alarms-cli.ts   enio alarm, enio timer: the person's commands
+  sending.ts      whether a person's Send works here: the variable, else a switch kept on this computer; sends nothing
+  step-send.ts    what becomes of a mail step's message when the person set it: sent by the run to the step's own addresses, or a notification; reached by the executor and nothing else
+  mail-html.ts    a message's body drawn for a mail client: the second form every send carries
+  asides.ts       the notes a model puts under its own answer: taken off the reply, kept beside it
   day-check.ts    a day's name against a date: the list to copy from, the check
   hidden-screen.ts  where Enio works: the setting, the helper that holds the hidden screen, what a run tells it, Bring here
   screen-ask.ts   "work on the hidden screen", "bring it here": the person's words, and the harness's answer
@@ -3512,6 +3827,7 @@ src/
   apps/versions.ts  what an app has been: kept versions, ids ever held, whether it can be changed
   apps/change.ts  the review of a change counted from the rows, Approve, Undo last change
   apps/revise-app.ts  a change described in words: handles, edits, what cannot be asked
+  (step-cloud.ts  a Summarize step set to a cloud model: the one text it is sent, the one request; reached by the executor and nothing else)
   (automation-author.ts  an automation drafted by a cloud model a press named: the one text, its mark, the one send)
   (desktop/renderer/src/lib/run-view.js  a run as the editor's panel draws it: built from the executor's events or from a stored run; RunPanel.jsx is the panel)
   apps/automation.ts  the automation an app owns: made on Add, its schedule, deleted with the app
@@ -4036,6 +4352,302 @@ for staleness.
   account that cannot do it is not picked and the tool is withheld.
   Nothing on that route has been run against Google yet: the page says
   so on every line, and the first real sign-in is the test.
+- A Web search step searched for its own template. The step's prompt is
+  "@researcher Search the web for ___", a step reaches the turn whole
+  (only a conversation has its mention taken off), and the seeded search
+  ran with every word of it: "@researcher Search the web for ragdoll cats
+  in sacramento, where can I buy them?" returned a password library's
+  source map and a pet-adoption front page, and the model answered that
+  Sacramento has no Ragdoll breeders, four runs of four. The owner read
+  one of them as a misspelling confusing it; the same words without the
+  lead-in return the breeders' own sites, misspelt or not. Who is
+  addressed and the instruction to search are taken off the query
+  (`searchWords` in `followup.ts`, a closed list of lead-ins); what the
+  query is checked against the search engine, not on the model. The same
+  address broke the other steps more quietly. Every reading of how a step
+  opens (`stepWork`, `stepWithheld`) was made on the prompt whole, so
+  typed in the editor "@planner Add lunch on Friday" was not an addition
+  and a step that only read the calendar was finished, "@coder Explain
+  why the test fails" kept the tools that write, "@operator Open Safari"
+  had `open_app` withheld, and "@mail Write Ana a note" owed no message.
+  The executor now takes the address off once (`stepWords` in
+  `pipelines.ts`: an agent's name or the step's own skill, at the start
+  only), for the model's input and for every reading; the stored prompt
+  is as typed. That is also what `scripts/step-bench.mjs` always sent,
+  which is why it never showed any of this: a bench types a step the way
+  the editor does, or it measures another product. The executor's own
+  heading over what flowed in from earlier steps is kept out of the
+  search query too. The editor no longer shows either part: the owner's
+  word, looking at a new step that read "@researcher Search the web for",
+  was not to display the agent and the instruction in the step's box. The
+  box and the canvas show the slot alone (`stepSaid` in the window's
+  `lib/palette.js`), and the stored prompt is the instruction with the
+  words in it and no address (`stepPrompt`), so a model reads of a step
+  what it read before; a prompt that does not fit its template (the
+  composer's, the terminal's) is shown whole and stored as typed. The
+  template keeps its address, because the conversation's tiles put it in
+  the message box, where it is the route. Driven in the bundle in a plain
+  browser against a scratch agent at 1280 wide: a new Web search step, its
+  box, its node, and the prompt a Run sent. The owner then ran the step:
+  the search went out as "ragdolls in sacramento" and the reply named two
+  breeders. That is one step, once: no other step has been run on a model
+  with its address off.
+  Not fixed: a "no such thing exists" written from results that never
+  mention the subject still stands, and what flowed in from an earlier
+  step is still part of a search step's query.
+- A Prompt step wrote a link for every name it was handed. The owner's
+  Web search step passed on three rescues by name and three addresses;
+  the Prompt step after it, asked for "name + short description + url
+  link", gave five links, and three were in nothing it had been shown
+  (`fluffbuddies.org/ragdolls`, a Yolo County SPCA page, a path on the
+  breeder's site). The owner's word: "prompt giving me more info than web
+  search itself (made up?)". A step with no web tool has nowhere to get an
+  address, and asked for one it composes it from the name. Whether an
+  address is real is not known from here; whether it was given is, so the
+  executor takes out of a step's reply every link that is in none of what
+  the step was given (`heldToGivenLinks` in `grounding.ts`: its own
+  words, what flowed in, and everything its turn was shown or called
+  with, the model's own text left out) and says so in a line under the
+  reply (`linksLeftOut`), which flows on with it. Exact, as anything that
+  sends a person somewhere should be: the same address, or the site or
+  folder a given page is in, never a longer path on a given site. This
+  computer's own addresses are let be. An address is compared with every
+  scheme in it taken off, not only the first: a sign-in link copied
+  exactly out of a message ("…&continue=https://…") read as made up until
+  the address and what it is looked for in were stripped the same way,
+  which the owner's recorded mail turns showed and no test had. Only a
+  step: in a conversation the
+  thread and what memory holds are given too, and a reply there is read by
+  somebody. Run over the owner's 43 recorded turns that used tools and
+  wrote a link, with the trace as the evidence: the step's three; it also
+  named four article addresses a researcher's reply had composed from
+  headlines in a conversation, which nothing acts on today. Not fixed:
+  the descriptions beside those names were made up as well ("regularly has
+  Ragdoll kittens", where the page said 0 available), and nothing
+  checkable tells that. A reply that drops a detail from its source is the
+  search step's summary, and what is handed on is that summary alone. Not
+  run on the model: the check asks none. Driven in the bundle in a plain
+  browser against a scratch agent and a stand-in model that wrote one
+  given address and one made up: the second left out with the line under
+  it, the first drawn as a link that opened a new tab. `npm test` runs
+  `dist/` and does not build: a full run here passed on the build before
+  the last change, and said nothing about it. The step is called
+  Summarize since, and what else it states that it was not given is named
+  under its reply ("A Summarize step transforms", above); on this reply
+  that names nothing, because the made-up part was descriptions.
+- A daily news briefing led with a cup final five months old. The owner's
+  automation was Schedule, Web search ("a briefing with the important news
+  for the day"), Email, and they read it as the date being ignored. The
+  search was right: its first result was that morning's front page, read
+  whole. In front of the step stood what memory holds, found by nearness
+  to the word "news": seven facts the owner had kept weeks before, the cup
+  final and a court case among them. The step's next two searches were for
+  those, its reply led with the final as the news of the day, and the mail
+  step wrote that up. Read `memory_block` on the turn before deciding a
+  search step searched badly. A kept fact is not a finding, and the
+  owner's rule, the same hour: no step uses memory but a memory step,
+  whose words are what to look for. So no step of an automation is shown
+  what memory holds, neither the facts nor the map of what it covers
+  (`withoutMemory` on the turn, set by the executor for every step and
+  read only for an assembled turn), and none is handed `recall`: left in
+  a step's hands the tool is the same door. **Search memory**
+  (`MEMORY_STEP` in `abilities.ts`) is the one step that reads it, and it
+  asks no model: the harness looks for the step's own words
+  (`memoryQuery`, a closed list of openings taken off; what flowed in
+  names nothing to look for) and writes out what was found
+  (`memoryFor`, `memoryAccount`), under a line that says it was kept
+  earlier and is not a finding. Facts, each with what it was saved beside,
+  and the conversations that match; not the graph, which is derived and
+  found by nearness to anything. A pinned fact is found there by what it
+  says, where on a message it rides whatever was asked. The composer is
+  not offered the step and it is no launcher tile. Not changed: a
+  conversation ("what is the news today?" typed to the researcher still
+  has those facts on the message), a scheduled prompt that is not an
+  automation, and the examples of replies the person liked, which still
+  ride on a step's message. What it costs is known and not measured: a
+  step that writes to Ana no longer knows from memory who Ana is, and
+  every agent's step has one tool fewer than it was measured with. Not
+  run on a model: the owner was using the model server, so what the 4B
+  writes from that front page with nothing else in front of it has not
+  been seen.
+- "(link left out)" five times in a news briefing, and the owner asked
+  why. The check was right: the step had written
+  `bbc.com/news/world/europe-7345678` for every story and fetched one, a
+  404. It had nothing else to write. A page read as text is headlines
+  with nowhere to go: the search's own reading of its top results was
+  text alone, and `browse` listed a page's links as numbers to follow and
+  never their addresses, the first forty in document order, which on a
+  front page are its menus; the main stories, each one link round a
+  headline and a summary, were dropped for their length. Asked for "a
+  link to the news", a model with no address composes one. So the address
+  is given: under each page a search reads, and under a page fetched by
+  name, the links whose words stand in the text shown (`linksNamedIn` in
+  `tools/web.ts`: four words or more, an address short enough to copy,
+  six a page), and in `browse` each link with its address, the links of
+  what was read first, a card named by its headline. Not shaped like a
+  search result, which `sources.ts` would read as one. The same look at
+  `browse` found two front pages read as nearly nothing: the "article" was
+  the first `<article>` on the page, a 96-character inflation widget on
+  one site and a 15-character card on another, so one article counts as
+  the page's only when it holds a third of it. Replayed on the 4B through
+  a scratch agent on a second copy of the model, the owner's step and one
+  that names the BBC front page, once each before and after: before, the
+  links were words or were removed; after, five real addresses each, every
+  one on its own story. Two requests, once each. What it costs was not
+  measured: a search over front pages is about a quarter longer, a page
+  read by `browse` about a third, on every researcher turn, and nothing
+  but those two steps was replayed. The same replays showed what is not
+  fixed: the owner's step, run twice more, once listed five outlets and no
+  stories and once pinned the BBC's stories on Reuters and the Wall Street
+  Journal, and a description said "June 2024" where the page did not.
+- "Links in websearch but not in email." With the addresses given (entry
+  above) the search step's reply had five stories, each with a title, a
+  description and a real link, and the Email step after it, whose whole
+  instruction was "send to" an address, wrote "Here is a summary of recent
+  news events" and five sentences: no title, no link. Nobody asked for a
+  rewrite. A mail step that says only where to send (`saysOnlyWhere` in
+  `pipelines.ts`: the verb, at most a word for what was handed over, and
+  addresses) now carries what flowed into it as the body, word for word:
+  the executor hands it to the turn (`TurnOverrides.carry`) and the body
+  of the model's `send_email` call is written over before the tool runs,
+  as an app-open is marked. The model still makes the call and picks the
+  subject; the address is checked as in any step; the trace keeps the
+  model's call and the tool's result shows what was written. The grammar
+  is closed and narrow because a match takes the body out of the model's
+  hands: one word of what to write and it is the model's as before, and
+  `mail-compose.test.ts` holds both lists. What goes is the reply with
+  the harness's own words taken out: the notes it put under the step
+  (`withoutNotes`, read back by the shapes `linksLeftOut` and
+  `notGivenLine` write, so a change to either is a change there) and the
+  "(link left out)" marks, with a line that was only a mark's label
+  (`withoutLinkMarks`). The first carried briefing went out ending on
+  "[A link was left out of this reply…]". They are kept beside the
+  message instead (`messageNotes`), for the person. The step's own closing
+  note ("Note: all titles are derived…") was the model's and went too,
+  until the next entry. Not run on the model: the test scripts the call. The sending note
+  in the editor was also on the Send email step alone, and the owner's
+  step is the Email one; it is on both now.
+- "The step ended and no message was written", after 86 seconds, on the
+  owner's briefing with the step set to send. The mail step said only
+  "send to" their address. Its turn searched the mailbox for "new", read
+  the briefing it had sent an hour before, and then wrote its call out as
+  text, `send_email( to="…", subject="…", body="…" )`, which no recovery
+  reads and none should: a call written as a sentence that ends in mail
+  is not made for the model. The subject it had settled on was "Urgent:
+  New Developments in National Security and Public Safety", from one
+  story, and the owner asked for "Morning brief or something like that"
+  and whether the step had a subject to set. Nothing in that step was a
+  model's to decide. Who it goes to is written on the step, what it says
+  flowed in, so the harness writes the message (`writeDraft` and
+  `placeDraft` from the executor, ahead of the step's turn) and no model
+  is asked: only when the step says only where (`saysOnlyWhere`),
+  something flowed in, and an address is written on the step
+  (`addressesOnStep`); anything else is the turn as before, with the body
+  written over (`carry`). The subject is the step's own (`subject` on the
+  node, a person's field like `account`: never the composer's, stripped
+  from examples, dropped by a described change, one line, mail steps
+  only), or with none set the automation's name and the day
+  (`stepSubject`; the day because a mail client threads a daily message
+  of one subject into one conversation). Set on a step whose body a model
+  writes, it is written over the model's subject (`TurnOverrides.subject`).
+  The message says how it was written (`CARRIED_WHOLE_NOTE`). What that
+  step lost: it records no turn, so nothing of it is in the trace, and it
+  is not shown the examples a turn is. `step-send.test.ts` counts the
+  model's requests for it (one, the step before's). The owner's next
+  message was "subject is required", so a step that writes a message is
+  not saved, and a canvas is not run from the editor, without one
+  (`subjectMissing`, asked by `savePipeline` and by the canvas's run route
+  when no conversation started it; `--subject` in the terminal). Which
+  steps is the executor's own reading (`stepWork`): a Send email step
+  always, an Email step when its words ask for a message. Not in
+  `validatePipeline`, which stands in front of every run: an automation
+  saved before this and a draft run from a conversation's card have
+  nobody to type one, and keep `stepSubject`'s. Not seen: the Subject
+  box in any window, and a real send of a harness-written message.
+- "Enio notes all over chat responses." Enio's own model closes an
+  answer with a paragraph about the answer: "Note: The above entries are
+  derived directly from the provided news sources.", "*Disclaimer: This
+  information is based on publicly available data…*". Nine of the owner's
+  researcher answers in eleven ended on one, and a step's went on into the
+  message the next step sent. Their rule, said of the harness's notes an
+  hour before and then of these: out of the reply, kept with Enio for
+  whoever opens how it was written. So a closing paragraph the model
+  itself labelled a note is taken off the reply once it is settled
+  (`closingAsides` in `asides.ts`): out of what the turn returns, the
+  stored message and the thread the next turn reads, which is the shape
+  the next reply copied. It is kept as an `asides` step of the trace
+  (bookkeeping, so a retry after it is still asked again), offered shut
+  under the reply in the window, live and when the conversation is opened
+  again, and carried to a message the step after writes
+  (`messageNotes`). Five things not to undo. A closed shape at the end
+  only: the label is the model's own mark, nothing judges what a note
+  says, and one that mattered ("some links were not accessible") is a
+  press away. Never the whole reply, never past a length a note has,
+  never a cut that leaves a code fence open. Only Enio's own model and
+  never a reply the harness wrote. Only when the stored message is that
+  reply, so the trace and the transcript still agree word for word. And a
+  window that drew the reply as it streamed is told which paragraphs to
+  take off (`onAsides`), where a held reply goes out without them. Run
+  over the owner's 199 replies of a fortnight it takes seven notes off
+  six, each a "Note:" or a "Disclaimer:". Not done: a line in any prompt
+  telling the model to write none (it changes what every agent reads, and
+  a line there has not held on the 4B). Not taken: a note in the middle of
+  a reply, one on a cloud turn, one in the terminal's chat, which prints
+  as it streams, and a Summarize step set to a cloud model. Not seen on
+  the model: whether replies stop ending this way once the thread no
+  longer shows it.
+- A news briefing arrived as a paragraph about what the results lacked,
+  two links, and "(No specific link provided)" three times. The owner:
+  "too much overhead explanation", "too many missing links", "it should
+  comfortably find 5 news". Three causes, read off the step's trace. The
+  search was the step's whole instruction ("Create a briefing with the
+  important news for the day… create a summary -title -short description
+  - link to the news"), which the engine reads as a search for briefings:
+  four services that make them and one front page, three stories in all.
+  One of those headlines ran past the 120 characters a listed address's
+  label could be, so it had none, and asked for a link the model composed
+  one that never ended; the reply was called degenerate and asked for
+  again, and the second was the account of what was missing. So a request
+  for the day's news that names no subject is searched for as that
+  (`daysNews` in `followup.ts`, `NEWS_QUERY`): a closed vocabulary of the
+  words such a request is made of, and one word from outside it ("Tesla",
+  "sports") leaves the request searched as typed. Not the instruction
+  with its opening taken off, which was tried on the engine and returned
+  five articles ranking outlets by trust. The trace says the harness
+  chose the query (`seed_query`). A headline's label may be 200
+  characters. And testing it found the third: DuckDuckGo turns a caller
+  away after several searches in a short time, with HTTP 202 and a puzzle
+  for a person, and that page was parsed as "No results for …". The model
+  then searched five more times in eight seconds and answered that the
+  date was "outside the scope of available data". A turned-away search is
+  told apart (`turnedAway`), said in the tool's result with what it does
+  and does not mean (`SEARCH_TURNED_AWAY`), and no search is sent for
+  three minutes after one. A replay that searches the real engine is a
+  dozen searches in a minute: stand the engine's answer in
+  (`scripts`-style, the pages still read from the real sites) or the
+  replay turns the owner's own Enio away with it, which this one did.
+  With the query right the reading was still wrong: three front pages
+  read as articles are menus and links to video players, so the model
+  opened five front pages itself, forty thousand characters, and its
+  reply ran into "EPA EPA EPA…" to the token ceiling, which the loop
+  check, a count of repeated sentences, read as one sentence. A search
+  for the day's news now reads each front page as its stories
+  (`headlinesOf`, `readFrontPages` in `tools/web.ts`: headline, address,
+  the line under it, five a page from four outlets, a summary line kept
+  only with the card it is in), and one word said over and over is a
+  loop (`looksDegenerate`). Replayed on a second copy of the 4B, the
+  engine's answer stood in and the pages real, twice: five stories with
+  five addresses off the list and nothing browsed. Both first answers
+  added detail no page had and were withdrawn by the check for names
+  with no evidence, so a briefing is two answers. And the owner asked for
+  the search to be the browser's: with no provider set, a search is made
+  in the agent's own Chromium on Bing (`browserSearch`), through
+  `renderPage`, which carries no cookie and no login, and the plain page
+  is the fallback (`ENIO_SEARCH_BROWSER=0` for the plain page alone).
+  Bing because of one try each that hour: Google answered with a CAPTCHA
+  and DuckDuckGo's own site with nothing. Nothing answers a check for a
+  person. Under node's test runner the browser search is off unless
+  asked for, so no suite opens a browser on the web.
 - Page text for the model is never `textContent`. That is a subtree's text
   nodes end to end, so a minified `<li>ANC</li><li>30-hour battery</li>`
   read "ANC30-hour battery" and two stacked spans read "Lucid AirGrand

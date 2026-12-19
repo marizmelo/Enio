@@ -384,7 +384,13 @@ describe("a message is written by a call, and sent by a person", () => {
     assert.deepEqual(first.widgets.map((w) => w.type), ["mail"]);
     const [draft] = turn.waiting();
     assert.equal(draft!.id, first.widgets[0]!.id);
-    assert.deepEqual(draft!.origin, { kind: "chat", key: "", request: "send ana@example.net a note saying I will be ten minutes late on Friday" });
+    // With how it was written, kept for the person and sent to nobody.
+    assert.deepEqual(draft!.origin, {
+      kind: "chat",
+      key: "",
+      request: "send ana@example.net a note saying I will be ten minutes late on Friday",
+      notes: [`Enio's own model wrote this message in a conversation, asked: "send ana@example.net a note saying I will be ten minutes late on Friday"`],
+    });
     assert.deepEqual(first.notices.filter((n) => /Correcting|Reading it|Fixing/.test(n)), []);
 
     // "make it shorter": the message written again takes the first one's place.
@@ -915,6 +921,201 @@ describe("a message is written by a call, and sent by a person", () => {
     const gone = (odd.events.find((e) => e.type === "node_finished") as { messages: Array<{ id: string }> }).messages[0]!.id;
     getDb().prepare(`DELETE FROM outbox WHERE id = ?`).run(gone);
     assert.equal(pipelines.runsShown("run-odd")[0]!.nodeResults[0]!.messages, undefined);
+  });
+
+  test("the note a model puts under its own answer is taken off the reply and kept beside it", async () => {
+    // The owner's replies ended on "Note: The above entries are derived
+    // directly from the provided news sources…", nine researcher answers
+    // in eleven. It is about the reply, so it is not in the reply: not in
+    // what is returned, stored, or shown to the next turn. It is kept with
+    // the turn, and a window that drew it is told what to take off.
+    const ANSWER = "Curry plays for the Warriors.\n\nHe has won four titles.";
+    const NOTE = "Note: This is based on my general knowledge and may be out of date.";
+    const sid = store.startSession();
+    const streamed: string[] = [];
+    const told: string[][] = [];
+    scripted([{ content: `${ANSWER}\n\n${NOTE}` }]);
+    let result;
+    try {
+      result = await runTurn("who is Stephen Curry?", [], registry as never, sid, { onContent: (d) => streamed.push(d), onAsides: (n) => told.push(n) }, { specialist: "generalist" });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.equal(result.reply, ANSWER);
+    assert.deepEqual(result.asides, [NOTE]);
+    assert.deepEqual(told, [[NOTE]], "the window is told which paragraphs to take off");
+    assert.equal(result.messages.at(-1)?.content, ANSWER, "the thread the next turn reads is without it");
+    const kept = store.conversationMessages(sid);
+    assert.deepEqual(kept.filter((m) => m.role === "assistant").map((m) => m.content), [ANSWER], "one stored reply, without it");
+    assert.deepEqual(kept.find((m) => m.role === "assistant")?.asides, [NOTE], "and a conversation opened again still offers it");
+
+    // A reply with no note is as it was, and nothing is told.
+    const plain = store.startSession();
+    const quiet: string[][] = [];
+    scripted([{ content: ANSWER }]);
+    try {
+      const same = await runTurn("who is Stephen Curry?", [], registry as never, plain, { onAsides: (n) => quiet.push(n) }, { specialist: "generalist" });
+      assert.equal(same.reply, ANSWER);
+      assert.equal(same.asides, undefined);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.deepEqual(quiet, []);
+  });
+
+  test("a step that says only where to send carries what the step before it said, word for word", async () => {
+    // The owner's automation: a search step found five stories, each with
+    // a title, a description and a link, and the mail step ("send to …")
+    // wrote its own summary of them, with no title and no link. The step
+    // said where, not what: what goes is what flowed in.
+    const pipelines = await import("./pipelines.js");
+    const found =
+      "- Title: Ships attacked in northern waters\n  Link: https://news.example/articles/abc123\n\n" +
+      "- Title: Suspect identified in car bomb\n  Link: https://news.example/articles/def456";
+    const graph = (id: string, mail: string) => ({
+      id,
+      name: "(draft)",
+      description: "",
+      nodes: [
+        { id: "n1", abilityId: "prompt", prompt: `Say this back exactly:\n\n${found}` },
+        { id: "n2", abilityId: "read-email", prompt: mail },
+      ],
+      edges: [{ from: "n1", to: "n2" }],
+      createdAt: 0,
+      lastRunAt: null,
+    });
+    const rewrite = { name: "send_email", args: { to: "ana@example.net", subject: "News today", body: "Here is a summary: ships were attacked, and a suspect was identified." } };
+    // The notes the harness puts under a step's reply are about the run.
+    // They flow on to the next step, and are not part of a message
+    // somebody else receives.
+    for (const reply of [found, "One line.", ""]) {
+      const noted = `${reply}\n\n${pipelines.linksLeftOut(1)}\n\n${pipelines.notGivenLine(["Tom Reed", "4 March"])}`;
+      assert.equal(pipelines.withoutNotes(noted), reply);
+      assert.equal(pipelines.withoutNotes(`${reply}\n\n${pipelines.linksLeftOut(3)}`), reply);
+      assert.equal(pipelines.withoutNotes(reply), reply);
+    }
+    // The mark left where a link was taken out goes too, with a line that
+    // was only its label; a line that says more keeps its words.
+    assert.equal(
+      pipelines.withoutLinkMarks(
+        "- **Title**: Factory explosions  \n  **Short Description**: Sources allege it.  \n  **Link**: (link left out)  \n\n" +
+          "- Title: Ships\n  Link: https://news.example/a\n\nSee (link left out) for more, or the BBC.\n- (link left out)",
+      ),
+      "- **Title**: Factory explosions  \n  **Short Description**: Sources allege it.  \n\n" +
+        "- Title: Ships\n  Link: https://news.example/a\n\nSee  for more, or the BBC.",
+    );
+    assert.equal(pipelines.withoutLinkMarks(found), found);
+    // Only at the end, and only the harness's own two: a line in square
+    // brackets that the step wrote stays.
+    const own = "See the list.\n\n[A note the step wrote itself.]";
+    assert.equal(pipelines.withoutNotes(own), own);
+    const mid = `${pipelines.linksLeftOut(1)}\n\nAnd then more.`;
+    assert.equal(pipelines.withoutNotes(mid), mid);
+    const run = async (id: string, mail: string) => {
+      const events: Array<Record<string, unknown>> = [];
+      scripted([{ content: found }, { tool: rewrite }]);
+      try {
+        const outcome = await pipelines.runPipeline(graph(id, mail) as never, registry as never, (e) => events.push(e as never), null, "window" as never);
+        const done = events.filter((e) => e.type === "node_finished").at(-1) as { messages?: Array<{ id: string }> } | undefined;
+        return { outcome, draft: done?.messages?.[0] ? outbox.getDraft(done.messages[0].id) : null };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    };
+
+    const carried = await run("carry-1", "send to ana@example.net");
+    assert.equal(carried.outcome.status, "succeeded");
+    assert.equal(carried.draft?.body, found, "the body is what the step before said, not the model's account of it");
+    assert.match(carried.draft!.body, /https:\/\/news\.example\/articles\/abc123/);
+    assert.match(carried.draft!.body, /https:\/\/news\.example\/articles\/def456/);
+    // No model wrote any of it: the address is the step's, and with no
+    // subject set on the step and a canvas never named, the harness's own.
+    assert.match(carried.draft!.subject, /^From Enio, \d{1,2} [A-Z][a-z]+$/);
+    assert.deepEqual(carried.draft!.to, ["ana@example.net"]);
+    assert.equal(carried.draft!.status, "pending", "written, not sent");
+    // How it was written is kept with the message, for the person.
+    assert.deepEqual(carried.draft!.origin?.notes, [pipelines.CARRIED_WHOLE_NOTE]);
+    assert.equal(carried.draft!.origin?.kind, "automation");
+    assert.equal(carried.draft!.origin?.request, "send to ana@example.net");
+
+    // One word of what to write, and the body is the model's as before.
+    const written = await run("carry-2", "Send ana@example.net a one-line summary of this");
+    assert.equal(written.outcome.status, "succeeded");
+    assert.equal(written.draft?.body, rewrite.args.body);
+    assert.deepEqual(written.draft!.origin?.notes, [pipelines.WRITTEN_NOTE]);
+
+    // The step before closed on a note of its own ("Note: all titles are
+    // derived…"): it is taken off that step's reply, so it is in no body,
+    // and kept with the message, said to be the model's.
+    const ASIDE = "*Note: All listed titles are derived directly from the provided search results.*";
+    const noted = async (id: string, mail: string) => {
+      const events: Array<Record<string, unknown>> = [];
+      scripted([{ content: `${found}\n\n${ASIDE}` }, { tool: rewrite }]);
+      try {
+        const outcome = await pipelines.runPipeline(graph(id, mail) as never, registry as never, (e) => events.push(e as never), null, "window" as never);
+        const finished = events.filter((e) => e.type === "node_finished") as Array<{ reply?: string; messages?: Array<{ id: string }> }>;
+        return { outcome, first: finished[0]?.reply, draft: finished.at(-1)?.messages?.[0] ? outbox.getDraft(finished.at(-1)!.messages![0]!.id) : null };
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    };
+    const aside = await noted("carry-3", "send to ana@example.net");
+    assert.equal(aside.outcome.status, "succeeded");
+    assert.equal(aside.first, found, "the step's reply is without its note");
+    assert.equal(aside.draft?.body, found);
+    assert.deepEqual(aside.draft!.origin?.notes, [
+      pipelines.CARRIED_WHOLE_NOTE,
+      'The step before added, and it was left out of the message: "Note: All listed titles are derived directly from the provided search results."',
+    ]);
+
+    // A note the harness put under the step before stays out of the body
+    // and is kept beside the message; no form of what is sent holds it.
+    assert.deepEqual(pipelines.messageNotes([`${found}\n\n${pipelines.linksLeftOut(2)}`], true), [
+      pipelines.CARRIED_NOTE,
+      "Under the step before: 2 links were left out of this reply. Nothing this step was given holds them, so they were guesses.",
+    ]);
+    assert.deepEqual(pipelines.messageNotes([], true), [], "a first step has nothing before it to say anything about");
+    const view = outbox.draftView(carried.draft!);
+    assert.deepEqual(view.origin?.notes, [pipelines.CARRIED_WHOLE_NOTE], "the card is given them");
+    // And the card is given the message as it will be read: the drawing
+    // the send carries, so no card has to show "**" to show the message.
+    const { mailHtml } = await import("./mail-html.js");
+    assert.equal(view.html, mailHtml(carried.draft!.body));
+    assert.match(view.html, /<a href="https:\/\/news\.example\/articles\/abc123"/);
+    assert.ok(!outbox.renderDraft(carried.draft!).includes(pipelines.CARRIED_WHOLE_NOTE), "the message as sent and as filed does not hold them");
+
+    // What counts as saying only where. A match takes the body out of the
+    // model's hands, so the list of what is left to the model is the one
+    // to add to before widening it.
+    for (const only of [
+      "send to ana@example.net",
+      "Send to ana@example.net.",
+      "ana@example.net",
+      "email this to ana@example.net",
+      "please send it to ana@example.net and tom@example.net",
+      "Send an email to ana@example.net",
+      "forward the summary to ana@example.net, tom@example.net",
+      "send the news briefing to ana@example.net",
+      "mail everything to ana@example.net",
+    ]) {
+      assert.ok(pipelines.saysOnlyWhere(only), only);
+    }
+    for (const more of [
+      "send to ana",
+      "send to me",
+      "send ana@example.net a short note that the draft is ready",
+      "send the three best to ana@example.net",
+      "send a short summary to ana@example.net",
+      "send to ana@example.net with the subject Morning news",
+      "send to ana@example.net and say it is late",
+      "write to ana@example.net",
+      "did anything arrive from ana@example.net?",
+      "reply to ana@example.net",
+      "send to ana@example.net in Portuguese",
+      "",
+    ]) {
+      assert.ok(!pipelines.saysOnlyWhere(more), more);
+    }
   });
 
   test("a message does not go out signed with an unfilled name", async () => {

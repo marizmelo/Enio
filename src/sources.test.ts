@@ -176,6 +176,20 @@ test("page text appended after the list does not leak into the last snippet", ()
   assert.ok(!found[1]!.snippet!.includes("long article body"));
 });
 
+/** Under a page's text the search lists where its headlines lead. Those are
+ *  links of a page that was read, not results of the search. */
+test("the addresses listed under a page's text are not results", () => {
+  const out =
+    "1. First\n   https://a.example/1\n   snippet one\n\n" +
+    "Page contents — answer from these, not from the snippets above.\n\n" +
+    "--- https://a.example/1\nShips attacked in northern waters\n" +
+    "Addresses for the lines above (a link in your reply is one of these, copied):\n" +
+    "- Ships attacked in northern waters\n  https://a.example/news/articles/abc123\n" +
+    "- 5 things to know this week\n  https://a.example/news/articles/def456";
+  const found = extractSources("web_search", {}, out);
+  assert.deepEqual(found.map((s) => s.url), ["https://a.example/1"]);
+});
+
 test("library hits cite every file they came from, and misses cite nothing", () => {
   const out =
     "[personal] library/personal/lease-notes.txt\nRent: $2,450 per month.\n\n---\n\n" +

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getMachine } from "@/lib/machine";
-import { setDesktopControl } from "@/lib/capabilities";
+import { setDesktopControl, setSending } from "@/lib/capabilities";
 import { canTryAgain, pressed, screenChanged, screenLine, screenNow, setScreenWhere } from "@/lib/hidden-screen";
 import { hasBridge } from "@/lib/host";
 import { Button } from "@/components/ui/button";
@@ -164,6 +164,20 @@ export function MachinePanel({ onError, onChanged }) {
     }
   };
 
+  // The switch a person's Send is held to. It sends nothing: a message
+  // Enio wrote still waits for its own Send.
+  const sendingTo = async (on) => {
+    setBusy(true);
+    try {
+      await setSending(on);
+      setMachine(await getMachine());
+    } catch (err) {
+      onError?.(String(err?.message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     let alive = true;
     getMachine()
@@ -198,6 +212,27 @@ export function MachinePanel({ onError, onChanged }) {
             ? "A script you saved and marked safe may run without asking."
             : "A saved script always asks before it runs."}
         </p>
+        <div className="flex items-start justify-between gap-3" data-testid="sending-setting">
+          <p className="text-xs">
+            Sending mail is {machine.sending ? "on" : "off"}:{" "}
+            {machine.sending
+              ? "Send works on a message Enio wrote. Each message waits for your Send, except from a mail step of an automation that you set to send without asking."
+              : "a message Enio writes is kept as a draft, and Send does nothing until this is on."}
+            {machine.sendingFromEnv && " ENIO_EMAIL_SEND is set for this run and decides it."}
+          </p>
+          {!machine.sendingFromEnv && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              disabled={busy}
+              onClick={() => sendingTo(!machine.sending)}
+              data-testid="sending-switch"
+            >
+              {machine.sending ? "Turn off" : "Turn on"}
+            </Button>
+          )}
+        </div>
       </div>
 
       <ScreenSetting onError={onError} />

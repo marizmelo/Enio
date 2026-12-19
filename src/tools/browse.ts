@@ -39,6 +39,9 @@ import type { BuiltinTool } from "../types.js";
 /** Links past this stop being a list to choose from and start being noise. */
 const MAX_LINKS = 40;
 const MAX_TEXT = 6000;
+/** An address longer than this is tracking, and one wrong character in a
+ *  copy of it is a dead link. */
+const MAX_ADDRESS = 160;
 /** Same reasoning as MAX_LINKS: a page with fifty inputs is a page the model
  *  cannot choose from anyway. */
 const MAX_CONTROLS = 20;
@@ -137,15 +140,42 @@ const readInPage = (
   // Article and main first: a news page's <body> text is mostly navigation
   // and cookie notices, and the model has no way to tell which part was
   // the answer.
-  const main = doc.querySelector("article") ?? doc.querySelector("main") ?? doc.body;
+  //
+  // One <article> that holds a fair share of the page is the page's article.
+  // Several are cards on a front page, and the first is whichever card comes
+  // first; a lone small one is a widget. Read as "the article", one news
+  // site's front page was its inflation figure and another's was fifteen
+  // characters of a card. The share is a third: an article's page is mostly
+  // the article, and the widget was a hundredth.
+  const whole = doc.querySelector("main, [role=main]") ?? doc.body;
+  const articles = doc.querySelectorAll("article");
+  const sizeOf = (el: any) => String(el?.innerText ?? "").trim().length;
+  const lone = articles.length === 1 && sizeOf(articles[0]) * 3 >= sizeOf(whole) ? articles[0] : null;
+  const main = lone ?? whole;
   const text = String(main?.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim();
 
+  // The links of what was read come first, then the rest of the page. In
+  // document order a front page's forty were its menus, and the headlines the
+  // text above is made of were not among them: a reply asked for a link to a
+  // story had nothing to copy and wrote one.
   const seen = new Set<string>();
   const links: Array<{ text: string; href: string }> = [];
-  for (const a of Array.from(doc.querySelectorAll("a[href]")) as any[]) {
+  const anchors = [
+    ...(Array.from(main?.querySelectorAll?.("a[href]") ?? []) as any[]),
+    ...(Array.from(doc.querySelectorAll("a[href]")) as any[]),
+  ];
+  for (const a of anchors) {
     if (links.length >= maxLinks) break;
     const href: string = a.href;
-    const label = String(a.innerText ?? "").trim().replace(/\s+/g, " ");
+    const said = String(a.innerText ?? "").trim();
+    let label = said.replace(/\s+/g, " ");
+    if (label.length > 100) {
+      // A card is one link round a headline, a summary and a time. Its
+      // headline names it; dropped for its length, the page's main stories
+      // were the ones with no link.
+      const head = a.querySelector("h1,h2,h3,h4,h5,h6,[role=heading]");
+      label = String(head?.innerText ?? said.split("\n")[0] ?? "").trim().replace(/\s+/g, " ");
+    }
     if (!href.startsWith("http")) continue;
     if (!label || label.length > 100) continue;
     if (seen.has(href) || !visible(a)) continue;
@@ -266,9 +296,16 @@ export function renderReading(
   }
   if (reading.passwordField) parts.push(`\n${PASSWORD_LINE}`);
   if (reading.links.length > 0) {
+    // Each with its address, laid out as a search result is. A link the
+    // model can follow and cannot quote was quoted anyway: asked for "a link
+    // to the news", a step wrote five addresses of its own making, each a
+    // 404. An address too long to be copied right is left off its line; the
+    // number still follows it.
     parts.push(
-      "\nLinks — follow one with link: <number>\n" +
-        reading.links.map((l, i) => `${i + 1}. ${l.text}`).join("\n"),
+      "\nLinks — follow one with link: <number>. A link in your reply is an address copied from this list.\n" +
+        reading.links
+          .map((l, i) => `${i + 1}. ${l.text}${l.href.length <= MAX_ADDRESS ? `\n   ${l.href}` : ""}`)
+          .join("\n"),
     );
   }
   return parts.join("\n");
@@ -383,7 +420,7 @@ const actDescription =
 const browseTool: BuiltinTool = {
   name: "browse",
   description:
-    "Open a web page and read it, keeping the session between calls. Returns the page text plus its links as a numbered list; follow one with link: <number> instead of guessing a URL. Use this to read a search result properly or to follow a trail across pages." +
+    "Open a web page and read it, keeping the session between calls. Returns the page text plus its links as a numbered list, each with its address; follow one with link: <number> instead of guessing a URL, and when the reply needs a link copy its address from the list. Use this to read a search result properly or to follow a trail across pages." +
     (config.browserAct ? actDescription : ""),
   origin: "builtin",
   parameters: {

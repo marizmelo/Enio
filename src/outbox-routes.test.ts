@@ -38,7 +38,7 @@ const { handle } = await import("./routes/outbox-routes.js");
 
 const realFetch = globalThis.fetch;
 const sent: Array<Record<string, string>> = [];
-let bridgeAnswer: () => unknown = () => ({ ok: true });
+let bridgeAnswer: () => unknown = () => ({ ok: { sent: true, formatted: true } });
 
 let server: Server;
 let base = "";
@@ -148,7 +148,8 @@ describe("the outbox over HTTP", () => {
     const done = await call("POST", `/outbox/${draft.id}/send`, { revision: 2 });
     assert.equal(done.status, 200);
     assert.equal(done.json.draft.status, "sent");
-    assert.deepEqual(sent.slice(before), [{ to: "ana@example.net", subject: "Running late", body: "Twenty minutes late." }]);
+    assert.deepEqual(sent.slice(before).map(({ html: _drawn, ...rest }) => rest), [{ to: "ana@example.net", subject: "Running late", body: "Twenty minutes late." }]);
+    assert.match(String(sent.at(-1)!.html), /<p [^>]*>Twenty minutes late\.<\/p>/);
     // Said in the conversation, by the harness, in words built from the row.
     assert.equal(done.json.reply, 'You sent the message to ana@example.net: "Running late". It went as you changed it, not as I first wrote it.');
     assert.deepEqual(thread(session).at(-1), { role: "assistant", content: done.json.reply });
@@ -194,7 +195,7 @@ describe("the outbox over HTTP", () => {
       // The revision moved with the failure, so the retry names the new one.
       assert.equal((await call("POST", `/outbox/${draft.id}/send`, { revision: 1 })).status, 409);
     } finally {
-      bridgeAnswer = () => ({ ok: true });
+      bridgeAnswer = () => ({ ok: { sent: true, formatted: true } });
     }
     const retry = await call("POST", `/outbox/${draft.id}/send`, { revision: outbox.getDraft(draft.id)!.revision });
     assert.equal(retry.status, 200);

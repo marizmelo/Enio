@@ -25,6 +25,7 @@ import { existsSync, openSync, unlinkSync, writeFileSync } from "node:fs";
 import { ensureToken } from "./auth.js";
 import { join } from "node:path";
 import { activeBackend, config, ensureDirs, projectRoot } from "./config.js";
+import { sendingOn, sendingSetByEnv, setSending } from "./sending.js";
 import { canRunMaple, whyNoMaple } from "./platform.js";
 import { registerModelClient, unregisterModelClient } from "./model-clients.js";
 import {
@@ -528,7 +529,7 @@ async function main(): Promise<void> {
       }
       console.log(drafts.map(show).join("\n\n"));
       console.log(
-        `\n  enio outbox show ID    the whole message\n  enio outbox send ID    send it${config.emailSend ? "" : " (sending is off: set ENIO_EMAIL_SEND=1)"}\n  enio outbox drop ID    discard it\n  enio outbox all        sent and discarded ones too`,
+        `\n  enio outbox show ID    the whole message\n  enio outbox send ID    send it${sendingOn() ? "" : " (sending is off: enio sending on)"}\n  enio outbox drop ID    discard it\n  enio outbox all        sent and discarded ones too`,
       );
       break;
     }
@@ -785,7 +786,7 @@ async function main(): Promise<void> {
       if (action === "new") {
         const prompt = flag("--prompt");
         if (!name || !prompt) {
-          console.error(`Usage: enio automation new NAME --prompt "..." [--agent NAME] [--account WHOSE] [--cron "0 9 * * 1"]`);
+          console.error(`Usage: enio automation new NAME --prompt "..." [--agent NAME] [--account WHOSE] [--subject "..."] [--cron "0 9 * * 1"]`);
           process.exit(1);
         }
         // Whose account the step uses: enio, mine, or a connected account
@@ -813,7 +814,9 @@ async function main(): Promise<void> {
         try {
           const pipeline = savePipeline({
             name: name!,
-            nodes: [{ id: "n1", abilityId: ability.id, prompt, ...(account ? { account } : {}) }],
+            // A step that writes a message is saved with its subject, which
+            // is the person's to give (subjectMissing says so when it is not).
+            nodes: [{ id: "n1", abilityId: ability.id, prompt, ...(account ? { account } : {}), ...(flag("--subject")?.trim() ? { subject: flag("--subject")!.trim() } : {}) }],
             edges: [],
           });
           console.log(
@@ -1124,6 +1127,25 @@ async function main(): Promise<void> {
         console.log("");
         console.log(`Or, if you already run Ollama:  ollama pull ${status.model}`);
       }
+      break;
+    }
+
+    // The switch a person's Send is held to (sending.ts). A terminal is a
+    // person at this computer, as the Settings switch is.
+    case "sending": {
+      const want = rest[0];
+      if (want === "on" || want === "off") {
+        setSending(want === "on");
+        if (sendingSetByEnv()) console.log("Saved. ENIO_EMAIL_SEND is set in this shell and decides it while it is.");
+      } else if (want) {
+        console.error("Use: enio sending [on|off]");
+        process.exit(1);
+      }
+      console.log(
+        sendingOn()
+          ? "Sending is on: Send works on a message Enio wrote. Enio still sends nothing by itself, except from a mail step of an automation that you set to send without asking."
+          : "Sending is off: messages Enio writes wait as drafts. `enio sending on` turns it on.",
+      );
       break;
     }
 
@@ -2077,6 +2099,7 @@ enio — a local agent with tools and persistent memory
 
   enio outbox              messages Enio wrote that are waiting for you to send
   enio outbox send|drop|show ID
+  enio sending [on|off]    whether Send works here (off until you turn it on)
 
   enio alarm               alarms and timers that are set
   enio alarm add "WHEN" [LABEL]    e.g. enio alarm add "7:30 am" Wake up

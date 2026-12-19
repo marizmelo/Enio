@@ -493,6 +493,16 @@ export const config = {
   browserPersist: env("BROWSER_PERSIST") !== "0",
 
   /**
+   * Whether a search with no provider configured goes through the agent's
+   * own browser (tools/web.ts, browserSearch). On where the browser is
+   * installed, off by `ENIO_SEARCH_BROWSER=0`: it sends the search to Bing,
+   * and somebody may want the plain DuckDuckGo page instead. Under node's
+   * test runner it is off unless set to 1, so that no suite opens a
+   * browser on the web because the developer has one installed.
+   */
+  searchBrowser: env("SEARCH_BROWSER") === "1" || (env("SEARCH_BROWSER") !== "0" && !process.env.NODE_TEST_CONTEXT),
+
+  /**
    * How often the daemon checks the watch list (a cron expression). Watches
    * are "tell me if something changed", distinct from tasks' "run this at
    * 9am" — see heartbeat.ts. Every 30 minutes by default; "off" (or "0")

@@ -203,8 +203,11 @@ var OPS = {
 
   "mail.send": function (a) {
     if (!a.to || !a.subject) throw new Error("to and subject are required");
-    GmailApp.sendEmail(a.to, a.subject, a.body || "");
-    return { sent: true, to: a.to };
+    // The body twice: as text, and drawn (bold, lists, links) for a mail
+    // client that shows formatting. Enio writes both from the same message.
+    var drawn = typeof a.html === "string" && a.html ? { htmlBody: a.html } : {};
+    GmailApp.sendEmail(a.to, a.subject, a.body || "", drawn);
+    return { sent: true, to: a.to, formatted: !!drawn.htmlBody };
   },
 
   "calendar.upcoming": function (a) {

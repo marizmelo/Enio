@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { TURN_SENDING_ON, sendingOn, sendingSetByEnv } from "../sending.js";
 import { connectedMailAccount } from "../accounts.js";
 import { addressesIn, ccNote, recipientAllowed, renderDraft, smtpConfigured, writeDraft, type Draft } from "../outbox.js";
 import type { BuiltinTool } from "../types.js";
@@ -37,10 +38,10 @@ export function writtenReply(draft: Draft, replaced: boolean, noCard = false): s
     // the message is, in words that are true there.
     (noCard
       ? "It is waiting in the outbox for you to send. In a terminal, `enio outbox` lists it." +
-        (config.emailSend ? "" : " Sending is switched off on this machine (ENIO_EMAIL_SEND=1 turns it on).")
-      : config.emailSend
+        (sendingOn() ? "" : ` Sending is switched off on this machine. ${TURN_SENDING_ON}.`)
+      : sendingOn()
         ? "It is waiting for you: send it, change it, or discard it."
-        : "It is waiting for you. Sending is switched off on this machine (ENIO_EMAIL_SEND=1 turns it on), so for now it can be changed or discarded, and it is saved as a draft.")
+        : `It is waiting for you. Sending is switched off on this machine, so for now it can be changed or discarded, and it is saved as a draft. ${TURN_SENDING_ON}.`)
   );
 }
 
@@ -104,7 +105,8 @@ const emailTool: BuiltinTool = {
         cc: draft.cc,
         subject: draft.subject,
         body: draft.body,
-        sendingOn: config.emailSend,
+        sendingOn: sendingOn(),
+        sendingFromEnv: sendingSetByEnv(),
       },
       final: writtenReply(draft, false),
     };

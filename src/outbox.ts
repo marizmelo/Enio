@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { callAccount } from "./account-call.js";
+import { mailHtml, mailText } from "./mail-html.js";
 import { accountDeliversCc, describeAccount, listAccounts, pinnedAccountNow, connectedAccountById, connectedMailAccount } from "./accounts.js";
 import { placeNewFile } from "./assets.js";
 import { config } from "./config.js";
+import { TURN_SENDING_ON, sendingOn, sendingSetByEnv } from "./sending.js";
 import { getDb } from "./memory/db.js";
 import { logMessage } from "./memory/store.js";
 import { recordTurn } from "./memory/traces.js";
@@ -134,6 +136,12 @@ export interface DraftOrigin {
   key?: string;
   /** The request it was written for, quoted. */
   request?: string;
+  /** How it came to say what it says, for the person and never for the
+   *  reader: the harness's own sentences about a step's message (whether
+   *  the body was carried from the step before, what that step's reply
+   *  had taken out of it). Kept with the message and shown on its card;
+   *  no send carries them. Harness-written, never a model's. */
+  notes?: string[];
 }
 
 export interface Draft {
@@ -199,6 +207,14 @@ const hydrate = (r: Row): Draft => ({
   createdAt: r.created_at,
   decidedAt: r.decided_at,
 });
+
+/**
+ * Said after a send through a script that knows nothing of the drawn form.
+ * The message went, as clean text (mailText). The way to the drawn form is
+ * the person's, in Google.
+ */
+export const WENT_PLAIN =
+  "It went as plain text, without bold or lists drawn: this account's script is from before formatted mail. To send formatted, copy the script again under Connections and deploy it as a new version.";
 
 /** The message as a person reads it, and as the .eml file holds it. */
 export function renderDraft(d: Pick<Draft, "from" | "to" | "cc" | "subject" | "body">): string {
@@ -328,6 +344,23 @@ export function getDraft(id: string): Draft | null {
   return row ? hydrate(row) : null;
 }
 
+/**
+ * One more line about how a message came to be what it is, kept with it
+ * (DraftOrigin.notes). It moves no revision: nothing that is sent changed,
+ * and a card left open must still be able to send what it showed. Never
+ * throws; a note lost is a line lost.
+ */
+export function noteOnDraft(id: string, note: string): void {
+  try {
+    const draft = getDraft(id);
+    if (!draft?.origin) return;
+    const notes = [...(draft.origin.notes ?? []), note.replace(/\s+/g, " ").trim().slice(0, 600)].slice(-12);
+    getDb().prepare(`UPDATE outbox SET origin = ? WHERE id = ?`).run(JSON.stringify({ ...draft.origin, notes }), id);
+  } catch {
+    /* the message is as it was */
+  }
+}
+
 /** A send that never came back: the process ended in the middle of one.
  *  By age, not at start-up: the scheduler, the server and a terminal share
  *  this table, and one starting while another is mid-send must not call
@@ -428,11 +461,13 @@ export async function sendDraft(id: string, revision?: number): Promise<{ ok: tr
   if (revision !== undefined && before.revision !== revision) {
     return { ok: false, code: "changed", message: "This message changed since it was opened. Look at it again." };
   }
-  if (!config.emailSend) {
+  if (!sendingOn()) {
     return {
       ok: false,
       code: "sending_off",
-      message: "Sending is switched off on this machine, so the message is still waiting. Set ENIO_EMAIL_SEND=1 and restart Enio to send.",
+      message: sendingSetByEnv()
+        ? "Sending is switched off on this machine, so the message is still waiting. ENIO_EMAIL_SEND is set for this run and decides it: set it to 1 and restart Enio to send."
+        : `Sending is switched off on this machine, so the message is still waiting. ${TURN_SENDING_ON}, then send.`,
     };
   }
   // The claim is this send's own: both ways it can end are written only
@@ -464,6 +499,7 @@ export async function sendDraft(id: string, revision?: number): Promise<{ ok: tr
       // The script sends to To only; a cc is noted in the body, and said.
       // A sign-in hands Gmail the whole message, cc included.
       const ccGoes = checked.cc.length > 0 && accountDeliversCc(account.id);
+      const body = checked.cc.length > 0 && !ccGoes ? `${before.body}\n\n(cc requested: ${checked.cc.join(", ")})` : before.body;
       const result = await callAccount(
         account,
         "mail.send",
@@ -471,7 +507,13 @@ export async function sendDraft(id: string, revision?: number): Promise<{ ok: tr
           to: checked.to.join(", "),
           subject: checked.subject,
           ...(ccGoes ? { cc: checked.cc.join(", ") } : {}),
-          body: checked.cc.length > 0 && !ccGoes ? `${before.body}\n\n(cc requested: ${checked.cc.join(", ")})` : before.body,
+          // Two forms of the one body, neither with a mark in it
+          // (mail-html.ts): the text with its marks taken off, and the
+          // body drawn. A script deployed before the drawn form knows no
+          // such argument and sends the text alone, which is why the text
+          // is clean and not as typed.
+          body: mailText(body),
+          html: mailHtml(body),
         },
         SEND_TIMEOUT_MS,
       );
@@ -481,7 +523,10 @@ export async function sendDraft(id: string, revision?: number): Promise<{ ok: tr
       }
       outcome =
         `Sent to ${checked.to.join(", ")}${ccGoes ? `, cc ${checked.cc.join(", ")},` : ""} from ${account.email}.` +
-        (checked.cc.length > 0 && !ccGoes ? ` The cc (${checked.cc.join(", ")}) was NOT sent to: this account's send has no cc, and the addresses are noted at the end of the message.` : "");
+        (checked.cc.length > 0 && !ccGoes ? ` The cc (${checked.cc.join(", ")}) was NOT sent to: this account's send has no cc, and the addresses are noted at the end of the message.` : "") +
+        // Said only when it is known: the script answers `formatted` when
+        // it sent the drawn form, and one from before answers nothing.
+        (account.provider === "appsscript" && (result.result as { formatted?: unknown } | null)?.formatted !== true ? ` ${WENT_PLAIN}` : "");
     } else {
       if (!smtpConfigured()) return back("No way to send is configured any more. Nothing was sent.", "invalid");
       const nodemailer = await import("nodemailer");
@@ -501,7 +546,8 @@ export async function sendDraft(id: string, revision?: number): Promise<{ ok: tr
         to: checked.to.join(", "),
         cc: checked.cc.length > 0 ? checked.cc.join(", ") : undefined,
         subject: checked.subject,
-        text: before.body,
+        text: mailText(before.body),
+        html: mailHtml(before.body),
       });
       outcome = `Sent to ${checked.to.join(", ")} — message id ${info.messageId}`;
     }
@@ -543,6 +589,10 @@ export function draftView(d: Draft) {
     cc: d.cc,
     subject: d.subject,
     body: d.body,
+    // The body as it will be read, drawn by the code that draws it for
+    // the send (mail-html.ts): a card shows this, and the text it is
+    // written in, marks and all, only to somebody changing it.
+    html: mailHtml(d.body),
     edited: wasEdited(d),
     ccNote: ccNote(d),
     result: d.result,
@@ -552,7 +602,10 @@ export function draftView(d: Draft) {
     decidedAt: d.decidedAt,
     // Whether Send can do anything, so a button can say why it cannot
     // before it is pressed instead of after.
-    sendingOn: config.emailSend,
+    sendingOn: sendingOn(),
+    // The variable decides for this run, so the card's own switch would
+    // change nothing and is not offered.
+    sendingFromEnv: sendingSetByEnv(),
   };
 }
 

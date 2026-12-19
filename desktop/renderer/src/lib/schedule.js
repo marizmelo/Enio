@@ -98,3 +98,69 @@ export function describeSchedule(cron) {
       return "Custom schedule";
   }
 }
+
+/* ------------------------------------------------- the node on the canvas */
+
+/**
+ * The Schedule node of the Automations editor.
+ *
+ * A schedule is a property of an automation (the reserved task the list's
+ * chip writes), and it could only be set from the list of saved
+ * automations, on a chip nobody looking at a canvas would find: the
+ * owner's word was that a schedule node was missing. The node is the
+ * window's way to that same property and nothing else. It is not a step:
+ * it is never in the graph that is saved or run, the executor never sees
+ * it, and what it holds is written by the route the chip uses, when the
+ * automation is saved. So the rule that a schedule waits for a run that
+ * worked is the agent's as before, and there is still one schedule per
+ * automation.
+ */
+export const SCHEDULE_NODE = "__schedule";
+
+export const DEFAULT_SCHEDULE = { repeat: "daily", time: "09:00", days: [1], dayOfMonth: 1 };
+
+/** What the node holds for an automation whose schedule is `cron`, or a
+ *  new one when there is none. A schedule this form does not write (the
+ *  terminal takes any cron) is kept as it is until a picker is touched. */
+export function scheduleNodeData(cron) {
+  if (!cron) return { form: { ...DEFAULT_SCHEDULE }, cron: null, changed: true };
+  const form = parseSchedule(cron);
+  return { form: form ? { ...DEFAULT_SCHEDULE, ...form } : { ...DEFAULT_SCHEDULE }, cron, changed: false };
+}
+
+/** What the node says under its title. */
+export function scheduleNodeLine(data) {
+  if (!data) return "";
+  if (!data.changed && data.cron) return describeSchedule(data.cron);
+  const cron = composeSchedule(data.form ?? {});
+  return cron ? describeSchedule(cron) : "Pick at least one day";
+}
+
+/**
+ * What saving the automation does about its schedule: `{ set: cron }`,
+ * `{ clear: true }`, `{ error }`, or null for nothing. `data` is the
+ * node's, null when the canvas has no Schedule node; `existing` is the
+ * automation's schedule as stored, null when it has none; `removed` says
+ * the person took the node off this canvas.
+ *
+ * An untouched node writes nothing, so a schedule made in the terminal is
+ * not replaced by the form's nearest guess, and one turned off on an
+ * app's page is not turned on again by a save of its steps.
+ */
+export function scheduleOnSave(data, existing, removed = false) {
+  // No node is not "no schedule": only a node the person took off the
+  // canvas clears one. An automation opened before its schedule was read
+  // has no node either, and a save of it must not delete the schedule.
+  if (!data) return removed && existing ? { clear: true } : null;
+  if (!data.changed && data.cron) return null;
+  const cron = composeSchedule(data.form ?? {});
+  if (!cron) return { error: "The schedule needs at least one day." };
+  return cron === existing ? null : { set: cron };
+}
+
+/** The steps a run starts with: the ones nothing leads into. The node is
+ *  drawn joined to these. */
+export function firstSteps(nodes, edges) {
+  const led = new Set((edges ?? []).map((e) => e.target));
+  return (nodes ?? []).filter((n) => !led.has(n.id)).map((n) => n.id);
+}

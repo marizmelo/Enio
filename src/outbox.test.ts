@@ -28,6 +28,7 @@ const enio = acc.addScriptAccount({
   owner: "agent",
 });
 const outbox = await import("./outbox.js");
+const { mailHtml } = await import("./mail-html.js");
 const store = await import("./memory/store.js");
 const { getDb, closeDb } = await import("./memory/db.js");
 const emailModule = await import("./tools/email.js");
@@ -38,8 +39,9 @@ after(() => {
 });
 
 const realFetch = globalThis.fetch;
-/** Stand in for the connected account's script. Every send is recorded. */
-function bridge(answer: (body: { op: string; args: Record<string, string> }) => unknown = () => ({ ok: true })) {
+/** Stand in for the connected account's script as it is deployed today:
+ *  it says it sent the drawn form. Every send is recorded. */
+function bridge(answer: (body: { op: string; args: Record<string, string> }) => unknown = () => ({ ok: { sent: true, formatted: true } })) {
   const sent: Array<Record<string, string>> = [];
   globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     if (!/script\.google\.com/.test(String(url))) throw new Error(`unexpected request to ${String(url)}`);
@@ -75,6 +77,33 @@ describe("the outbox: Enio writes, a person sends", () => {
       assert.equal(draft.accountId, enio.id);
       assert.ok(draft.file && existsSync(draft.file), "the draft is a file a person can open");
       assert.match(readFileSync(draft.file!, "utf8"), /^From: enio@example\.com\nTo: ana@example\.net\nSubject: Running late\n\nTen minutes late\.\n$/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test("a script from before formatted mail still sends, as text, and the outcome says so", async () => {
+    // What a deployment made before the drawn form answers: no `formatted`.
+    const sent = bridge(() => ({ ok: { sent: true, to: "ana@example.net" } }));
+    try {
+      const draft = write({ body: "1. **First**\n2. Second" });
+      const out = await outbox.sendDraft(draft.id);
+      assert.ok(out.ok, "an older script is not a failed send");
+      assert.equal(sent.length, 1);
+      // What an older script sends is the text, so the text has no marks:
+      // as typed, it arrived as "**First**" in a client that draws none.
+      assert.equal(sent[0]!.body, "1. First\n2. Second");
+      assert.equal(outbox.getDraft(draft.id)!.body, "1. **First**\n2. Second", "the stored message is as it was written");
+      assert.match(sent[0]!.html!, /<ol[^>]*>\n<li[^>]*><strong>First<\/strong>/);
+      const after = outbox.getDraft(draft.id)!;
+      assert.equal(after.status, "sent");
+      assert.ok((after.result ?? "").endsWith(outbox.WENT_PLAIN), after.result ?? "");
+      // And one that answers it sent the drawn form says nothing of it.
+      const now = bridge();
+      const second = write({ body: "**Bold**" });
+      assert.ok((await outbox.sendDraft(second.id)).ok);
+      assert.equal(now.length, 1);
+      assert.ok(!/plain text/.test(outbox.getDraft(second.id)!.result ?? ""));
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -163,7 +192,11 @@ describe("the outbox: Enio writes, a person sends", () => {
       const [a, b] = await Promise.all([outbox.sendDraft(draft.id, 2), outbox.sendDraft(draft.id, 2)]);
       assert.equal([a, b].filter((r) => r.ok).length, 1);
       assert.equal(sent.length, 1);
-      assert.deepEqual(sent[0], { to: "ana@example.net", subject: "Running late", body: "Fifteen minutes late.\n\n(cc requested: tom@example.net)" });
+      // The body twice: as stored, and that same text drawn for a mail
+      // client. The cc line is in both, because it is part of what goes.
+      const went = "Fifteen minutes late.\n\n(cc requested: tom@example.net)";
+      assert.deepEqual(sent[0], { to: "ana@example.net", subject: "Running late", body: went, html: mailHtml(went) });
+      assert.match(sent[0]!.html!, /<p [^>]*>Fifteen minutes late\.<\/p>\n<p [^>]*>\(cc requested: tom@example\.net\)<\/p>/);
       const after = outbox.getDraft(draft.id)!;
       assert.equal(after.status, "sent");
       // The bridge has no cc, and the outcome says who was not reached.
@@ -270,7 +303,7 @@ describe("the outbox: Enio writes, a person sends", () => {
         const body = JSON.parse(String(init?.body ?? "{}")) as { op: string; args: { body: string } };
         if (body.op !== "mail.send") return new Response(JSON.stringify({ ok: [] }), { status: 200 });
         sent.push(body.args.body);
-        return new Promise((resolve, reject) => finish.push({ resolve: () => resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })), reject }));
+        return new Promise((resolve, reject) => finish.push({ resolve: () => resolve(new Response(JSON.stringify({ ok: { sent: true, formatted: true } }), { status: 200 })), reject }));
       }) as typeof fetch;
       return sent;
     };

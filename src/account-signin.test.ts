@@ -245,6 +245,11 @@ describe("a message sent from a signed-in account", () => {
     assert.match(raw, /^Cc: tom@example\.net$/m);
     assert.match(raw, /Fifteen minutes late\./);
     assert.doesNotMatch(raw, /cc requested/, "the script's stand-in line is not added when the cc is real");
+    // Both forms of the one body: the text, and that text drawn.
+    assert.match(raw, /^Content-Type: multipart\/alternative;/m);
+    assert.match(raw, /^Content-Type: text\/plain/m);
+    assert.match(raw, /^Content-Type: text\/html/m);
+    // A sign-in sends what it is handed, so nothing is said of plain text.
     assert.equal(outbox.getDraft(draft.id)!.result, "Sent to ana@example.net, cc tom@example.net, from me@example.com.");
   });
 

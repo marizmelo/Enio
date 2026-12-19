@@ -2,7 +2,32 @@ import { useEffect, useRef } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, Minus, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MailWidget } from "@/components/widgets/MailWidget";
-import { runSummary, runWord, skippedText, startedByText, tookText } from "@/lib/run-view";
+import { openExternal } from "@/lib/outside";
+import { runSummary, runWord, saidShown, skippedText, startedByText, tookText, withAddresses } from "@/lib/run-view";
+
+/** What a step said, as plain text with each web address in it something
+ *  to press (lib/run-view.js). It opens in the person's browser, never in
+ *  this window. */
+export function StepText({ text }) {
+  return withAddresses(text).map((part, i) =>
+    part.href ? (
+      <a
+        key={i}
+        href={part.href}
+        rel="noreferrer"
+        className="break-all underline underline-offset-2 hover:text-foreground/70"
+        onClick={(e) => {
+          e.preventDefault();
+          openExternal(part.href);
+        }}
+      >
+        {part.text}
+      </a>
+    ) : (
+      part.text
+    ),
+  );
+}
 
 /**
  * What a run of an automation did, read in the editor it was run from.
@@ -89,7 +114,7 @@ export function RunPanel({
           {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
           {run.status === "running" && live && <Loader2 className="size-3 shrink-0 animate-spin text-amber-500" />}
           <span className="min-w-0 font-medium" role="status" data-testid="run-summary">
-            {runSummary(run, total)}
+            {runSummary(run, total, run.from ? (titleOf?.(run.from) ?? "") : "")}
           </span>
           {/* The list of runs says when and by whom; said here only when
               there is no list (a run in flight, a canvas never saved). */}
@@ -142,9 +167,18 @@ export function RunPanel({
                     <span className="min-w-0 truncate font-medium">
                       {i + 1}. {title ?? "A step this automation no longer has"}
                     </span>
-                    {agent && <span className="shrink-0 text-muted-foreground">@{agent}</span>}
-                    <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
-                      {step.status === "running" ? "working…" : tookText(step.ms)}
+                    {step.by ? (
+                      // Answered off this computer: said in place of the
+                      // agent, from what the run kept, so an old run says
+                      // it whatever the step is set to now.
+                      <span className="shrink-0 font-medium" data-testid="run-step-by">
+                        sent to {step.by}
+                      </span>
+                    ) : (
+                      agent && <span className="shrink-0 text-muted-foreground">@{agent}</span>
+                    )}
+                    <span className="ml-auto shrink-0 text-[10px] text-muted-foreground" data-testid={step.carried ? "run-step-carried" : undefined}>
+                      {step.carried ? "not run again: from an earlier run" : step.status === "running" ? "working…" : tookText(step.ms)}
                     </span>
                   </button>
 
@@ -157,9 +191,18 @@ export function RunPanel({
 
                   {step.status === "finished" && (
                     <p className="mt-1 whitespace-pre-wrap pl-5 text-xs leading-snug" data-testid="run-step-said">
-                      {step.reply.trim() || "(It finished without saying anything.)"}
+                      {saidShown(step) ? <StepText text={saidShown(step)} /> : "(It finished without saying anything.)"}
                     </p>
                   )}
+                  {step.status === "finished" && step.mail && !saidShown(step).startsWith(step.mail) ? (
+                    // What the run itself did with the message, when the
+                    // step's own line does not already say it: why it was
+                    // not sent, or that the person was told. The agent's
+                    // sentence. (A message the run sent opens with it.)
+                    <p className="mt-1 pl-5 text-xs font-medium leading-snug" data-testid="run-step-mail">
+                      {step.mail}
+                    </p>
+                  ) : null}
                   {step.status === "failed" && (
                     <p className="mt-1 whitespace-pre-wrap pl-5 text-xs leading-snug text-destructive" data-testid="run-step-failed">
                       {step.error || "It failed and gave no reason."}
@@ -207,7 +250,7 @@ export function RunPanel({
                   {step.messages.length > 0 && (
                     <div className="pl-5" data-testid="run-step-messages">
                       {step.messages.map((m) => (
-                        <MailWidget key={m.id} {...m} />
+                        <MailWidget key={m.id} {...m} showBody />
                       ))}
                     </div>
                   )}

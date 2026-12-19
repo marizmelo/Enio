@@ -53,7 +53,7 @@ No API keys or account needed. Nothing leaves your computer unless you ask for i
 | [Enio on a phone](phone.md) | The phone app: pairing, approving a plan away from the computer |
 | [Troubleshooting](troubleshooting.md) | When something does not work |
 | [Reference for developers](reference.md) | Every agent, tool, automation step, notification and HTTP path, written from the code |
-| [Case studies](case-studies.md) | One thing tried on one machine, with what was measured. The first: [Qwen4 35B on a 24GB Mac mini](qwen4-on-a-24gb-mac.md) |
+| [Case studies](case-studies.md) | One thing tried on one machine, with what was measured. [Enio sees through the camera](enio-sees-through-the-camera.md), [Qwen4 35B on a 24GB Mac mini](qwen4-on-a-24gb-mac.md) |
 
 ---
 

@@ -840,6 +840,8 @@ describe("whose account it is", () => {
           abilityId: st.abilityId ?? "read-email",
           prompt: st.prompt ?? "Summarise new mail",
           ...(st.account ? { account: st.account } : {}),
+          // A step that writes a message is saved with its subject (subjectMissing).
+          ...(st.abilityId === "send-email" ? { subject: "s" } : {}),
         })),
         edges: [],
       });
